@@ -21,6 +21,7 @@
   import Shelf from "./Shelf.svelte";
   import Stage from "./Stage.svelte";
   import { thumbs } from "./thumbs.ts";
+  import { isSave } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
   import type { View } from "./ui.svelte.ts";
 
@@ -162,8 +163,7 @@
     }
     const { target } = event;
     const typing = target instanceof HTMLInputElement;
-    const saving = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
-    if (typing && !saving) {
+    if (typing && !isSave(event)) {
       return;
     }
     // キーボードで選んだボタンの上では、スペースはそのボタンを押す

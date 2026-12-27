@@ -5,3 +5,7 @@ export const KEY_NAMES = {
   undo: isMac ? "⌘Z" : "Ctrl+Z",
   redo: isMac ? "⇧⌘Z" : "Ctrl+Y",
 } as const;
+
+/** ⌘S / Ctrl+S。文字を入力している欄からも、画面全体のキー操作へ渡す */
+export const isSave = (event: KeyboardEvent): boolean =>
+  !event.isComposing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";

@@ -14,6 +14,7 @@
   import { chooseFiles } from "./files.ts";
   import Icon from "./Icon.svelte";
   import Thumb from "./Thumb.svelte";
+  import { isSave } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
@@ -43,7 +44,12 @@
       ? isTinted(recipes.settings)
       : recipes.settings.monoWarm !== item.settings.monoWarm ||
         recipes.settings.monoMagenta !== item.settings.monoMagenta);
-  const pending = $derived(camera.pending.filter((item) => item.slot !== result?.slot));
+  // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
+  const pending = $derived(
+    camera.pending.filter(
+      ({ slot: number }) => result?.slot !== number || (result.kind !== "interrupted" && result.kind !== "mismatch"),
+    ),
+  );
   const sendable = $derived(recipes.settings.dr !== "auto" || recipes.settings.priority !== "off");
   const isXt5Raf = $derived(photos.current.kind === "raf" && photos.current.model === SUPPORTED_MODEL);
 
@@ -116,47 +122,49 @@
     {/if}
 
     {#if result}
-      {const at = $derived(c(result.slot))}
-      <div class="message" role="alert" tabindex="-1" {@attach show}>
-        {#if result.kind === "written"}
-          <h3>{text.written(at)}</h3>
-          <p>{text.writtenBody}</p>
-        {:else if result.kind === "renamed"}
-          <h3>{text.renamed(at)}</h3>
-          <p>{text.writtenBody}</p>
-        {:else if result.kind === "restored"}
-          <h3>{text.restored(at)}</h3>
-          <p>{text.writtenBody}</p>
-        {:else if result.kind === "checked"}
-          <h3>{text.firstDone}</h3>
-        {:else if result.kind === "mismatch"}
-          {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
-          <h3>{result.props.length > 0 ? text.mismatch(at) : text.mismatchOthers}</h3>
-          {#if result.props.length > 0}<p>{text.mismatchBody(props(result.props))}</p>{/if}
-          {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
-          {#if result.others.length > 0}<p>{text.mismatchElsewhere(result.others.map(c).join(separator))}</p>{/if}
-        {:else if result.kind === "interrupted"}
-          <h3>{text.interrupted(at)}</h3>
-          <p>{text.problems[result.problem].title}{i18n.lang === "ja" ? "。" : ". "}{text.interruptedBody(at)}</p>
-          <p>{info ? text.restoreNow : text.restoreLater}</p>
-        {:else if result.kind === "locked"}
-          <h3>{text.problems.forbidden.title}</h3>
-          <p>
-            {result.props.length === 1 && result.props[0] === "dr"
-              ? text.drLocked(at)
-              : text.locked(at, props(result.props))}
-          </p>
-        {:else if result.kind === "unwritable"}
-          <h3>{text.notRestored(at)}</h3>
-          <p>{text.unwritableName(result.name)}</p>
-        {/if}
-        {#if canRestore && "backupId" in result && result.kind !== "restored" && result.kind !== "checked"}
-          {const { slot: number, backupId } = $derived(result)}
-          <button class="line" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
-            {text.restore(at)}
-          </button>
-        {/if}
-      </div>
+      {#key result}
+        {const at = $derived(c(result.slot))}
+        <div class="message" role="alert" tabindex="-1" {@attach show}>
+          {#if result.kind === "written"}
+            <h3>{text.written(at)}</h3>
+            <p>{text.writtenBody}</p>
+          {:else if result.kind === "renamed"}
+            <h3>{text.renamed(at)}</h3>
+            <p>{text.writtenBody}</p>
+          {:else if result.kind === "restored"}
+            <h3>{text.restored(at)}</h3>
+            <p>{text.writtenBody}</p>
+          {:else if result.kind === "checked"}
+            <h3>{text.firstDone}</h3>
+          {:else if result.kind === "mismatch"}
+            {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
+            <h3>{result.props.length > 0 ? text.mismatch(at) : text.mismatchOthers}</h3>
+            {#if result.props.length > 0}<p>{text.mismatchBody(props(result.props))}</p>{/if}
+            {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
+            {#if result.others.length > 0}<p>{text.mismatchElsewhere(result.others.map(c).join(separator))}</p>{/if}
+          {:else if result.kind === "interrupted"}
+            <h3>{text.interrupted(at)}</h3>
+            <p>{text.problems[result.problem].title}{i18n.lang === "ja" ? "。" : ". "}{text.interruptedBody(at)}</p>
+            <p>{info ? text.restoreNow : text.restoreLater}</p>
+          {:else if result.kind === "locked"}
+            <h3>{text.problems.forbidden.title}</h3>
+            <p>
+              {result.props.length === 1 && result.props[0] === "dr"
+                ? text.drLocked(at)
+                : text.locked(at, props(result.props))}
+            </p>
+          {:else if result.kind === "unwritable"}
+            <h3>{text.notRestored(at)}</h3>
+            <p>{text.unwritableName(result.name)}</p>
+          {/if}
+          {#if canRestore && "backupId" in result && result.kind !== "restored" && result.kind !== "checked"}
+            {const { slot: number, backupId } = $derived(result)}
+            <button class="line" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
+              {text.restore(at)}
+            </button>
+          {/if}
+        </div>
+      {/key}
     {/if}
     {#each phase === "writing" ? [] : pending as { slot: number, backupId } (number)}
       {const saved = $derived(camera.backups.find(({ id }) => id === backupId))}
@@ -235,7 +243,7 @@
                       aria-invalid={!nameOk}
                       aria-describedby="name-hint"
                       oninput={(event) => (typed = event.currentTarget.value)}
-                      onkeydown={(event) => event.stopPropagation()}
+                      onkeydown={(event) => isSave(event) || event.stopPropagation()}
                     />
                   </label>
                   <p class={["hint", { bad: !nameOk }]} id="name-hint">{text.nameHint}</p>

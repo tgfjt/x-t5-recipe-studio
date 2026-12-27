@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import Thumb from "./Thumb.svelte";
   import { exportRecipes, importRecipes } from "./library.ts";
+  import { isSave } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
   import type { LibraryFilter } from "./ui.svelte.ts";
 
@@ -27,6 +28,7 @@
       placeholder={t.library.search}
       aria-label={t.library.search}
       onkeydown={(event) => {
+        if (isSave(event)) return;
         event.stopPropagation();
         if (event.key === "Escape") event.currentTarget.blur();
       }}

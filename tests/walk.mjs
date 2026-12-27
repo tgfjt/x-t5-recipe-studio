@@ -518,6 +518,37 @@ const steps = {
     await page.locator(".backups h3 button").click();
     await page.screenshot({ path: `${SHOTS}/camera-backups.png` });
     ok((await page.locator(".backups li").count()) >= 2, "バックアップが並ばない");
+    // 前の知らせが上に残っていても、下のバックアップから戻したときの知らせが見える所に出る
+    await page.locator(".slots li > button").nth(2).click();
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator(".backups li").first().getByRole("button", { name: "ファイルに保存" }).click(),
+    ]);
+    const saved = JSON.parse(await readFile(await file.path(), "utf8"));
+    saved.slots[2].name = "ÉTÉ";
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: "ファイルから読みこむ" }).click(),
+    ]);
+    await chooser.setFiles({
+      name: "b.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(saved)),
+    });
+    await page
+      .locator(".backups li", { hasText: "ファイルから読みこみ" })
+      .getByRole("button", { name: "C3をこの内容に戻す" })
+      .click();
+    const notRestored = page.getByText("C3は元に戻していません");
+    await notRestored.waitFor();
+    await pause(page, 700);
+    ok(
+      await notRestored.evaluate((item) => {
+        const [text, panel] = [item, item.closest(".body")].map((node) => node.getBoundingClientRect());
+        return text.top >= panel.top && text.bottom <= Math.min(panel.bottom, innerHeight);
+      }),
+      "戻せない知らせが見えない",
+    );
     return page;
   },
 

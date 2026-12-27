@@ -8,7 +8,7 @@
   import { i18n } from "../text/i18n.svelte.ts";
   import Histogram from "./Histogram.svelte";
   import Icon from "./Icon.svelte";
-  import { KEY_NAMES } from "./keys.ts";
+  import { KEY_NAMES, isSave } from "./keys.ts";
   import { copyLink, currentRecipe, exportRecipes } from "./library.ts";
   import { ui } from "./ui.svelte.ts";
 
@@ -68,7 +68,7 @@
 
   /** 欄の中でも ⌘S / Ctrl+S で保存できるように、入力を終えてから画面全体のキー操作へ渡す */
   function finishAndSave(event: KeyboardEvent & { currentTarget: HTMLInputElement }): boolean {
-    if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") {
+    if (!isSave(event)) {
       return false;
     }
     event.currentTarget.blur();
