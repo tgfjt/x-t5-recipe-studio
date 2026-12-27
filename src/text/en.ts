@@ -245,6 +245,9 @@ export const en: Text = {
       `Dynamic Range in ${slot} is AUTO. Overwriting it could not be undone, so nothing is written. Set it to 100%, 200% or 400% on the camera first.`,
     locked: (slot, names) =>
       `${slot} holds values this app cannot write back (${names}). Overwriting them could not be undone, so nothing is written. Save ${slot} again on the camera first.`,
+    notRestored: (slot) => `${slot} was not restored`,
+    unwritableName: (name) =>
+      `The name “${name}” in this backup has characters that cannot be sent to the camera. Only unaccented letters, digits and symbols can be sent. Nothing on the camera has changed.`,
     hiddenDr: (slot) =>
       `D Range Priority is on in ${slot}, which hides its Dynamic Range from this app. If you write a recipe and then put ${slot} back, Dynamic Range alone keeps the recipe’s value.`,
     tintNotSent: (value) =>

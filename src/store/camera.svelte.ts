@@ -1,7 +1,7 @@
 import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } from "../camera/backup.ts";
 import { Camera, CannotRestore, InterruptedWrite } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
-import { compareSlot, decodeSettings, encodeSettings, toCameraName } from "../camera/properties.ts";
+import { compareSlot, decodeSettings, encodeSettings, isCameraName, toCameraName } from "../camera/properties.ts";
 import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
 import type { RawStage } from "../camera/raw.ts";
@@ -28,7 +28,9 @@ export type Result =
   /** others は、書いていないのに変わっていた登録 */
   | { kind: "mismatch"; slot: number; backupId: string; props: Array<SlotProp>; others: Array<number> }
   | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem }
-  | { kind: "locked"; slot: number; props: ReadonlyArray<SlotProp> };
+  | { kind: "locked"; slot: number; props: ReadonlyArray<SlotProp> }
+  /** バックアップの登録名に、カメラへ書けない文字がある */
+  | { kind: "unwritable"; slot: number; name: string };
 
 export interface SlotView extends Slot {
   settings: Settings;
@@ -306,8 +308,12 @@ class CameraStore {
     const saved = backup?.slots.find((slot) => slot.number === number);
     const own =
       this.pending.some((item) => item.slot === number && item.backupId === backupId) ||
-      (this.result?.slot === number && this.result.kind !== "locked" && backupId === this.result.backupId);
+      (this.result?.slot === number && "backupId" in this.result && backupId === this.result.backupId);
     if (saved && backup?.model === this.info?.model && (this.isChecked || own)) {
+      if (!isCameraName(saved.name)) {
+        this.result = { kind: "unwritable", slot: number, name: saved.name };
+        return;
+      }
       await this.#write(saved, true, "restored");
     }
   }

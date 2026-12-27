@@ -24,6 +24,14 @@ export const NOT_PREVIEWED: ReadonlySet<keyof Settings> = new Set(["noise", "ski
 /** 画素の細かさでしか見えない設定。試し焼きは拡大して同じ場所をくりかえす */
 export const NEEDS_CLOSE_UP: ReadonlySet<keyof Settings> = new Set(["grain", "sharpness"]);
 
+/** 効きめが出る明るさ。同じ場所で比べるとき、この明るさのある場所を選ぶ */
+export type Tone = "bright" | "dark";
+export const TONE_OF: Partial<Record<keyof Settings, Tone>> = {
+  dr: "bright",
+  highlight: "bright",
+  shadow: "dark",
+};
+
 /** X-T5 の XYZ → カメラRGB（LibRaw、D65） */
 const XYZ_TO_CAMERA = [
   [1.1809, -0.5358, -0.1141],
@@ -128,7 +136,7 @@ export function lookOf(settings: Settings, sceneKelvin: number): Look {
     tone: priority ? [...priority.tone] : [2 ** (0.17 * settings.highlight), 2 ** (0.17 * settings.shadow)],
     lift: priority?.lift ?? 0,
     saturation: 1 + 0.075 * settings.color,
-    chrome: [0.22 * AMOUNT[settings.chrome], 0.28 * AMOUNT[settings.chromeBlue]],
+    chrome: [0.22 * AMOUNT[settings.chrome], 0.2 * AMOUNT[settings.chromeBlue]],
     clarity: 0.07 * settings.clarity,
     // −1 でまわりの平均と同じになる。それより下げると縁の明暗が逆になる
     sharpness: (settings.sharpness > 0 ? 0.42 : 0.24) * settings.sharpness,

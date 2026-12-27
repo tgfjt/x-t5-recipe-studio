@@ -146,8 +146,11 @@
               ? text.drLocked(at)
               : text.locked(at, props(result.props))}
           </p>
+        {:else if result.kind === "unwritable"}
+          <h3>{text.notRestored(at)}</h3>
+          <p>{text.unwritableName(result.name)}</p>
         {/if}
-        {#if canRestore && result.kind !== "restored" && result.kind !== "checked" && result.kind !== "locked"}
+        {#if canRestore && "backupId" in result && result.kind !== "restored" && result.kind !== "checked"}
           {const { slot: number, backupId } = $derived(result)}
           <button class="line" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
             {text.restore(at)}

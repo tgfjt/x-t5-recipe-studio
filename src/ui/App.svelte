@@ -162,7 +162,8 @@
     }
     const { target } = event;
     const typing = target instanceof HTMLInputElement;
-    if (typing && !(event.metaKey && event.key === "s")) {
+    const saving = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
+    if (typing && !saving) {
       return;
     }
     // キーボードで選んだボタンの上では、スペースはそのボタンを押す

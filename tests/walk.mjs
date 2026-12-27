@@ -128,6 +128,12 @@ const steps = {
     await page.reload();
     await page.locator('.stage canvas[aria-busy="false"]').waitFor();
     ok((await name(page)) === "雨の路地", "開きなおすと名前が消える");
+    await page.locator("input.name").fill("雨の坂道");
+    await page.keyboard.press("Control+s");
+    await page.getByText("「雨の坂道」を保存しました").waitFor();
+    await page.locator("input.name").fill("雨の路地");
+    await page.keyboard.press("Control+s");
+    await page.getByText("「雨の路地」を保存しました").waitFor();
     const menu = page.getByRole("button", { name: "レシピの操作" });
     await menu.click();
     await page.screenshot({ path: `${SHOTS}/menu.png` });
@@ -327,7 +333,9 @@ const steps = {
     await page.locator('.stage canvas[aria-busy="false"]').waitFor();
     ok((await page.locator(".caption").innerText()).includes("縦の写真"), "開きなおすと写真が消える");
     await load({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-    await page.locator(".notice.problem").waitFor();
+    await page.locator(".notice.problem", { hasText: "読みこめるのは" }).waitFor();
+    await load({ name: "切れた.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png.slice(0, 300)) });
+    await page.locator(".notice.problem", { hasText: "壊れているか" }).waitFor();
     await page.locator(".rail li").first().hover();
     await page.locator(".rail .remove").first().click();
     ok((await page.locator(".rail .photo").count()) === 20, "一覧から外せない");
@@ -342,6 +350,59 @@ const steps = {
     await page.reload();
     await page.locator('.stage canvas[aria-busy="false"]').waitFor();
     ok((await page.locator(".caption").innerText()).includes("縦の写真"), "戻した写真のファイルが消えた");
+    await page.locator(".rail li").first().hover();
+    await page.locator(".rail .remove").first().click();
+    await page.reload();
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor();
+    ok((await page.locator(".rail .photo").count()) === 20, "外した写真が、開きなおすと戻る");
+
+    // 標準（PROVIA）のままなら、読みこんだ画像と同じ色になる
+    const colors = ["#282828", "#808080", "#d8d8d8", "#f4f4f4", "#e0b090", "#a8d0f0", "#507038", "#f8e8c8"];
+    const patches = await page.evaluate(async (fills) => {
+      const canvas = new OffscreenCanvas(1600, 1000);
+      const context = canvas.getContext("2d");
+      fills.forEach((fill, i) => {
+        context.fillStyle = fill;
+        context.fillRect((i % 4) * 400, i < 4 ? 0 : 500, 400, 500);
+      });
+      return [...new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer())];
+    }, colors);
+    await load({ name: "色.png", mimeType: "image/png", buffer: Buffer.from(patches) });
+    await page.locator(".caption", { hasText: "色" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".shelf li button", { hasText: "標準" }).first().click();
+    await pause(page, 1500);
+    await page.screenshot({ path: `${SHOTS}/patches.png` });
+    const drawn = await page.evaluate(
+      async ({ shot, count }) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, image.width, image.height);
+        // 写真のまわりは #767676 なので、そうでない所の端が写真の端になる
+        let [left, right, top, bottom] = [image.width, 0, image.height, 0];
+        for (let y = 0; y < image.height; y++)
+          for (let x = 0; x < image.width; x++) {
+            const at = (y * image.width + x) * 4;
+            if (Math.abs(data[at] - 0x76) + Math.abs(data[at + 2] - 0x76) > 6) {
+              [left, right] = [Math.min(left, x), Math.max(right, x)];
+              [top, bottom] = [Math.min(top, y), Math.max(bottom, y)];
+            }
+          }
+        return Array.from({ length: count }, (_, i) => {
+          const x = Math.round(left + ((right - left) * ((i % 4) + 0.5)) / 4);
+          const y = Math.round(top + (bottom - top) * (i < 4 ? 0.25 : 0.75));
+          return Array.from(data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 3));
+        });
+      },
+      { shot: (await page.locator(".stage canvas").screenshot()).toString("base64"), count: colors.length },
+    );
+    colors.forEach((color, i) => {
+      const want = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+      const off = Math.max(...want.map((value, j) => Math.abs(value - drawn[i][j])));
+      ok(off <= 4, `${color} が rgb(${drawn[i]}) になる`);
+    });
     if (process.env.RAF) {
       await load(process.env.RAF);
       await page.locator(".about", { hasText: "ブラウザでの近似" }).waitFor({ timeout: 40_000 });

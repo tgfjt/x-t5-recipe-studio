@@ -112,6 +112,9 @@ void main() {
     float blue = smoothstep(0.0, 0.25, c.b - max(c.r, c.g * 0.92)) * smoothstep(0.05, 0.4, chroma);
     c = y + (c - y) * u_saturation;
     c *= 1.0 - u_chrome.x * deep * (1.0 - blue) - u_chrome.y * blue;
+    // 青は暗くするだけだと灰色に寄って見えるので、色の濃さを足して深い青にする
+    y = dot(c, DISPLAY_LUMA);
+    c = y + (c - y) * (1.0 + 2.2 * u_chrome.y * blue);
   } else {
     c = pow(max(c, 0.0), u_tint);
   }

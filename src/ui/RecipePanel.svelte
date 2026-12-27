@@ -66,6 +66,15 @@
     event.stopPropagation();
   }
 
+  /** 欄の中でも ⌘S / Ctrl+S で保存できるように、入力を終えてから画面全体のキー操作へ渡す */
+  function finishAndSave(event: KeyboardEvent & { currentTarget: HTMLInputElement }): boolean {
+    if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "s") {
+      return false;
+    }
+    event.currentTarget.blur();
+    return true;
+  }
+
   function finishName(event: Event): void {
     const input = event.currentTarget as HTMLInputElement;
     recipes.rename(input.value);
@@ -105,6 +114,7 @@
       spellcheck="false"
       onchange={finishName}
       onkeydown={(event) => {
+        if (finishAndSave(event)) return;
         event.stopPropagation();
         if (event.isComposing) return;
         if (event.key === "Escape") event.currentTarget.value = recipes.name;
@@ -162,6 +172,7 @@
           maxlength={TAG_MAX}
           onblur={(event) => finishTag(event.currentTarget.value)}
           onkeydown={(event) => {
+            if (finishAndSave(event)) return;
             event.stopPropagation();
             if (event.isComposing) return;
             if (event.key === "Escape") event.currentTarget.value = "";

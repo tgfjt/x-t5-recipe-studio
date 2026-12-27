@@ -334,6 +334,22 @@ describe("カメラへの転送", () => {
     await camera.disconnect();
   });
 
+  it("カメラに書けない名前のバックアップは、つないだまま理由を示して断る", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    const slots = structuredClone(device.slots);
+    slots[2].name = "ÉTÉ";
+    const accented = { id: "accented", model: "X-T5", firmware: "4.32", takenAt: 1, slots };
+    await db.begin({ ...accented, reason: { kind: "written", slot: 3, name: "X", half: false } }, 3);
+    await camera.connect(false);
+    await camera.restore(3, "accented");
+    expect(camera.phase).toBe("ready");
+    expect(camera.result).toEqual({ kind: "unwritable", slot: 3, name: "ÉTÉ" });
+    expect(device.writes).toEqual([]);
+    expect(camera.pending).toMatchObject([{ slot: 3, backupId: "accented" }]);
+    await camera.ignorePending(3);
+    await camera.disconnect();
+  });
+
   it("書いていない登録も大きく違えば、別のカメラかもしれないと知らせる", { timeout: 20_000 }, async () => {
     const slots = sampleSlots();
     for (const slot of slots) slot.values.sharpness = 20;

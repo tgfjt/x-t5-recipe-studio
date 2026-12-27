@@ -2,7 +2,7 @@
   import { Developer } from "../engine/developer.ts";
   import type { Photo } from "../engine/developer.ts";
   import type { Film } from "../engine/film.ts";
-  import { lookOf } from "../engine/look.ts";
+  import { TONE_OF, lookOf } from "../engine/look.ts";
   import { DEFAULTS } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
   import { camera } from "../store/camera.svelte.ts";
@@ -176,7 +176,9 @@
   $effect(() => {
     const engine = stage;
     const target = photo;
-    const { repeat, needsCloseUp } = ui;
+    const { repeat, needsCloseUp, stripKey } = ui;
+    const tone = stripKey ? TONE_OF[stripKey as keyof Settings] : undefined;
+    const place = `${photoOf} ${tone ?? ""}`;
     if (!engine || !target || !developer) {
       return;
     }
@@ -191,20 +193,20 @@
       detailOf = "";
       return;
     }
-    // 開いたまま写真を変えたら、その写真の細かい場所へ移る
-    if (repeating && detailOf === photoOf) {
+    // 開いたまま写真や設定を変えたら、違いの見える場所へ移る
+    if (repeating && detailOf === place) {
       return;
     }
     if (engine.isFit || repeating) {
       closeUp = needsCloseUp;
-      const at = developer.detail(target, lookOf(DEFAULTS, photos.current.kelvin));
+      const at = developer.detail(target, lookOf(DEFAULTS, photos.current.kelvin), tone);
       engine.repeat(at, needsCloseUp ? 2 : undefined);
     } else {
       closeUp = false;
       engine.repeat(engine.center);
     }
     repeating = true;
-    detailOf = photoOf;
+    detailOf = place;
   });
 
   $effect(() => stage?.hover(hovered));

@@ -104,12 +104,23 @@ async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
   };
 }
 
+/** 中身の先頭が、開けるはずの画像の形式になっている */
+async function isPicture(file: Blob): Promise<boolean> {
+  const head = new TextDecoder("latin1").decode(await file.slice(0, 12).arrayBuffer());
+  return (
+    head.startsWith("\u00FF\u00D8") ||
+    head.slice(1, 4) === "PNG" ||
+    head.slice(8) === "WEBP" ||
+    /^ftypavi[fs]$/.test(head.slice(4))
+  );
+}
+
 async function decodePicture(file: Blob, limit = LONG_EDGE): Promise<ImageBitmap> {
   let full: ImageBitmap;
   try {
     full = await createImageBitmap(file, { colorSpaceConversion: "default" });
   } catch (error) {
-    throw new PhotoError("not-supported", { cause: error });
+    throw new PhotoError((await isPicture(file)) ? "broken" : "not-supported", { cause: error });
   }
   const ratio = limit / Math.max(full.width, full.height);
   if (ratio >= 1) {
