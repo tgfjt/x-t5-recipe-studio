@@ -1,8 +1,11 @@
 import type { Backup } from "./camera.ts";
-import { OPTIONAL_PROPS, SETTING_PROPS, SLOT_COUNT, isCameraName } from "./properties.ts";
+import { OPTIONAL_PROPS, SETTING_PROPS, SLOT_COUNT } from "./properties.ts";
 import type { Slot, SlotValues } from "./properties.ts";
 
 const FORMAT = "test-strip/camera-backup";
+
+/** Date で表せる最後の時刻 */
+const LATEST = 8.64e15;
 
 export class BackupFileError extends Error {}
 
@@ -21,11 +24,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** 書きもどせない名前も受けつける。書くときに Camera.write が調べる */
 function parseSlot(value: unknown, number: number): Slot {
   if (!isRecord(value) || value.number !== number || typeof value.name !== "string" || !isRecord(value.values)) {
-    throw new BackupFileError();
-  }
-  if (!isCameraName(value.name)) {
     throw new BackupFileError();
   }
   const values: SlotValues = {};
@@ -54,6 +55,9 @@ export function parseBackupFile(text: string): Backup {
   }
   const { model, firmware, takenAt, slots } = data;
   if (typeof model !== "string" || typeof firmware !== "string" || typeof takenAt !== "number") {
+    throw new BackupFileError();
+  }
+  if (!(takenAt >= 0 && takenAt <= LATEST)) {
     throw new BackupFileError();
   }
   if (!Array.isArray(slots) || slots.length !== SLOT_COUNT) {

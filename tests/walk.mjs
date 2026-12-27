@@ -664,6 +664,39 @@ const steps = {
         await settles("recipes", `${view} ${last}`);
       }
     }
+    await page.keyboard.press("1");
+    // 下の列で選んだ直後も、スペースで元を見られ、矢印でフォーカスが一緒に移る
+    const shot = async () => (await page.locator(".stage canvas").screenshot()).toString("base64");
+    await page.locator(".shelf li button").nth(12).click();
+    await pause(page, 900);
+    const developed = await shot();
+    await page.keyboard.down("Space");
+    await pause(page, 300);
+    ok((await shot()) !== developed, "レシピを押した直後に、スペースで元が出ない");
+    await page.keyboard.up("Space");
+    await page.keyboard.press("ArrowRight");
+    ok(
+      await page.evaluate(() => document.activeElement === document.querySelector(".shelf [aria-current=true]")),
+      "矢印で選びかえると、フォーカスが前のレシピに残る",
+    );
+    // カメラの画面を、キーボードだけで進む
+    const at = (selector, what) =>
+      page
+        .waitForFunction((want) => document.activeElement?.matches(want), selector, { timeout: 20_000 })
+        .catch(async () => ok(false, `${what}: ${await focused()}`));
+    await cameraTab(page).focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".rehearse").focus();
+    await page.keyboard.press("Enter");
+    await at(".slots button", "つないだあと");
+    await page.keyboard.press("Enter");
+    await page.locator(".put .solid").focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("確かめました").waitFor({ timeout: 20_000 });
+    await at(".put .solid", "確かめたあと");
+    await page.keyboard.press("Enter");
+    await page.getByText("C1に入りました").waitFor({ timeout: 20_000 });
+    await at(".message", "入れたあと");
     await page.context().close();
     const first = await open(browser, { visited: false });
     await first.locator(".labels [role=radio]").first().waitFor();

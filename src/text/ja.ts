@@ -336,6 +336,7 @@ export const ja = {
     pendingLater: (when: string) => `X-\u2060T5をつなぐと、${when}に保存した内容へ戻せます。`,
     pending: (slot: string) => `${slot}への前回の書きこみが、途中で止まったままです`,
     pendingBody: (when: string) => `書いたときと同じカメラなら、${when}に保存した内容へ戻せます。`,
+    otherCamera: "つないでいるカメラの登録は、保存した内容と大きく違います。書いたときとは別のカメラかもしれません。",
     ignore: "このままにする",
     reconnect: "つなぎなおす",
     backups: "バックアップ",

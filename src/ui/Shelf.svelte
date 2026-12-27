@@ -3,15 +3,14 @@
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import Thumb from "./Thumb.svelte";
+  import { follow } from "./list.ts";
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
   let list: HTMLUListElement;
   $effect(() => {
     void recipes.draft.source;
-    list
-      .querySelector("[aria-current=true]")
-      ?.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+    follow(list);
   });
 </script>
 

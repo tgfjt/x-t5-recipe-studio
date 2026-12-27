@@ -228,7 +228,7 @@
     {#if ui.welcome && strip}
       <p class="welcome">{t.hint}</p>
     {:else if strip}
-      <p class="title">{strip.title}</p>
+      <p class={["title", { spare: layout !== null && (strip.key === "sim" || isGrid(strip.key)) }]}>{strip.title}</p>
       <p class="pointed">{strip.steps[active]?.label ?? ""}</p>
       {#if isGrid(strip.key)}
         {#if !layout}<p class="note">{t.strip.axes[strip.key]}</p>{/if}
@@ -389,10 +389,19 @@
     top: 13px;
   }
   .sparse .hover span,
-  .sparse:not(:has(.hover)) .on span {
+  .sparse:not(:has(.hover)) .on span,
+  .sparse:not(:has(.hover)) button:focus-visible span {
     display: block;
     right: auto;
     white-space: nowrap;
+  }
+  /* 帯より名前のほうが広いので、枠は名前を囲む */
+  .sparse button:focus-visible {
+    outline: none;
+  }
+  .sparse button:focus-visible span {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
   }
   /* 右端の帯では、名前を左へ伸ばす */
   .sparse .late span {

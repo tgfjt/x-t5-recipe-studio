@@ -71,36 +71,74 @@ export function sample(table: ArrayLike<number>, r: number, g: number, b: number
  * 表が届かない色は、いちばん近い色に落ちつく。scripts/build-inverse.ts が一度だけ計算してファイルにする。
  */
 export function invert(table: ArrayLike<number>): Uint16Array {
-  const result = new Uint16Array(CELLS * 3);
+  const top = GRID - 1;
   const here = new Float64Array(3);
   const near = new Float64Array(3);
-  let at = 0;
+  const greys = greyAxis(table);
+  const solved = new Map<number, Triple>();
+  const indexOf = (r: number, g: number, b: number) => (b * GRID + g) * GRID + r;
+  // 灰色から色の濃いほうへ、隣の答えを出発点にして進む。遠くから始めると、明るい所で別の色に落ちつくことがある
+  const find = (r: number, g: number, b: number): Triple => {
+    const index = indexOf(r, g, b);
+    let answer = solved.get(index);
+    if (!answer) {
+      const middle = Math.round((r + g + b) / 3);
+      const inward = (value: number) => value + Math.sign(middle - value);
+      const grey = greys((r + g + b) / 3 / top);
+      const start: Triple = r === g && g === b ? [grey, grey, grey] : [...find(inward(r), inward(g), inward(b))];
+      answer = solve(table, [r / top, g / top, b / top], start, grey, here, near);
+      solved.set(index, answer);
+    }
+    return answer;
+  };
+  const result = new Uint16Array(CELLS * 3);
   for (let b = 0; b < GRID; b++) {
     for (let g = 0; g < GRID; g++) {
       for (let r = 0; r < GRID; r++) {
-        const goal = [r / (GRID - 1), g / (GRID - 1), b / (GRID - 1)] as const;
-        for (const value of solve(table, goal, here, near)) {
-          result[at++] = Math.round(value * 65_535);
-        }
+        const values = find(r, g, b).map((value) => Math.round(value * 65_535));
+        result.set(values, indexOf(r, g, b) * 3);
       }
     }
   }
   return result;
 }
 
+/** 仕上がりの灰色の明るさから、灰色のままのカメラRGBを求める */
+function greyAxis(table: ArrayLike<number>): (goal: number) => number {
+  const out = new Float64Array(3);
+  const luma = (x: number) => {
+    sample(table, x, x, x, out);
+    return 0.2126 * (out[0] ?? 0) + 0.7152 * (out[1] ?? 0) + 0.0722 * (out[2] ?? 0);
+  };
+  return (goal) => {
+    let [low, high] = [0, 1];
+    for (let step = 0; step < 24; step++) {
+      const middle = (low + high) / 2;
+      [low, high] = luma(middle) < goal ? [middle, high] : [low, middle];
+    }
+    return (low + high) / 2;
+  };
+}
+
 type Triple = [number, number, number];
 
-/** レーベンバーグ・マーカート法。灰色から出発し、誤差が減る一歩だけを進む */
-function solve(table: ArrayLike<number>, goal: Readonly<Triple>, here: Float64Array, near: Float64Array): Triple {
+/** レーベンバーグ・マーカート法。start から出発し、誤差が減る一歩だけを進む */
+function solve(
+  table: ArrayLike<number>,
+  goal: Readonly<Triple>,
+  start: Triple,
+  grey: number,
+  here: Float64Array,
+  near: Float64Array,
+): Triple {
   const errorAt = (x: Triple, into: Float64Array) => {
     sample(table, x[0], x[1], x[2], into);
     return goal.reduce((sum, value, k) => sum + (value - (into[k] ?? 0)) ** 2, 0);
   };
-  const middle = (goal[0] + goal[1] + goal[2]) / 3;
-  let x: Triple = [middle, middle, middle];
+  let x = start;
   let error = errorAt(x, here);
   let damping = 0.01;
-  for (let step = 0; step < 60 && error > 1e-9; step++) {
+  for (let step = 0; step < 60 && error > 1e-10; step++) {
     const h = 1 / 64;
     const slopes: Array<Triple> = [0, 1, 2].map((k) => {
       const side = (x[k as 0 | 1 | 2] ?? 0) + h > 1 ? -h : h;
@@ -115,7 +153,7 @@ function solve(table: ArrayLike<number>, goal: Readonly<Triple>, here: Float64Ar
     // わずかに灰色へ引きもどし、届かない色でも隣どうしの答えがばらつかないようにする
     const pull = 1e-4;
     const [p, q, s] = [dot(u, miss), dot(v, miss), dot(w, miss)].map(
-      (value, k) => value + pull * (middle - (x[k as 0 | 1 | 2] ?? 0)),
+      (value, k) => value + pull * (grey - (x[k as 0 | 1 | 2] ?? 0)),
     ) as Triple;
     const a = dot(u, u) + damping + pull;
     const d = dot(v, v) + damping + pull;
@@ -137,7 +175,7 @@ function solve(table: ArrayLike<number>, goal: Readonly<Triple>, here: Float64Ar
       error = nextError;
       here.set(near);
       damping = Math.max(damping / 4, 1e-6);
-      if (gain < 1e-9) {
+      if (gain < 1e-11) {
         break;
       }
     } else {

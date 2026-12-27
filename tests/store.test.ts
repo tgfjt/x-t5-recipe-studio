@@ -115,6 +115,33 @@ describe("レシピの管理", () => {
     expect(recipes.source?.id).toBe(item.id);
   });
 
+  it("続けて 2 回保存しても 1 つだけ増え、待つ間の編集は残る", async () => {
+    recipes.set({ ...DEFAULTS, color: 2 });
+    const saving = Promise.all([recipes.save(), recipes.save()]);
+    recipes.set({ ...recipes.settings, shadow: 3 });
+    await saving;
+    expect(await db.all("recipes")).toMatchObject([{ settings: { color: 2, shadow: 0 } }]);
+    expect(recipes.settings).toMatchObject({ color: 2, shadow: 3 });
+    const again = Promise.all([recipes.save(), recipes.save()]);
+    recipes.set({ ...recipes.settings, highlight: 1 });
+    await again;
+    expect(await db.all("recipes")).toMatchObject([{ settings: { color: 2, shadow: 3, highlight: 0 } }]);
+    await recipes.save();
+    expect(await db.all("recipes")).toMatchObject([{ settings: { highlight: 1 } }]);
+  });
+
+  it("削除を取り消すと、ほかのタブで保存した新しい内容が戻る", async () => {
+    await recipes.duplicate();
+    const [item] = mine();
+    const [first] = await db.all("recipes");
+    if (!item || !first) throw new Error("保存されていない");
+    const theirs = { ...first, settings: { ...first.settings, highlight: 2 }, updatedAt: first.updatedAt + 1 };
+    await db.put("recipes", theirs);
+    await recipes.remove(item);
+    notices.act();
+    await vi.waitFor(async () => expect(await db.all("recipes")).toEqual([theirs]));
+  });
+
   it("次の編集をしたら、前の編集を戻す知らせは消える", () => {
     recipes.set({ ...DEFAULTS, color: 4 });
     const other = recipes.all.find(({ id }) => id === "built-in:ridge");
@@ -295,6 +322,7 @@ describe("カメラへの転送", () => {
     const device = plug({ firmware: "4.32", slots });
     await camera.connect(false);
     expect(camera.pending).toMatchObject([{ slot: 3, backupId: "theirs" }]);
+    expect(camera.looksDifferent("theirs", 3)).toBe(false);
     const half = camera.slots[2];
     if (!half) throw new Error("読めていない");
     await camera.check(half);
@@ -303,6 +331,15 @@ describe("カメラへの転送", () => {
     await camera.restore(3, "theirs");
     expect(device.slots[2]).toEqual(before[2]);
     expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("書いていない登録も大きく違えば、別のカメラかもしれないと知らせる", { timeout: 20_000 }, async () => {
+    const slots = sampleSlots();
+    for (const slot of slots) slot.values.sharpness = 20;
+    plug({ firmware: "4.32", slots });
+    await camera.connect(false);
+    expect(camera.looksDifferent("theirs", 3)).toBe(true);
     await camera.disconnect();
   });
 

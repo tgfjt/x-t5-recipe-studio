@@ -3,6 +3,7 @@
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import Icon from "./Icon.svelte";
+  import { follow } from "./list.ts";
   import Thumb from "./Thumb.svelte";
   import { chooseFiles, PHOTO_TYPES } from "./files.ts";
 
@@ -12,7 +13,7 @@
   // 選んだ写真を、見える位置まで送る
   $effect(() => {
     void photos.current.id;
-    list.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    follow(list);
   });
 
   async function add(): Promise<void> {

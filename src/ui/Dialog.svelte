@@ -1,24 +1,23 @@
 <script lang="ts">
   import { i18n } from "../text/i18n.svelte.ts";
   import Icon from "./Icon.svelte";
+  import { KEY_NAMES } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
-  const mac = navigator.userAgent.includes("Mac");
-  const mod = mac ? "⌘" : "Ctrl+";
   const keys: Array<[keyof typeof t.keys.items, Array<string>]> = [
     ["views", ["1", "2", "3"]],
     ["photo", ["↑", "↓"]],
     ["recipe", ["←", "→"]],
     ["strip", ["T"]],
     ["recipes", ["R"]],
-    ["bands", ["← →", "Enter", "Esc"]],
+    ["bands", ["← → ↑ ↓", "Enter", "Esc"]],
     ["compare", ["C"]],
     ["hold", ["Space"]],
     ["zoom", ["+", "−", "0", "9"]],
     ["only", ["F"]],
-    ["save", [`${mod}S`]],
-    ["undo", [`${mod}Z`, mac ? "⇧⌘Z" : "Ctrl+Y"]],
+    ["save", [KEY_NAMES.save]],
+    ["undo", [KEY_NAMES.undo, KEY_NAMES.redo]],
     ["search", ["/"]],
     ["help", ["?"]],
   ];

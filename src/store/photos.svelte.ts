@@ -171,7 +171,8 @@ class Photos {
     }
     const instead = this.current.id;
     const stored = this.#stored.get(entry.id);
-    void db.remove("photos", entry.id).catch(() => undefined);
+    const failed = () => notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+    void db.remove("photos", entry.id).catch(failed);
     const { t } = i18n;
     notices.show(t.photo.removed(this.nameOf(entry)), {
       action: {
@@ -181,7 +182,7 @@ class Photos {
           const place = this.#mine.findIndex(({ id }) => id === next?.id);
           this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
           if (stored) {
-            void db.put("photos", stored).catch(() => undefined);
+            void db.put("photos", stored).catch(failed);
           }
           if (wasCurrent && this.current.id === instead) {
             this.select(entry.id);

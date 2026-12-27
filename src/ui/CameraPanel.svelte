@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { CAMERA_NAME_MAX, READ_ONLY_PROPS, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
   import { camera, suggestCameraName } from "../store/camera.svelte.ts";
   import type { SlotView } from "../store/camera.svelte.ts";
+  import type { StoredBackup } from "../store/db.ts";
   import { isInactive } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
   import { valueText } from "../recipe/strip.ts";
@@ -54,6 +56,11 @@
     camera.developed = null;
     void camera.develop(photos.current, recipes.settings);
   }
+  async function removeBackup(backup: StoredBackup): Promise<void> {
+    await camera.removeBackup(backup);
+    await tick();
+    panel.querySelector<HTMLElement>(".backups h3 button")?.focus();
+  }
   const writingText = $derived(
     progress.done < SLOT_COUNT
       ? text.backingUp
@@ -63,6 +70,20 @@
   );
   /** 一覧の下のほうで操作していても、結果が見えるようにする */
   const show = (message: HTMLElement) => message.scrollIntoView({ block: "nearest" });
+  let panel: HTMLElement;
+  // 接続や書きこみの間に、押したボタンが消える。キーボードの操作を、次に使う場所へ移す
+  $effect(() => {
+    void camera.isChecked;
+    if (camera.busy) {
+      return;
+    }
+    const next = !result ? ".slots button, .body > .solid" : result.kind === "checked" ? ".put .solid" : ".message";
+    void tick().then(() => {
+      if (ui.byKeyboard && document.activeElement === document.body) {
+        panel.querySelector<HTMLElement>(next)?.focus();
+      }
+    });
+  });
   let showBackups = $state(false);
 </script>
 
@@ -72,7 +93,7 @@
   </div>
 {/snippet}
 
-<section class="panel" aria-label={text.title}>
+<section class="panel" aria-label={text.title} bind:this={panel}>
   <header>
     <h2>{info ? info.model : text.title}</h2>
     <button aria-label={text.close} title={text.close} onclick={() => ui.toggleCamera()}><Icon name="close" /></button>
@@ -88,7 +109,7 @@
 
   <div class="body">
     {#if problem}
-      <div class="message" role="alert" {@attach show}>
+      <div class="message" role="alert" tabindex="-1" {@attach show}>
         <h3>{text.problems[problem].title}</h3>
         <p>{text.problems[problem].body}</p>
       </div>
@@ -96,7 +117,7 @@
 
     {#if result}
       {const at = $derived(c(result.slot))}
-      <div class="message" role="alert" {@attach show}>
+      <div class="message" role="alert" tabindex="-1" {@attach show}>
         {#if result.kind === "written"}
           <h3>{text.written(at)}</h3>
           <p>{text.writtenBody}</p>
@@ -146,6 +167,7 @@
             {text.restore(c(number))}
           </button>
         {/if}
+        {#if canRestore && camera.looksDifferent(backupId, number)}<p>{text.otherCamera}</p>{/if}
         <button class="line" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>{text.ignore}</button>
       </div>
     {/each}
@@ -287,7 +309,7 @@
               </p>
               <button class="line" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
               {#if !camera.isNeeded(backup)}
-                <button class="line" disabled={camera.busy} onclick={() => camera.removeBackup(backup)}>
+                <button class="line" disabled={camera.busy} onclick={() => removeBackup(backup)}>
                   {text.removeBackup}
                 </button>
               {/if}

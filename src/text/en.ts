@@ -137,7 +137,7 @@ export const en: Text = {
   strip: {
     label: (name) => `Test strip: ${name}`,
     cancel: "Cancel",
-    repeat: "Same spot in every band",
+    repeat: "Same spot",
     notPreviewed: "This setting does not show in the preview. It is sent when you write the recipe to the camera.",
     dragHint: "Drag to move to another spot",
     recipes: "Compare recipes in bands",
@@ -276,6 +276,8 @@ export const en: Text = {
     pendingLater: (when) => `Connect the X-\u2060T5 to put back the contents saved on ${when}.`,
     pending: (slot) => `The last write to ${slot} never finished`,
     pendingBody: (when) => `If this is the same camera, you can put back the contents saved on ${when}.`,
+    otherCamera:
+      "The custom settings on this camera are very different from the saved ones. It may not be the same camera.",
     ignore: "Leave as is",
     reconnect: "Reconnect",
     backups: "Backups",

@@ -266,7 +266,22 @@ class Recipes {
     this.#mine = [...this.#mine.filter(({ id }) => !ids.has(id)), ...recipes];
   }
 
+  #saving = false;
+
   async save(): Promise<void> {
+    // 保存が終わる前にもう一度押されても、2 つに増やさない
+    if (this.#saving) {
+      return;
+    }
+    this.#saving = true;
+    try {
+      await this.#save();
+    } finally {
+      this.#saving = false;
+    }
+  }
+
+  async #save(): Promise<void> {
     const { source, draft } = this;
     const { t } = i18n;
     const changes = { name: this.name, tags: [...this.tags], settings: { ...draft.settings } };
@@ -279,11 +294,18 @@ class Recipes {
         return;
       }
     }
+    // 保存を待つ間に編集していれば、その編集を残す
+    const untouched = () => this.draft === draft;
     const apart = source !== null && !source.builtIn && recipe === null;
     if (recipe) {
       // 保存する前の状態へ取り消しても、同じレシピの続きとして保存できるようにする
       const { id, updatedAt } = recipe;
+      const still = untouched();
       this.#eachFrom(id, (item) => (item.base === draft.base ? { ...item, base: updatedAt } : item));
+      this.#upsert([recipe]);
+      if (still) {
+        this.#replace(open(recipe));
+      }
     } else {
       if (apart) {
         await this.refresh().catch(() => undefined);
@@ -292,10 +314,14 @@ class Recipes {
       if (!(await this.#store([recipe]))) {
         return;
       }
+      this.#upsert([recipe]);
+      if (untouched()) {
+        // 保存は取り消しの対象にしない。いまの内容の置き場所が変わるだけ
+        this.#replace(open(recipe));
+      } else if (this.draft.source === draft.source) {
+        this.#replace({ ...this.draft, source: recipe.id, base: recipe.updatedAt });
+      }
     }
-    this.#upsert([recipe]);
-    // 保存は取り消しの対象にしない。いまの内容の置き場所が変わるだけ
-    this.#replace(open(recipe));
     notices.show(apart ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
   }
 
@@ -349,17 +375,18 @@ class Recipes {
     if (recipe.builtIn) {
       return;
     }
+    let plain = $state.snapshot(recipe);
     try {
       if (!this.blocked) {
-        await db.remove("recipes", recipe.id);
+        // ほかのタブで変わっていれば、その内容を取り消しのために持つ
+        plain = (await db.take("recipes", recipe.id)) ?? plain;
       }
     } catch {
       notices.show(i18n.t.library.storageFailed, { kind: "problem" });
       return;
     }
-    const plain = $state.snapshot(recipe);
     this.#mine = this.#mine.filter(({ id }) => id !== recipe.id);
-    this.#orphan(plain);
+    this.#orphan(recipe);
     const { t } = i18n;
     notices.show(t.recipe.deleted(plain.name), {
       action: {

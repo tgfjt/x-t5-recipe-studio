@@ -199,7 +199,10 @@ export class Camera {
       // 復元は、書きかけの状態から抜けるためのものなので止めない
       const lost = restoring ? [] : unrestorable(current.values);
       const nameLost = !restoring && !isCameraName(current.name);
-      if (nameLost || lost.includes("sim") || steps.some(([prop]) => lost.includes(prop))) {
+      // Dレンジ優先を切りかえると、読めないまま DR の AUTO が失われるおそれがある
+      const { priority } = target.values;
+      const rangeLost = lost.includes("dr") && priority !== undefined && priority !== current.values.priority;
+      if (nameLost || rangeLost || lost.includes("sim") || steps.some(([prop]) => lost.includes(prop))) {
         throw new CannotRestore(nameLost ? ["name", ...lost] : lost);
       }
       await save({ model: this.info.model, firmware: this.info.firmware, takenAt: Date.now(), slots: before });

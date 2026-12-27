@@ -39,6 +39,8 @@ export interface SimulatorOptions {
   ignore?: SettingProp;
   /** この回数だけ命令を受けたら黙る */
   silentAfter?: number;
+  /** この番号の命令にだけ返事が遅れ、次の命令と重なる */
+  lateReplyAt?: number;
   /** この回数だけ書いたら、読みとれない返事をする */
   garbleAfterWrites?: number;
   /** 何も登録していない枠として、設定をすべて 0xFFFF で返す登録の番号 */
@@ -244,6 +246,9 @@ export class CameraSimulator implements UsbDevice {
       return { status: "ok", data: new DataView(new Uint8Array(4).buffer) };
     }
     if (this.#options.silentAfter !== undefined && this.#commands > this.#options.silentAfter) {
+      return new Promise<never>(() => undefined);
+    }
+    if (this.#commands === this.#options.lateReplyAt) {
       return new Promise<never>(() => undefined);
     }
     const next = this.#outgoing[0] ?? new Uint8Array(0);

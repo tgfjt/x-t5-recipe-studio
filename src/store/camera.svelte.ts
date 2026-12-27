@@ -1,7 +1,7 @@
 import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } from "../camera/backup.ts";
 import { Camera, CannotRestore, InterruptedWrite } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
-import { decodeSettings, encodeSettings, toCameraName } from "../camera/properties.ts";
+import { compareSlot, decodeSettings, encodeSettings, toCameraName } from "../camera/properties.ts";
 import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
 import type { RawStage } from "../camera/raw.ts";
@@ -314,6 +314,16 @@ class CameraStore {
 
   async ignorePending(slot: number): Promise<void> {
     await this.#settle(slot);
+  }
+
+  /** 書いていない 6 つの登録が半分以上違えば、別の X-T5 をつないだ見こみが高い。製造番号は保存していないので、中身で見る */
+  looksDifferent(backupId: string, slot: number): boolean {
+    const saved = this.backups.find(({ id }) => id === backupId)?.slots ?? [];
+    const differing = saved.filter((item, i) => {
+      const now = this.#slots[i];
+      return item.number !== slot && now !== undefined && compareSlot(item, now).length > 0;
+    });
+    return differing.length >= 3;
   }
 
   /** 書きかけの登録を戻すためのものは消さない */

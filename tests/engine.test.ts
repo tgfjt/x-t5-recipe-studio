@@ -38,6 +38,45 @@ describe("フィルムシミュレーションの表", () => {
     expect(new Set(colors).size).toBe(SIMS.length);
   });
 
+  it("JPEG の明るい所でも、逆変換して現像しなおすと元の色に戻り、隣の明るさと色が飛ばない", async () => {
+    const provia = filmTable(await table("public/film/x100vi.bin"), SIMS.indexOf("provia"));
+    const inverse = await table("public/film/provia-inverse.bin");
+    const [x, seen] = [new Float64Array(3), new Float64Array(3)];
+    // shaders.ts の UNDEVELOP と同じ計算
+    const undevelop = (goal: Array<number>) => {
+      let aim = goal;
+      const look = () => sample(inverse, aim[0] ?? 0, aim[1] ?? 0, aim[2] ?? 0, x);
+      look();
+      for (let i = 0; i < 3; i++) {
+        sample(provia, x[0] ?? 0, x[1] ?? 0, x[2] ?? 0, seen);
+        aim = aim.map((v, k) => Math.min(1, Math.max(0, v + 0.6 * ((goal[k] ?? 0) - (seen[k] ?? 0)))));
+        look();
+      }
+      sample(provia, x[0] ?? 0, x[1] ?? 0, x[2] ?? 0, seen);
+      return [...x];
+    };
+    const tints = {
+      gray: [1, 1, 1],
+      warm: [1, 0.96, 0.9],
+      cool: [0.88, 0.95, 1],
+      skin: [1, 0.8, 0.7],
+      sky: [0.6, 0.8, 1],
+      leaf: [0.6, 0.8, 0.4],
+    };
+    for (const [name, tint] of Object.entries(tints)) {
+      let last = undevelop([0, 0, 0]);
+      for (let level = 1; level < 256; level++) {
+        const goal = tint.map((v) => (v * level) / 255);
+        const now = undevelop(goal);
+        for (let k = 0; k < 3; k++) {
+          expect(Math.abs((seen[k] ?? 0) - (goal[k] ?? 0)) * 255, `${name} ${level}`).toBeLessThan(2);
+          expect(Math.abs((now[k] ?? 0) - (last[k] ?? 0)), `${name} ${level}`).toBeLessThan(0.06);
+        }
+        last = now;
+      }
+    }
+  });
+
   it("PROVIA の逆変換で灰色を往復すると、8 ビットで 2 段以内に戻る", async () => {
     const provia = filmTable(await table("public/film/x100vi.bin"), SIMS.indexOf("provia"));
     const inverse = await table("public/film/provia-inverse.bin");

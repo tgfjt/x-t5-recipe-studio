@@ -8,6 +8,7 @@
   import { i18n } from "../text/i18n.svelte.ts";
   import Histogram from "./Histogram.svelte";
   import Icon from "./Icon.svelte";
+  import { KEY_NAMES } from "./keys.ts";
   import { copyLink, currentRecipe, exportRecipes } from "./library.ts";
   import { ui } from "./ui.svelte.ts";
 
@@ -221,7 +222,7 @@
     <button
       class="icon"
       aria-label={t.recipe.undo}
-      title="{t.recipe.undo}  ⌘Z"
+      title="{t.recipe.undo}  {KEY_NAMES.undo}"
       disabled={!recipes.canUndo}
       onclick={() => recipes.undo()}
     >
@@ -230,7 +231,7 @@
     <button
       class="icon"
       aria-label={t.recipe.redo}
-      title="{t.recipe.redo}  ⇧⌘Z"
+      title="{t.recipe.redo}  {KEY_NAMES.redo}"
       disabled={!recipes.canRedo}
       onclick={() => recipes.redo()}
     >

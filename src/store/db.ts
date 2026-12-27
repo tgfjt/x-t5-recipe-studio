@@ -126,6 +126,19 @@ export const db = {
   async remove(name: StoreName, id: string): Promise<void> {
     await run(name, "readwrite", (store) => store.delete(id));
   },
+  /** 消したときの中身を返す。ほかのタブが先に消していれば null */
+  async take<N extends StoreName>(name: N, id: string): Promise<Stores[N] | null> {
+    let taken: Stores[N] | null = null;
+    await run(name, "readwrite", (store) => {
+      const reading = store.get(id) as IDBRequest<Stores[N] | undefined>;
+      reading.addEventListener("success", () => {
+        taken = reading.result ?? null;
+        store.delete(id);
+      });
+      return reading;
+    });
+    return taken;
+  },
   /**
    * 今の中身を読み、change が返した中身で置きかえる。読んでから書くまでに、ほかのタブは割りこめない。
    * change が null を返したときと、もとがなくなっていたときは、何も書かずに null を返す

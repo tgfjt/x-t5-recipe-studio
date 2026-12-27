@@ -165,7 +165,9 @@
     if (typing && !(event.metaKey && event.key === "s")) {
       return;
     }
-    if (event.key === " " && ui.view === "photo" && !ui.strip && !(target instanceof HTMLButtonElement)) {
+    // キーボードで選んだボタンの上では、スペースはそのボタンを押す
+    const pressing = target instanceof HTMLButtonElement && ui.byKeyboard;
+    if (event.key === " " && ui.view === "photo" && !ui.strip && !pressing) {
       event.preventDefault();
       ui.peek = true;
       return;
@@ -203,7 +205,7 @@
   onvisibilitychange={() => document.visibilityState === "visible" && void recipes.refresh().catch(() => undefined)}
 />
 <svelte:window
-  onkeydowncapture={() => (ui.byKeyboard = true)}
+  onkeydowncapture={(event) => (ui.byKeyboard ||= event.key !== " ")}
   onpointerdowncapture={() => (ui.byKeyboard = false)}
   onkeydown={keydown}
   onkeyup={(event) => event.key === " " && (ui.peek = false)}

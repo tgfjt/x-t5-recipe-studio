@@ -424,6 +424,45 @@ describe("書きこみの安全", () => {
     expect(device.writes).toEqual([]);
   });
 
+  it("つないだカメラへの通信そのものが、許していない値を止める", async () => {
+    const { device, camera } = await connect();
+    for (const [prop, word] of [
+      [PROP.highlight, 50],
+      [0xd1_93, 0],
+      [0xd1_8f, 2],
+    ] as const) {
+      expect(await problemOf(camera.transport.request(OP.setProperty, [prop], word16(word)))).toBe("forbidden");
+    }
+    expect(device.writes).toEqual([]);
+  });
+
+  it("一度返事が遅れた接続は、あとの返事が届いても使わない", async () => {
+    const { camera } = await connect({ lateReplyAt: 8 });
+    expect(await problemOf(camera.read())).toBe("timeout");
+    expect(await problemOf(camera.read())).toBe("timeout");
+  });
+
+  it("DR が AUTO の枠には、Dレンジ優先を使うレシピも書かない", async () => {
+    const { device, camera } = await connect();
+    await expect(write(camera, target({ priority: "strong" }, 7))).rejects.toMatchObject({ props: ["dr"] });
+    expect(device.writes).toEqual([]);
+  });
+
+  it("粒度を覚えたままのグレイン OFF は、OFF として書く", async () => {
+    const slots = sampleSlots();
+    slots[2].values.grain = 6;
+    const { device, camera } = await connect({ slots });
+    const { outcome } = await write(camera, slots[2]);
+    expect(outcome.ok).toBe(true);
+    expect(device.slots[2].values.grain).toBe(1);
+  });
+
+  it("モノクロへ変えて初めて働くモノクロームカラーは、前と違っていても誤りにしない", async () => {
+    const { camera } = await connect({ spill: { slot: 3, prop: "monoWarm", word: 30 } });
+    const { outcome } = await write(camera, target({ sim: "acros" }));
+    expect(outcome.ok).toBe(true);
+  });
+
   it("前の命令への返事を、今の返事と取りちがえない", async () => {
     const { camera } = await connect({ staleReplyAfter: 12 });
     expect(await problemOf(camera.read())).toBe("protocol");
@@ -434,6 +473,14 @@ describe("バックアップのファイル", () => {
   it("書きだして読みこむと同じ中身になる", () => {
     const backup: Backup = { model: "X-T5", firmware: "4.32", takenAt: 1_798_000_000_000, slots: sampleSlots() };
     expect(parseBackupFile(writeBackupFile(backup))).toEqual(backup);
+  });
+
+  it("書きもどせない登録名があっても、ファイルは読める", () => {
+    const slots = sampleSlots();
+    slots[0].name = "ÉTÉ";
+    const backup: Backup = { model: "X-T5", firmware: "4.32", takenAt: 1_798_000_000_000, slots };
+    expect(parseBackupFile(writeBackupFile(backup))).toEqual(backup);
+    expect(() => parseBackupFile(writeBackupFile({ ...backup, takenAt: 1e30 }))).toThrow();
   });
 
   it.each(["", "[]", '{"format":"test-strip/recipes"}'])("ほかのファイルは受けつけない: %s", (text) => {
