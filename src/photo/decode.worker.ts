@@ -1,4 +1,6 @@
-import { loadInverse, sample } from "../engine/film.ts";
+import { filmTable, loadTables, sample } from "../engine/film.ts";
+import { SIMS } from "../recipe/settings.ts";
+import type { Sim } from "../recipe/settings.ts";
 import { neutral } from "../engine/look.ts";
 import { decodeSample } from "./avif.ts";
 import { shrink } from "./pixels.ts";
@@ -7,7 +9,15 @@ import { brighten, decodeRaf, matchBrightness } from "./raf.ts";
 
 export type Request =
   | { id: number; kind: "sample"; bytes: ArrayBuffer }
-  | { id: number; kind: "raf"; bytes: Uint8Array<ArrayBuffer>; jpeg: ImageData; limit: number; small: number };
+  | {
+      id: number;
+      kind: "raf";
+      bytes: Uint8Array<ArrayBuffer>;
+      jpeg: ImageData;
+      shot: Sim | null;
+      limit: number;
+      small: number;
+    };
 
 export type Reply =
   | { id: number; ok: true; pixels: RawPixels; small?: RawPixels; kelvin?: number }
@@ -28,6 +38,25 @@ export function sceneKelvin([r, b]: [number, number]): number {
   return best;
 }
 
+/** フィルムシミュレーションの灰色の階調を逆に引く */
+function greyScale(tables: Uint16Array, sim: Sim): (value: number) => number {
+  const table = filmTable(tables, SIMS.indexOf(sim));
+  const out = new Float64Array(3);
+  const lumas = Array.from({ length: 257 }, (_, i) => {
+    sample(table, i / 256, i / 256, i / 256, out);
+    return 0.2126 * (out[0] ?? 0) + 0.7152 * (out[1] ?? 0) + 0.0722 * (out[2] ?? 0);
+  });
+  return (value) => {
+    const above = lumas.findIndex((luma) => luma >= value);
+    if (above <= 0) {
+      return above === 0 ? 0 : 1;
+    }
+    const low = lumas[above - 1] ?? 0;
+    const high = lumas[above] ?? 1;
+    return ((above - 1 + (value - low) / Math.max(1e-6, high - low)) / 256) ** 2.2;
+  };
+}
+
 async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
   const { id } = request;
   if (request.kind === "sample") {
@@ -35,12 +64,7 @@ async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
   }
   const { pixels, whiteBalance } = await decodeRaf(request.bytes, request.limit);
   const small = shrink(pixels, request.small);
-  const inverse = await loadInverse();
-  const greys = (value: number) => {
-    const out = new Float64Array(3);
-    sample(inverse, value, value, value, out);
-    return (0.25 * (out[0] ?? 0) + 0.6 * (out[1] ?? 0) + 0.15 * (out[2] ?? 0)) ** 2.2;
-  };
+  const greys = greyScale(await loadTables(), request.shot ?? "provia");
   const gain = matchBrightness(small, request.jpeg.data, greys);
   brighten(pixels, gain);
   brighten(small, gain);

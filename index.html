@@ -2,6 +2,11 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
+    <!-- 写真とレシピを外へ送らないことを、ブラウザにも守らせる -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>試し焼き — X-T5のレシピを、写真の上で選ぶ</title>
     <meta

@@ -118,7 +118,13 @@
     >
       <Icon name={source?.favorite ? "starred" : "star"} />
     </button>
-    <button class="icon" popovertarget="recipe-menu" aria-label={t.recipe.menu} title={t.recipe.menu}>
+    <button
+      class="icon"
+      popovertarget="recipe-menu"
+      style:anchor-name="--recipe-menu"
+      aria-label={t.recipe.menu}
+      title={t.recipe.menu}
+    >
       <Icon name="more" />
     </button>
     <div id="recipe-menu" class="menu" popover bind:this={menu}>
@@ -275,7 +281,9 @@
   }
   .menu {
     position: fixed;
+    position-anchor: --recipe-menu;
     inset: auto;
+    margin: 0;
     top: anchor(bottom);
     right: anchor(right);
     min-width: 200px;
@@ -333,7 +341,9 @@
     border-bottom: 1px solid #000;
   }
   .rows {
-    flex: 0 1 auto;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     min-height: 60px;
     padding: 0 3px 3px;
     margin: 0 -3px;
@@ -345,7 +355,9 @@
   .row {
     position: relative;
     display: flex;
+    flex: 1 0 25px;
     align-items: center;
+    max-height: 42px;
     border-top: 1px solid var(--rule);
   }
   .row:last-child {
@@ -358,7 +370,7 @@
     align-items: center;
     justify-content: space-between;
     min-width: 0;
-    height: clamp(25px, 3.65vh, 34px);
+    height: 100%;
   }
   .label {
     white-space: nowrap;

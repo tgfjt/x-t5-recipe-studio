@@ -1,3 +1,5 @@
+import type { Sim } from "../recipe/settings.ts";
+import { filmOf } from "./makernote.ts";
 import type { FinishedPixels, Pixels, RawPixels } from "./pixels.ts";
 import { PhotoError, readRafHeader } from "./raf.ts";
 import type { Reply, Request } from "./decode.worker.ts";
@@ -17,6 +19,8 @@ export interface LoadedPhoto {
   original: ImageBitmap | null;
   kelvin: number;
   model: string | null;
+  /** カメラの JPEG が仕上げられたフィルムシミュレーション。記録がなければ null */
+  shot: Sim | null;
 }
 
 let worker: Worker | undefined;
@@ -69,17 +73,20 @@ export async function loadFile(file: Blob): Promise<LoadedPhoto> {
     throw new PhotoError("too-large");
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return isRaf(bytes) ? loadRaf(bytes) : loadPicture(new Blob([bytes], { type: file.type }));
+  return isRaf(bytes) ? loadRaf(bytes) : loadPicture(new Blob([bytes], { type: file.type }), filmOf(bytes));
 }
 
 async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
   const { jpeg, model } = readRafHeader(bytes);
   const original = await decodePicture(new Blob([jpeg], { type: "image/jpeg" }));
+  // バイト列は Worker に渡すと手元から消えるので、先に読む
+  const shot = filmOf(jpeg);
   const request: Request = {
     id: next++,
     kind: "raf",
     bytes,
     jpeg: readPixels(original, 240),
+    shot,
     limit: LONG_EDGE,
     small: SMALL_EDGE,
   };
@@ -90,6 +97,7 @@ async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
     original,
     kelvin: reply.kelvin ?? DAYLIGHT,
     model,
+    shot,
   };
 }
 
@@ -125,10 +133,10 @@ function readPixels(image: ImageBitmap, edge: number): ImageData {
   return context.getImageData(0, 0, width, height);
 }
 
-async function loadPicture(file: Blob): Promise<LoadedPhoto> {
+async function loadPicture(file: Blob, shot: Sim | null): Promise<LoadedPhoto> {
   const image = await decodePicture(file);
   const small = await decodePicture(file, SMALL_EDGE);
-  return { pixels: finished(image), small: finished(small), original: null, kelvin: DAYLIGHT, model: null };
+  return { pixels: finished(image), small: finished(small), original: null, kelvin: DAYLIGHT, model: null, shot };
 }
 
 function finished(image: ImageBitmap): FinishedPixels {

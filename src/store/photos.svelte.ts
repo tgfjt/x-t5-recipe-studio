@@ -3,6 +3,7 @@ import type { LoadedPhoto } from "../photo/load.ts";
 import type { Pixels } from "../photo/pixels.ts";
 import { SAMPLES } from "../photo/samples.ts";
 import type { SampleId } from "../photo/samples.ts";
+import type { Sim } from "../recipe/settings.ts";
 import { i18n, remember, remembered } from "../text/i18n.svelte.ts";
 import { db, files } from "./db.ts";
 import type { StoredPhoto } from "./db.ts";
@@ -15,6 +16,8 @@ export interface PhotoEntry {
   name: string | null;
   kelvin: number;
   model: string | null;
+  /** カメラの JPEG が仕上げられたフィルムシミュレーション */
+  shot: Sim | null;
 }
 
 const LAST = "test-strip.photo";
@@ -26,10 +29,11 @@ const samples: Array<PhotoEntry> = SAMPLES.map(({ id, kelvin }) => ({
   name: null,
   kelvin,
   model: null,
+  shot: null,
 }));
 
-function entryOf({ id, name, kelvin, model, small }: StoredPhoto): PhotoEntry {
-  return { id, kind: small instanceof Blob ? "picture" : "raf", name, kelvin, model };
+function entryOf({ id, name, kelvin, model, shot, small }: StoredPhoto): PhotoEntry {
+  return { id, kind: small instanceof Blob ? "picture" : "raf", name, kelvin, model, shot };
 }
 
 class Photos {
@@ -107,7 +111,7 @@ class Photos {
       return loadFile(await files.get(id));
     }
     const pixels = await loadSample(`/samples/${id}.avif`);
-    return { pixels, small: pixels, original: null, kelvin, model: null };
+    return { pixels, small: pixels, original: null, kelvin, model: null, shot: null };
   }
 
   async open(list: ReadonlyArray<File>): Promise<void> {
@@ -126,6 +130,7 @@ class Photos {
         addedAt: Date.now(),
         kelvin: loaded.kelvin,
         model: loaded.model,
+        shot: loaded.shot,
         small: loaded.small.kind === "camera" ? loaded.small : await toBlob(loaded.small.image),
       };
       this.#small.set(stored.id, Promise.resolve(loaded.small));

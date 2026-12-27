@@ -20,6 +20,9 @@
   const { strip } = $derived(ui);
   const photo = $derived(photos.current);
 
+  /** 入りきらないときに使う、11px の字幅の割合 */
+  const SMALL = 0.89;
+
   let labels: HTMLElement | undefined = $state();
   let rows: HTMLElement | undefined = $state();
   let room = $state(0);
@@ -101,8 +104,18 @@
   }
 
   // 操作の列を写真の左右にそろえる。縦長の写真では狭すぎるので、列の幅いっぱいに使う
-  const inset = $derived(layout && layout.frame.width >= 620 ? layout.frame.x : 0);
+  const inset = $derived(layout && layout.frame.width >= 560 ? layout.frame.x : 0);
   const evenly = $derived(layout === null || (strip?.hidden ?? false));
+  // 名前がどれも帯に入るかを測り、入らないときは、今の帯と指した帯の名前だけを出す
+  let probe: HTMLElement | undefined = $state();
+  let natural = $state(0);
+  $effect(() => {
+    void columnLabels;
+    natural = probe ? Math.max(0, ...[...probe.children].map((item) => (item as HTMLElement).offsetWidth)) : 0;
+  });
+  const band = $derived((evenly ? room : (layout?.frame.width ?? 0)) / Math.max(1, strip?.columns ?? 1));
+  const small = $derived(natural + 5 > band);
+  const sparse = $derived(natural * SMALL + 3 > band);
   const active = $derived(strip ? (hovered >= 0 ? hovered : strip.current) : -1);
   const columnLabels = $derived.by(() => {
     if (!strip) {
@@ -130,7 +143,7 @@
     {#if strip && strip.steps.length > 0}
       <!-- svelte-ignore a11y_interactive_supports_focus -->
       <div
-        class={["labels", { evenly }]}
+        class={["labels", { evenly, small: small && !sparse, sparse }]}
         bind:this={labels}
         role="radiogroup"
         aria-label={t.strip.label(strip.title)}
@@ -139,7 +152,11 @@
       >
         {#each columnLabels as item, i (i)}
           <button
-            class={{ on: isAt(i, strip.current), hover: hovered >= 0 && isAt(i, hovered) }}
+            class={{
+              on: isAt(i, strip.current),
+              hover: hovered >= 0 && isAt(i, hovered),
+              late: i >= columnLabels.length / 2,
+            }}
             role="radio"
             aria-checked={isAt(i, strip.current)}
             aria-label={item.label}
@@ -151,10 +168,13 @@
             }
           >
             <span>
-              {hovered >= 0 && isAt(i, hovered) && strip.columns > 6 && strip.rows === 1 ? item.label : item.short}
+              {sparse ? item.label : item.short}
             </span>
           </button>
         {/each}
+      </div>
+      <div class="labels probe" bind:this={probe} aria-hidden="true">
+        {#each columnLabels as item, i (i)}<b class={{ broken: item.short.includes("\n") }}>{item.short}</b>{/each}
       </div>
       {#if rowLabels.length > 0 && layout}
         <div class="rows" bind:this={rows} aria-hidden="true">
@@ -214,7 +234,7 @@
         <span class="loading" role="status">{photo.kind === "raf" ? t.photo.loadingRaf : t.photo.loading}</span>
       {/if}
     {/if}
-    {#if zoom && layout}
+    {#if zoom && layout && !ui.welcome}
       <div class="zoom" role="group" aria-label={t.photo.zoom}>
         <button class="step" aria-label={t.photo.zoomOut} disabled={!zoomed} onclick={zoom.out}>−</button>
         <output>{Math.round(layout.scale * 100)}%</output>
@@ -249,8 +269,9 @@
     padding: 7px 4px 0 6px;
     overflow: hidden;
     font-size: 12px;
-    font-stretch: 88%;
+    font-stretch: 74%;
     letter-spacing: -0.03em;
+    word-break: keep-all;
     line-height: 1.25;
     text-align: left;
     vertical-align: top;
@@ -280,6 +301,50 @@
   .labels button:focus-visible {
     outline-offset: -3px;
     box-shadow: none;
+  }
+  .probe {
+    visibility: hidden;
+    position: absolute;
+    overflow: hidden;
+    height: 0;
+  }
+  .probe b {
+    font-size: 12px;
+    font-stretch: 74%;
+    line-height: 1.25;
+    letter-spacing: -0.03em;
+    display: block;
+    width: min-content;
+    font-weight: 400;
+    word-break: keep-all;
+  }
+  .probe .broken {
+    white-space: pre;
+  }
+  .small button {
+    font-size: 11px;
+    font-stretch: 70%;
+    letter-spacing: -0.045em;
+  }
+  .small span {
+    left: 3px;
+  }
+  .sparse span {
+    display: none;
+  }
+  .sparse button {
+    overflow: visible;
+  }
+  .sparse .hover span,
+  .sparse:not(:has(.hover)) .on span {
+    display: block;
+    right: auto;
+    white-space: nowrap;
+  }
+  /* 右端の帯では、名前を左へ伸ばす */
+  .sparse .late span {
+    right: 0;
+    left: auto !important;
   }
   .labels.evenly {
     display: flex;

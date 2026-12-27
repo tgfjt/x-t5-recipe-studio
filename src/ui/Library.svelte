@@ -109,6 +109,9 @@
     border: 0;
     border-bottom: 1px solid #000;
   }
+  input::-webkit-search-cancel-button {
+    filter: brightness(0);
+  }
   input::placeholder {
     color: #000;
     opacity: 1;

@@ -46,7 +46,7 @@ async function plug(page, options = {}) {
   await page.evaluate(async (settings) => {
     const { CameraSimulator } = await import("/src/camera/simulator.ts");
     const slots = globalThis.lastDevice?.slots;
-    const device = new CameraSimulator({ delay: 0, firmware: "4.32", ...(slots ? { slots } : {}), ...settings });
+    const device = new CameraSimulator({ delay: 0, firmware: "4.32", ...(slots ? { slots } : null), ...settings });
     globalThis.lastDevice = device;
     Object.defineProperty(navigator, "usb", {
       configurable: true,

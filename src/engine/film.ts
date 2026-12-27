@@ -25,12 +25,12 @@ async function loadWords(url: string, count: number): Promise<Uint16Array> {
   return new Uint16Array(bytes);
 }
 
-export async function loadInverse(): Promise<Uint16Array> {
-  return loadWords("/film/provia-inverse.bin", CELLS * 3);
+export async function loadTables(): Promise<FilmTables> {
+  return loadWords("/film/x100vi.bin", SIMS.length * CELLS * 3);
 }
 
 export async function loadFilm(): Promise<Film> {
-  const [tables, inverse] = await Promise.all([loadWords("/film/x100vi.bin", SIMS.length * CELLS * 3), loadInverse()]);
+  const [tables, inverse] = await Promise.all([loadTables(), loadWords("/film/provia-inverse.bin", CELLS * 3)]);
   return { tables, inverse };
 }
 

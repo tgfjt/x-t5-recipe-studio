@@ -9,6 +9,7 @@ import { SIM_ORDER, makeStrip, nudge, shiftBy } from "../src/recipe/strip.ts";
 import type { StripKey } from "../src/recipe/strip.ts";
 import { en } from "../src/text/en.ts";
 import { ja } from "../src/text/ja.ts";
+import { filmOf } from "../src/photo/makernote.ts";
 
 const recipe = (settings: Partial<Settings> = {}, name = "雨の路地"): Recipe => ({
   id: "x",
@@ -166,5 +167,30 @@ describe("文言", () => {
   it("空の文がなく、英語の文に日本語が混ざらない", () => {
     expect([...texts(ja), ...texts(en)].filter((text) => text.trim() === "")).toEqual([]);
     expect(texts(en).filter((text) => /[\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Han}]/u.test(text))).toEqual([]);
+  });
+});
+
+describe("カメラの記録", () => {
+  const jpegWith = (entries: Array<[number, number]>) => {
+    const bytes = new Uint8Array(64 + entries.length * 12);
+    bytes.set(new TextEncoder().encode("FUJIFILM"), 20);
+    const view = new DataView(bytes.buffer, 20);
+    view.setUint32(8, 12, true);
+    view.setUint16(12, entries.length, true);
+    for (const [i, [tag, value]] of entries.entries()) {
+      view.setUint16(14 + i * 12, tag, true);
+      view.setUint16(14 + i * 12 + 8, value, true);
+    }
+    return bytes;
+  };
+  it("JPEG からフィルムシミュレーションを読む", () => {
+    expect(filmOf(jpegWith([[0x14_01, 0x6_00]]))).toBe("classic-chrome");
+    expect(filmOf(jpegWith([[0x10_03, 0x5_01]]))).toBe("acros-r");
+    expect(filmOf(jpegWith([[0x14_01, 0x77_77]]))).toBeNull();
+  });
+  it("記録がないファイルや、途中で切れたファイルでは null を返す", () => {
+    expect(filmOf(new Uint8Array(3))).toBeNull();
+    expect(filmOf(new Uint8Array(500))).toBeNull();
+    expect(filmOf(jpegWith([[0x14_01, 0x6_00]]).subarray(0, 36))).toBeNull();
   });
 });

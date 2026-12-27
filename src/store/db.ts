@@ -1,5 +1,6 @@
 import type { Backup } from "../camera/camera.ts";
 import type { RawPixels } from "../photo/pixels.ts";
+import type { Sim } from "../recipe/settings.ts";
 import type { Recipe } from "../recipe/recipe.ts";
 
 export interface StoredPhoto {
@@ -8,6 +9,7 @@ export interface StoredPhoto {
   addedAt: number;
   kelvin: number;
   model: string | null;
+  shot: Sim | null;
   /** 一覧に出す小さな写真。RAF は現像前の画素、ほかは画像ファイルのまま */
   small: RawPixels | Blob;
 }

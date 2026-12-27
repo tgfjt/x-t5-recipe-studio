@@ -45,7 +45,8 @@ export async function decodeRaf(bytes: Uint8Array<ArrayBuffer>, limit: number): 
     await raw.open(bytes, {
       outputBps: 16,
       outputColor: 0,
-      gamm: [1, 1],
+      // 型は 2 つだが、LibRaw は 6 つそろわないと既定のガンマをかける
+      gamm: [1, 1, 0, 0, 0, 0] as unknown as [number, number],
       noAutoBright: true,
       useCameraWb: true,
       userQual: 0,
@@ -107,7 +108,7 @@ function reduce(image: { width: number; height: number; colors: number; data: Ui
 /**
  * カメラは機種や DR の設定によって、RAW の明るさをずらして記録する。
  * 同じファイルに入っているカメラの JPEG と中間の明るさがそろう倍率を求める。
- * greys は、仕上がりの灰色（0〜1）をカメラRGBのリニア値に戻す関数。
+ * greys は、その JPEG の仕上がりの灰色（0〜1）を、カメラRGBのリニア値に戻す関数。
  */
 export function matchBrightness(small: RawPixels, jpeg: Uint8ClampedArray, greys: (value: number) => number): number {
   const camera: Array<number> = [];

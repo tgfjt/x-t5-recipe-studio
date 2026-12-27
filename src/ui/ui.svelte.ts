@@ -121,11 +121,11 @@ class Ui {
     if (!this.compare) {
       return null;
     }
-    const { kind } = photos.current;
+    const { kind, shot } = photos.current;
     if (kind === "sample") {
       return { left: DEFAULTS, leftLabel: t.photo.originalSample, rightLabel: recipes.name };
     }
-    const leftLabel = kind === "raf" ? t.photo.originalRaf : t.photo.originalFile;
+    const leftLabel = (kind === "raf" ? t.photo.originalRaf : t.photo.originalFile)(shot && t.sims[shot]);
     return { left: "original", leftLabel, rightLabel: recipes.name };
   });
 

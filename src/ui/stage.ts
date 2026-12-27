@@ -156,7 +156,7 @@ export class Stage {
       return;
     }
     const { columns, rows } = mode.grid;
-    const wide = (count: number) => (count >= 8 ? 2.5 : count >= 4 ? 1.7 : 1.25);
+    const wide = (count: number) => (count >= 8 ? 1.8 : count >= 4 ? 1.7 : 1.25);
     this.#columns.forEach((spring, i) => (spring.target = index >= 0 && i === index % columns ? wide(columns) : 1));
     this.#rows.forEach(
       (spring, i) => (spring.target = index >= 0 && rows > 1 && i === Math.floor(index / columns) ? wide(rows) : 1),

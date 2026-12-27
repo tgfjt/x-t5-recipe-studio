@@ -108,6 +108,7 @@ class CameraStore {
       return;
     }
     this.#drop(null);
+    this.result = null;
     this.simulated = simulated;
     if (!simulated && !this.available) {
       this.problem = "no-webusb";

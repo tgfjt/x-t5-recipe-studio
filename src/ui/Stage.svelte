@@ -430,6 +430,7 @@
   }
   .divider:focus-visible {
     outline: none;
+    box-shadow: none;
   }
   .divider:focus-visible::after {
     outline: 2px solid #fff;
