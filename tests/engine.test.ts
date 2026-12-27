@@ -1,0 +1,96 @@
+import { readFile } from "node:fs/promises";
+import { describe, expect, it } from "vite-plus/test";
+import { CELLS, filmTable, sample } from "../src/engine/film.ts";
+import { lookOf, neutral, whiteBalanceGain } from "../src/engine/look.ts";
+import { DEFAULTS, SIMS } from "../src/recipe/settings.ts";
+
+async function table(path: string): Promise<Uint16Array> {
+  const bytes = await readFile(path);
+  return new Uint16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+}
+
+describe("フィルムシミュレーションの表", () => {
+  it("20 種類すべての表があり、暗いところから明るいところへ明るくなる", async () => {
+    const tables = await table("public/film/x100vi.bin");
+    expect(tables).toHaveLength(SIMS.length * CELLS * 3);
+    const out = new Float64Array(3);
+    const luma = (index: number, v: number) => {
+      sample(filmTable(tables, index), v, v, v, out);
+      return 0.2126 * (out[0] ?? 0) + 0.7152 * (out[1] ?? 0) + 0.0722 * (out[2] ?? 0);
+    };
+    for (const [i, sim] of SIMS.entries()) {
+      const grays = [0, 0.2, 0.4, 0.6, 0.8, 1].map((v) => luma(i, v));
+      expect(grays, sim).toEqual(grays.toSorted((a, b) => a - b));
+      expect((grays[5] ?? 0) - (grays[0] ?? 0), sim).toBeGreaterThan(0.3);
+    }
+  });
+
+  it("モノクロの表は色を出さず、カラーの表どうしは同じ色を返さない", async () => {
+    const tables = await table("public/film/x100vi.bin");
+    const out = new Float64Array(3);
+    const colors = SIMS.map((sim, i) => {
+      sample(filmTable(tables, i), 0.55, 0.35, 0.3, out);
+      if (/^(acros|monochrome)/.test(sim)) {
+        expect(Math.max(...out) - Math.min(...out), sim).toBeLessThan(0.02);
+      }
+      return [...out].map((v) => v.toFixed(3)).join();
+    });
+    expect(new Set(colors).size).toBe(SIMS.length);
+  });
+
+  it("PROVIA の逆変換で灰色を往復すると、8 ビットで 2 段以内に戻る", async () => {
+    const provia = filmTable(await table("public/film/x100vi.bin"), SIMS.indexOf("provia"));
+    const inverse = await table("public/film/provia-inverse.bin");
+    const back = new Float64Array(3);
+    const again = new Float64Array(3);
+    for (const v of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+      sample(inverse, v, v, v, back);
+      sample(provia, back[0] ?? 0, back[1] ?? 0, back[2] ?? 0, again);
+      for (const channel of again) {
+        expect(Math.abs(channel - v)).toBeLessThan(2 / 255);
+      }
+    }
+  });
+});
+
+describe("ホワイトバランス", () => {
+  it("色温度を上げると暖かく、下げると冷たくなり、撮影時と同じなら変わらない", () => {
+    const at = (kelvin: number) => whiteBalanceGain({ ...DEFAULTS, wb: "kelvin", kelvin }, 5300);
+    const warm = at(7500);
+    const cool = at(3200);
+    expect(warm[0] / warm[2]).toBeGreaterThan(1.1);
+    expect(cool[0] / cool[2]).toBeLessThan(0.9);
+    for (const gain of at(5300)) expect(gain).toBeCloseTo(1, 6);
+  });
+  it("R と B のシフトは、それぞれの色だけを強める", () => {
+    const red = whiteBalanceGain({ ...DEFAULTS, shiftR: 5 }, 5300);
+    const blue = whiteBalanceGain({ ...DEFAULTS, shiftB: 5 }, 5300);
+    expect(red[0]).toBeGreaterThan(red[1]);
+    expect(red[1]).toBeCloseTo(red[2], 6);
+    expect(blue[2]).toBeGreaterThan(blue[1]);
+  });
+  it("白の色は、色温度とともになめらかに変わる", () => {
+    let last = neutral(2500);
+    for (let kelvin = 2600; kelvin <= 10_000; kelvin += 100) {
+      const now = neutral(kelvin);
+      expect(now[0]).toBeLessThan(last[0]);
+      expect(now[2]).toBeGreaterThan(last[2]);
+      last = now;
+    }
+  });
+});
+
+describe("推定で描く設定", () => {
+  it("強くするほど、値が同じ向きに動く", () => {
+    const rising = (values: Array<number>) => values.every((v, i) => i === 0 || v > (values[i - 1] ?? v));
+    const steps = [-2, -1, 0, 1, 2, 3, 4];
+    expect(rising(steps.map((highlight) => lookOf({ ...DEFAULTS, highlight }, 5300).tone[0]))).toBe(true);
+    expect(rising(steps.map((shadow) => lookOf({ ...DEFAULTS, shadow }, 5300).tone[1]))).toBe(true);
+    expect(rising(steps.map((color) => lookOf({ ...DEFAULTS, color }, 5300).saturation))).toBe(true);
+    expect(rising(steps.map((clarity) => lookOf({ ...DEFAULTS, clarity }, 5300).clarity))).toBe(true);
+  });
+  it("D レンジ優先を使うと、ダイナミックレンジとトーンの設定は効かない", () => {
+    const a = lookOf({ ...DEFAULTS, priority: "strong", highlight: 4, shadow: 4, dr: "400" }, 5300);
+    expect(a).toEqual(lookOf({ ...DEFAULTS, priority: "strong" }, 5300));
+  });
+});

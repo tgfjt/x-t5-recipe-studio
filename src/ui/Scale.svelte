@@ -250,6 +250,7 @@
     overflow: hidden;
     font-size: 12px;
     font-stretch: 88%;
+    letter-spacing: -0.03em;
     line-height: 1.25;
     text-align: left;
     vertical-align: top;
@@ -259,8 +260,8 @@
   .labels span {
     position: absolute;
     top: 8px;
-    left: 6px;
-    right: 2px;
+    left: 5px;
+    right: 0;
   }
   .labels .on,
   .labels .hover {

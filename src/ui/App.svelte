@@ -195,6 +195,9 @@
   }
 </script>
 
+<svelte:document
+  onvisibilitychange={() => document.visibilityState === "visible" && void recipes.refresh().catch(() => undefined)}
+/>
 <svelte:window
   onkeydown={keydown}
   onkeyup={(event) => event.key === " " && (ui.peek = false)}

@@ -1,0 +1,569 @@
+// 開発サーバーを開いた Chromium で、画面を実際に操作して確かめる
+// 使い方: node tests/walk.mjs [項目名 ...]   RAF=ファイルのパス を付けると RAF も読む
+import { mkdir, readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { chromium } from "playwright";
+
+const URL_ = process.env.URL ?? "http://127.0.0.1:5199/";
+const SHOTS = process.env.SHOTS ?? "shots";
+const LANES = Number(process.env.LANES ?? 3);
+const axe = await readFile(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+await mkdir(SHOTS, { recursive: true });
+
+function ok(condition, message) {
+  if (!condition) throw new Error(message);
+}
+const pause = (page, ms) => page.waitForTimeout(ms);
+const value = (page, name) => page.locator(".rows .open", { hasText: name }).locator(".value").innerText();
+const name = (page) => page.locator(".panel input.name").inputValue();
+
+async function open(browser, options = {}) {
+  const { lang = "ja-JP", visited = true, width = 1440, height = 900, init, hash = "", ...rest } = options;
+  const context = await browser.newContext({
+    viewport: { width, height },
+    locale: lang,
+    acceptDownloads: true,
+    permissions: ["clipboard-read", "clipboard-write"],
+    ...rest,
+  });
+  const page = await context.newPage();
+  page.errors = [];
+  page.on("pageerror", (error) => page.errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") page.errors.push(message.text());
+  });
+  if (visited) await context.addInitScript(() => localStorage.setItem("test-strip.visited", "1"));
+  if (init) await context.addInitScript(init);
+  await page.goto(URL_ + hash);
+  if (!options.broken) {
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor({ timeout: 30_000 });
+  }
+  return page;
+}
+
+/** 選んだ端末の代わりに模擬カメラを返す。実機をつないだときと同じ道を通る */
+async function plug(page, options = {}) {
+  await page.evaluate(async (settings) => {
+    const { CameraSimulator } = await import("/src/camera/simulator.ts");
+    const slots = globalThis.lastDevice?.slots;
+    const device = new CameraSimulator({ delay: 0, firmware: "4.32", ...(slots ? { slots } : {}), ...settings });
+    globalThis.lastDevice = device;
+    Object.defineProperty(navigator, "usb", {
+      configurable: true,
+      value: { requestDevice: async () => device, addEventListener: () => {} },
+    });
+  }, options);
+}
+const cameraTab = (page) => page.locator(".top .camera");
+
+async function inspect(page, label) {
+  await page.evaluate(axe);
+  const found = await page.evaluate(async () => {
+    const { violations } = await globalThis.axe.run(document, {
+      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"],
+    });
+    return violations.map(
+      ({ id, nodes }) =>
+        `${id}: ${nodes
+          .map(({ target }) => target.join(" "))
+          .slice(0, 4)
+          .join(" | ")}`,
+    );
+  });
+  ok(found.length === 0, `${label}: ${found.join("\n    ")}`);
+}
+
+const steps = {
+  async はじめて開く(browser) {
+    const page = await open(browser, { visited: false });
+    await pause(page, 1500);
+    ok((await page.locator(".labels button").count()) === 14, "帯が14ない");
+    await page.screenshot({ path: `${SHOTS}/first.png` });
+    const box = await page.locator(".stage canvas").boundingBox();
+    await page.mouse.move(box.x + box.width * 0.55, box.y + 300);
+    await pause(page, 700);
+    const hovered = await page.locator(".labels .hover").getAttribute("aria-label");
+    await page.mouse.click(box.x + box.width * 0.55, box.y + 300);
+    ok((await value(page, "フィルムシミュレーション")) === hovered, "指した帯と違うものが選ばれた");
+    await pause(page, 900);
+    ok((await page.locator(".labels").count()) === 0, "選んでも帯が閉じない");
+    await page.keyboard.press("Control+z");
+    ok((await value(page, "フィルムシミュレーション")).startsWith("PROVIA"), "取り消せない");
+    await page.keyboard.press("Control+Shift+z");
+    await page.reload();
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor();
+    ok((await page.locator(".welcome").count()) === 0, "2回目も案内が出る");
+    ok((await value(page, "フィルムシミュレーション")) === hovered, "編集中の内容が消えた");
+    return page;
+  },
+
+  async 編集と保存(browser) {
+    const page = await open(browser);
+    const row = page.locator(".rows .row", { hasText: "ハイライト" });
+    await row.hover();
+    await row.locator(".step").nth(1).click();
+    await row.locator(".step").nth(1).click();
+    ok((await value(page, "ハイライト")) === "+1", "増減のボタンが効かない");
+    await row.locator(".open").focus();
+    await page.keyboard.press("ArrowLeft");
+    ok((await value(page, "ハイライト")) === "+0.5", "矢印キーが効かない");
+    await page.keyboard.press("ArrowDown");
+    ok(await page.evaluate(() => document.activeElement.textContent.includes("シャドウ")), "上下で行が移らない");
+    await page.keyboard.press("Enter");
+    await pause(page, 600);
+    await page.screenshot({ path: `${SHOTS}/shadow.png` });
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    ok((await value(page, "シャドウ")) === "+1", `キーボードで帯を選べない: ${await value(page, "シャドウ")}`);
+    await page.locator("input.name").fill("雨の路地");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "タグを足す" }).click();
+    await page.keyboard.type("雨、夜");
+    await page.keyboard.press("Enter");
+    ok((await page.locator(".panel .tags").innerText()).includes("夜"), "タグが付かない");
+    await page.keyboard.press("Control+s");
+    await page.getByText("「雨の路地」を保存しました").waitFor();
+    ok((await page.locator(".shelf .name").first().innerText()) === "雨の路地", "棚に並ばない");
+    await page.reload();
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor();
+    ok((await name(page)) === "雨の路地", "開きなおすと名前が消える");
+    const menu = page.getByRole("button", { name: "レシピの操作" });
+    await menu.click();
+    await page.screenshot({ path: `${SHOTS}/menu.png` });
+    await page.getByRole("button", { name: "複製" }).click();
+    await page.locator(".shelf .name", { hasText: "雨の路地 2" }).waitFor();
+    await menu.click();
+    await page.getByRole("button", { name: "削除" }).click();
+    await page.getByText("「雨の路地 2」を削除しました").waitFor();
+    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.locator(".shelf .name", { hasText: "雨の路地 2" }).waitFor();
+    return page;
+  },
+
+  async 帯の種類(browser) {
+    const page = await open(browser);
+    const rows = await page
+      .locator(".rows .open")
+      .evaluateAll((items) => items.map((item) => item.querySelector(".label").textContent));
+    for (const row of rows) {
+      await page.locator(".rows .open", { hasText: row }).first().click();
+      await pause(page, 500);
+      const labels = page.locator(".labels button");
+      ok((await labels.count()) >= 2, `${row}の帯が出ない`);
+      ok((await page.locator('.labels [aria-checked="true"]').count()) === 1, `${row}の今の値が示されない`);
+      const over = await labels.evaluateAll((items) =>
+        items
+          .filter((item) => item.scrollWidth > item.clientWidth + 1 || item.scrollHeight > item.clientHeight + 1)
+          .map((item) => item.textContent.trim()),
+      );
+      ok(over.length === 0, `${row}の文字がはみ出す: ${over}`);
+      await page.screenshot({ path: `${SHOTS}/strip-${rows.indexOf(row)}.png` });
+      await page.keyboard.press("Escape");
+      await pause(page, 60);
+    }
+    return page;
+  },
+
+  async レシピ一覧(browser) {
+    const page = await open(browser);
+    await page.keyboard.press("/");
+    await page.keyboard.type("モノクロ");
+    const cards = page.locator(".library .recipe");
+    ok((await cards.count()) >= 3, "検索で見つからない");
+    await page.locator("input[type=search]").fill("ありえないことば");
+    await page.getByText("当てはまるレシピがありません").waitFor();
+    await page.screenshot({ path: `${SHOTS}/library-empty.png` });
+    await page.getByRole("button", { name: "条件をすべて外す" }).click();
+    ok((await cards.count()) === 15, "条件が外れない");
+    await page.locator(".library .star").nth(3).click();
+    await page.getByRole("button", { name: "お気に入り", exact: true }).first().click();
+    ok((await cards.count()) === 1, "お気に入りで絞れない");
+    await page.getByRole("button", { name: "自分のレシピ" }).click();
+    await page.getByText("自分のレシピはまだありません").waitFor();
+    await page.getByRole("button", { name: "すべて", exact: true }).click();
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "15件を書き出す" }).click(),
+    ]);
+    const path = await file.path();
+    const data = JSON.parse(await readFile(path, "utf8"));
+    ok(data.recipes.length === 15, "書き出しの件数が違う");
+    const load = async (buffer, fileName = "recipes.json") => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.getByRole("button", { name: "JSONを読みこむ" }).click(),
+      ]);
+      await chooser.setFiles({ name: fileName, mimeType: "application/json", buffer });
+    };
+    await load(await readFile(path));
+    await page.getByText("15件のレシピを読みこみました").waitFor();
+    ok((await cards.count()) === 30, "読みこんだ分が並ばない");
+    await load(Buffer.from("{"));
+    await page.getByText("JSONとして読みとれないファイルです").waitFor();
+    data.recipes[2].settings.color = 40;
+    await load(Buffer.from(JSON.stringify(data)));
+    await page.getByText("X-T5にない値なので").waitFor();
+    ok((await cards.count()) === 30, "不正なファイルの一部が入った");
+    await cards.nth(5).click();
+    await pause(page, 900);
+    await page.screenshot({ path: `${SHOTS}/library.png` });
+    return page;
+  },
+
+  async リンク(browser) {
+    const page = await open(browser);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    const [recipe, sim] = [await name(page), await value(page, "フィルムシミュレーション")];
+    await page.getByRole("button", { name: "レシピの操作" }).click();
+    await page.getByRole("button", { name: "リンクをコピー" }).click();
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    ok(link.includes("#r="), "リンクがない");
+    const other = await open(browser, { hash: link.slice(link.indexOf("#")) });
+    ok((await name(other)) === recipe && (await value(other, "フィルムシミュレーション")) === sim, "リンクで開けない");
+    ok(!other.url().includes("#"), "リンクが残る");
+    await other.context().close();
+    return page;
+  },
+
+  async 写真を読む(browser) {
+    const page = await open(browser);
+    const png = await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(900, 1350);
+      const context = canvas.getContext("2d");
+      const paint = context.createLinearGradient(0, 0, 900, 1350);
+      for (const [at, color] of [
+        [0, "#e8d8c0"],
+        [0.5, "#5a7a48"],
+        [1, "#1a2030"],
+      ])
+        paint.addColorStop(at, color);
+      context.fillStyle = paint;
+      context.fillRect(0, 0, 900, 1350);
+      return [...new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg" })).arrayBuffer())];
+    });
+    const load = async (files) => {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator(".rail .add").click()]);
+      await chooser.setFiles(files);
+    };
+    await load({ name: "縦の写真.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png) });
+    await page.locator(".caption", { hasText: "縦の写真" }).waitFor();
+    await page.locator(".about", { hasText: "JPEGからの推定" }).waitFor();
+    await page.keyboard.press("t");
+    await pause(page, 900);
+    await page.screenshot({ path: `${SHOTS}/portrait.png` });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("c");
+    await pause(page, 600);
+    ok((await page.locator(".sides").innerText()).includes("読みこんだ画像"), "元の画像と比べられない");
+    await page.screenshot({ path: `${SHOTS}/portrait-compare.png` });
+    await page.reload();
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor();
+    ok((await page.locator(".caption").innerText()).includes("縦の写真"), "開きなおすと写真が消える");
+    await load({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await page.locator(".notice.problem").waitFor();
+    await page.locator(".rail li").first().hover();
+    await page.locator(".rail .remove").first().click();
+    ok((await page.locator(".rail .photo").count()) === 20, "一覧から外せない");
+    await page.getByRole("button", { name: "元に戻す" }).click();
+    ok((await page.locator(".rail .photo").count()) === 21, "外したあと戻せない");
+    if (process.env.RAF) {
+      await load(process.env.RAF);
+      await page.locator(".about", { hasText: "ブラウザでの近似" }).waitFor({ timeout: 40_000 });
+      await pause(page, 1500);
+      await page.keyboard.press("c");
+      await pause(page, 800);
+      ok((await page.locator(".sides").innerText()).includes("カメラのJPEG"), "カメラのJPEGと比べられない");
+      await page.screenshot({ path: `${SHOTS}/raf.png` });
+    }
+    return page;
+  },
+
+  async 比較と拡大(browser) {
+    const page = await open(browser);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("c");
+    await pause(page, 700);
+    const divider = page.getByRole("slider");
+    const box = await divider.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + 200, { steps: 5 });
+    await page.mouse.up();
+    ok(Number(await divider.getAttribute("aria-valuenow")) > 60, "境目が動かない");
+    await divider.focus();
+    await page.keyboard.press("End");
+    ok((await divider.getAttribute("aria-valuenow")) === "100", "キーで境目が動かない");
+    await page.keyboard.press("Home");
+    await page.screenshot({ path: `${SHOTS}/compare.png` });
+    await page.keyboard.press("c");
+    await page.evaluate(() => document.activeElement.blur());
+    const percent = async () => Number.parseInt(await page.locator(".zoom output").innerText(), 10);
+    const fit = await percent();
+    await page.keyboard.press("9");
+    await pause(page, 900);
+    await page.locator(".zoom output", { hasText: "100%" }).waitFor();
+    await page.keyboard.press("0");
+    await pause(page, 900);
+    ok((await percent()) === fit, "全体に戻らない");
+    const canvas = await page.locator(".stage canvas").boundingBox();
+    await page.mouse.click(canvas.x + 400, canvas.y + 300);
+    await pause(page, 900);
+    ok((await percent()) > fit, "クリックで拡大しない");
+    await page.mouse.move(canvas.x + 400, canvas.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + 200, canvas.y + 200, { steps: 4 });
+    await page.mouse.up();
+    ok((await percent()) > fit, "動かしただけで縮んだ");
+    await page.keyboard.press("0");
+    await page.keyboard.down("Space");
+    await pause(page, 200);
+    await page.keyboard.up("Space");
+    await page.keyboard.press("f");
+    await pause(page, 500);
+    ok(!(await page.locator(".panel").isVisible()), "写真だけにならない");
+    await page.screenshot({ path: `${SHOTS}/only.png` });
+    await page.keyboard.press("Escape");
+    ok(await page.locator(".panel").isVisible(), "写真だけから戻れない");
+    return page;
+  },
+
+  async 写真一覧(browser) {
+    const page = await open(browser);
+    await page.keyboard.press("3");
+    await page.keyboard.press("t");
+    await pause(page, 2500);
+    const second = page.locator(".contact button").nth(1);
+    const box = await second.boundingBox();
+    await page.mouse.click(box.x + box.width * (1.5 / 14), box.y + 60);
+    ok((await value(page, "フィルムシミュレーション")).startsWith("Velvia"), "写真の帯で選べない");
+    await second.dblclick();
+    await page.locator(".stage").waitFor();
+    ok((await page.locator(".caption").innerText()).includes("色を塗った家並み"), "選んだ写真が開かない");
+    return page;
+  },
+
+  async 模擬カメラ(browser) {
+    const page = await open(browser);
+    await cameraTab(page).click();
+    await page.screenshot({ path: `${SHOTS}/camera-idle.png` });
+    await page.getByRole("button", { name: "模擬カメラで試す" }).click();
+    await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
+    await page.locator(".slots li > button").nth(2).click();
+    ok((await page.locator(".sides").innerText()).includes("今のC3"), "今の登録と比べられない");
+    await page.getByRole("button", { name: "確かめる" }).click();
+    await page.getByText("確かめました").waitFor({ timeout: 20_000 });
+    await page.keyboard.press("ArrowRight");
+    await page.locator("#name-hint").waitFor();
+    const input = page.locator(".put input");
+    await input.fill("雨");
+    ok(await page.getByRole("button", { name: "C3に入れる" }).isDisabled(), "日本語の登録名を止めない");
+    await input.fill("WEST SUN");
+    await page.getByRole("button", { name: "C3に入れる" }).click();
+    await page.locator(".status").waitFor();
+    await page.screenshot({ path: `${SHOTS}/camera-writing.png` });
+    await page.getByText("C3に入りました").waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: `${SHOTS}/camera-written.png` });
+    ok((await page.locator(".slots .name").nth(2).innerText()) === "WEST SUN", "登録名が変わらない");
+    await page.getByRole("button", { name: "C3を書く前に戻す" }).click();
+    await page.getByText("C3を元に戻しました").waitFor({ timeout: 20_000 });
+    ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT", "登録名が戻らない");
+    await page.getByRole("button", { name: "レシピとして保存" }).click();
+    await page.getByText("「PORTRAIT」をレシピに保存しました").waitFor();
+    await page.locator(".slots li > button").nth(6).click();
+    await page.getByRole("button", { name: "C7に入れる" }).click();
+    await page.getByText("ダイナミックレンジはAUTOです").waitFor({ timeout: 20_000 });
+    await page.locator(".backups h3 button").click();
+    await page.screenshot({ path: `${SHOTS}/camera-backups.png` });
+    ok((await page.locator(".backups li").count()) >= 2, "バックアップが並ばない");
+    return page;
+  },
+
+  async カメラの異常(browser) {
+    const page = await open(browser);
+    await cameraTab(page).click();
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "usb", {
+        configurable: true,
+        value: {
+          requestDevice: async () => {
+            throw new DOMException("no", "NotFoundError");
+          },
+          addEventListener() {},
+        },
+      }),
+    );
+    const connect = page.locator(".panel .body > .solid");
+    await connect.click();
+    await page.getByText("カメラは選ばれませんでした").waitFor();
+    for (const [options, text] of [
+      [{ model: "X-H2" }, "X-H2には書きこみません"],
+      [{ mode: 5 }, "カメラの接続モードが違います"],
+    ]) {
+      await plug(page, options);
+      await connect.click();
+      await page.getByText(text).waitFor({ timeout: 15_000 });
+      if (options.model) await page.getByRole("button", { name: "接続を終える" }).click();
+    }
+    await page.evaluate(() => (globalThis.lastDevice = undefined));
+    await plug(page);
+    await connect.click();
+    await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "確かめる" }).click();
+    await page.getByText("確かめました").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "接続を終える" }).click();
+    const before = await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots));
+    await plug(page, { unplugAfterWrites: 5 });
+    await connect.click();
+    await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("button", { name: "C2に入れる" }).click();
+    await page.getByText("C2への書きこみが途中で止まりました").waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
+    ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) !== before, "模擬の中断になっていない");
+    await plug(page);
+    await connect.click();
+    await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
+    await page.screenshot({ path: `${SHOTS}/camera-pending.png` });
+    await page.getByRole("button", { name: "C2を書く前に戻す" }).click();
+    await page.getByText("C2を元に戻しました").waitFor({ timeout: 20_000 });
+    ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) === before, "書く前に戻っていない");
+    return page;
+  },
+
+  async 使えない環境(browser) {
+    const lonely = await open(browser, { init: () => delete Navigator.prototype.usb });
+    await cameraTab(lonely).click();
+    await lonely.getByText("このブラウザからはカメラにつなげません").waitFor();
+    await lonely.context().close();
+    const page = await open(browser, {
+      broken: true,
+      init: () => {
+        const original = OffscreenCanvas.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = () => null;
+        OffscreenCanvas.prototype.getContext = original;
+      },
+    });
+    await page.getByText("WebGL 2が使えないため").waitFor();
+    await page.screenshot({ path: `${SHOTS}/no-webgl.png` });
+    page.errors = [];
+    return page;
+  },
+
+  async 英語(browser) {
+    const page = await open(browser, { lang: "en-US", visited: false });
+    ok((await page.title()).startsWith("Test Strip"), "英語で始まらない");
+    await pause(page, 1200);
+    await page.screenshot({ path: `${SHOTS}/en-first.png` });
+    for (const [key, file] of [
+      ["2", "en-library"],
+      ["3", "en-photos"],
+    ]) {
+      await page.keyboard.press("Escape");
+      await page.keyboard.press(key);
+      await pause(page, 1500);
+      await page.screenshot({ path: `${SHOTS}/${file}.png` });
+    }
+    await page.keyboard.press("1");
+    await cameraTab(page).click();
+    await page.screenshot({ path: `${SHOTS}/en-camera.png` });
+    await page.getByRole("button", { name: "日本語" }).click();
+    await page.reload();
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor();
+    ok((await page.title()).startsWith("試し焼き"), "選んだ言語を覚えていない");
+    ok((await page.evaluate(() => document.documentElement.lang)) === "ja", "lang が変わらない");
+    return page;
+  },
+
+  async 読みあげの検査(browser) {
+    for (const lang of ["ja-JP", "en-US"]) {
+      const page = await open(browser, { lang });
+      await inspect(page, `${lang} 写真`);
+      await page.keyboard.press("t");
+      await pause(page, 500);
+      await inspect(page, `${lang} 帯`);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("c");
+      await inspect(page, `${lang} 比較`);
+      await page.keyboard.press("2");
+      await pause(page, 500);
+      await inspect(page, `${lang} レシピ一覧`);
+      await page.keyboard.press("3");
+      await pause(page, 500);
+      await inspect(page, `${lang} 写真一覧`);
+      await page.keyboard.press("1");
+      await cameraTab(page).click();
+      await inspect(page, `${lang} カメラ`);
+      await page.locator(".rehearse").click();
+      await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
+      await page.locator(".slots li > button").nth(0).click();
+      await inspect(page, `${lang} カメラの登録`);
+      await page.keyboard.press("?");
+      await inspect(page, `${lang} キーボード操作`);
+      if (lang === "en-US") return page;
+      await page.context().close();
+    }
+  },
+
+  async 動きを減らす(browser) {
+    const page = await open(browser, { reducedMotion: "reduce" });
+    await page.keyboard.press("t");
+    await pause(page, 80);
+    const widths = await page
+      .locator(".labels button")
+      .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().width)));
+    ok(new Set(widths).size <= 2, `帯が動いて開く: ${widths}`);
+    return page;
+  },
+
+  async 小さい窓(browser) {
+    for (const [width, height] of [
+      [1024, 640],
+      [1280, 720],
+      [1920, 1080],
+    ]) {
+      const page = await open(browser, { width, height });
+      await page.keyboard.press("t");
+      await pause(page, 900);
+      await page.screenshot({ path: `${SHOTS}/size-${width}.png` });
+      const save = await page.locator(".panel .solid").boundingBox();
+      ok(save.y + save.height <= height, `${width}×${height} で保存ボタンが画面の外`);
+      if (width === 1920) return page;
+      await page.context().close();
+    }
+  },
+};
+
+const wanted = process.argv.slice(2);
+const queue = Object.entries(steps).filter(
+  ([title]) => wanted.length === 0 || wanted.some((word) => title.includes(word)),
+);
+const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+let failed = 0;
+await Promise.all(
+  Array.from({ length: LANES }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [title, run] = next;
+      const start = performance.now();
+      const before = new Set(browser.contexts());
+      try {
+        const page = await run(browser);
+        ok(page.errors.length === 0, `画面のエラー: ${page.errors.join(" / ")}`);
+        console.log(`✓ ${title} (${((performance.now() - start) / 1000).toFixed(1)}秒)`);
+        await page.context().close();
+      } catch (error) {
+        failed++;
+        console.log(`✗ ${title}: ${error.message.slice(0, 1200)}`);
+        for (const context of browser.contexts()) {
+          for (const open of before.has(context) ? [] : context.pages()) {
+            if (open.errors?.length) console.log(`  ${open.errors.join("\n  ")}`);
+          }
+        }
+        if (LANES === 1) for (const context of browser.contexts()) if (!before.has(context)) await context.close();
+      }
+    }
+  }),
+);
+await browser.close();
+process.exitCode = failed > 0 ? 1 : 0;

@@ -90,6 +90,16 @@ class Recipes {
     }
   }
 
+  /** ほかのタブで保存した分を読みなおす */
+  async refresh(): Promise<void> {
+    if (this.blocked) {
+      return;
+    }
+    const [mine, marks] = await Promise.all([db.all("recipes"), db.all("marks")]);
+    this.#mine = mine;
+    this.#marks = marks.map(({ id }) => id);
+  }
+
   #replace(draft: Draft): void {
     this.draft = draft;
     remember(DRAFT, JSON.stringify(draft));

@@ -39,6 +39,7 @@ class Photos {
   readonly current: PhotoEntry = $derived(this.all.find(({ id }) => id === this.#currentId) ?? samples[0]);
   /** 読みこみ中のファイルの種類 */
   adding: "raf" | "picture" | null = $state(null);
+  readonly #stored = new Map<string, StoredPhoto>();
   readonly #small = new Map<string, Promise<Pixels>>();
   readonly #full = new Map<string, Promise<LoadedPhoto>>();
 
@@ -49,9 +50,12 @@ class Photos {
       this.#remember(photo);
     }
     this.#mine = stored.map(entryOf);
+    await files.keepOnly(new Set(stored.map(({ id }) => id))).catch(() => undefined);
   }
 
-  #remember({ id, small }: StoredPhoto): void {
+  #remember(stored: StoredPhoto): void {
+    const { id, small } = stored;
+    this.#stored.set(id, stored);
     this.#small.set(id, small instanceof Blob ? loadFile(small).then(({ pixels }) => pixels) : Promise.resolve(small));
   }
 
@@ -142,6 +146,7 @@ class Photos {
     try {
       await files.put(stored.id, file);
       await db.put("photos", stored);
+      this.#stored.set(stored.id, stored);
     } catch {
       await files.remove(stored.id).catch(() => undefined);
       notices.show(i18n.t.library.storageFailed, { kind: "problem" });
@@ -156,6 +161,8 @@ class Photos {
     if (wasCurrent) {
       this.select((this.all[at] ?? this.all[0]).id);
     }
+    const stored = this.#stored.get(entry.id);
+    void db.remove("photos", entry.id).catch(() => undefined);
     let kept = false;
     const { t } = i18n;
     notices.show(t.photo.removed(this.nameOf(entry)), {
@@ -164,6 +171,9 @@ class Photos {
         run: () => {
           kept = true;
           this.#mine = before;
+          if (stored) {
+            void db.put("photos", stored).catch(() => undefined);
+          }
           if (wasCurrent) {
             this.select(entry.id);
           }
@@ -177,8 +187,8 @@ class Photos {
       }
       this.#small.delete(entry.id);
       this.#full.delete(entry.id);
+      this.#stored.delete(entry.id);
       void files.remove(entry.id).catch(() => undefined);
-      void db.remove("photos", entry.id).catch(() => undefined);
     }, 10_000);
   }
 

@@ -133,6 +133,15 @@ export const files = {
   async get(id: string): Promise<File> {
     return (await (await folder()).getFileHandle(id)).getFile();
   },
+  /** 一覧から外したあと、消す前に閉じられて残ったファイルを片づける */
+  async keepOnly(ids: ReadonlySet<string>): Promise<void> {
+    const photos = await folder();
+    for await (const id of photos.keys()) {
+      if (!ids.has(id)) {
+        await photos.removeEntry(id);
+      }
+    }
+  },
   async remove(id: string): Promise<void> {
     await (await folder()).removeEntry(id).catch(() => undefined);
   },

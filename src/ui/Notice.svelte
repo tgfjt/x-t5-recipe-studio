@@ -23,8 +23,10 @@
           <button
             class="act"
             onclick={() => {
+              // 閉じると notice が消えるので、先に取り出す
+              const go = run;
               notices.close();
-              run();
+              go();
             }}
           >
             {label}

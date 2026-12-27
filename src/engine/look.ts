@@ -29,31 +29,39 @@ const XYZ_TO_CAMERA = [
   [-0.0514, 0.1097, 0.5848],
 ] as const;
 
+/** 昼光軌跡（CIE） */
+function daylight(t: number): [number, number] {
+  const x =
+    t <= 7000
+      ? -4.607e9 / t ** 3 + 2.9678e6 / t ** 2 + 0.09911e3 / t + 0.244063
+      : -2.0064e9 / t ** 3 + 1.9018e6 / t ** 2 + 0.24748e3 / t + 0.23704;
+  return [x, -3 * x * x + 2.87 * x - 0.275];
+}
+
+/** 黒体軌跡（Kim ほかの近似） */
+function blackbody(t: number): [number, number] {
+  if (t >= 4000) {
+    const x = -3.0258469e9 / t ** 3 + 2.1070379e6 / t ** 2 + 0.2226347e3 / t + 0.24039;
+    return [x, 3.081758 * x ** 3 - 5.8733867 * x ** 2 + 3.75112997 * x - 0.37001483];
+  }
+  const x = -0.2661239e9 / t ** 3 - 0.2343589e6 / t ** 2 + 0.8776956e3 / t + 0.17991;
+  return [
+    x,
+    t >= 2222
+      ? -0.9549476 * x ** 3 - 1.37418593 * x ** 2 + 2.09137015 * x - 0.16748867
+      : -1.1063814 * x ** 3 - 1.3481102 * x ** 2 + 2.18555832 * x - 0.20219683,
+  ];
+}
+
 /** 色温度の白を、カメラRGB（G を 1 とした比）で表す */
 export function neutral(kelvin: number): [number, number, number] {
   const t = Math.min(25_000, Math.max(1700, kelvin));
-  let x: number;
-  let y: number;
-  if (t >= 5000) {
-    // 昼光軌跡
-    x =
-      t <= 7000
-        ? -4.607e9 / t ** 3 + 2.9678e6 / t ** 2 + 0.09911e3 / t + 0.244063
-        : -2.0064e9 / t ** 3 + 1.9018e6 / t ** 2 + 0.24748e3 / t + 0.23704;
-    y = -3 * x * x + 2.87 * x - 0.275;
-  } else {
-    // 黒体軌跡（Kim ほかの近似）
-    x =
-      t >= 4000
-        ? -3.0258469e9 / t ** 3 + 2.1070379e6 / t ** 2 + 0.2226347e3 / t + 0.24039
-        : -0.2661239e9 / t ** 3 - 0.2343589e6 / t ** 2 + 0.8776956e3 / t + 0.17991;
-    y =
-      t >= 4000
-        ? 3.081758 * x ** 3 - 5.8733867 * x ** 2 + 3.75112997 * x - 0.37001483
-        : t >= 2222
-          ? -0.9549476 * x ** 3 - 1.37418593 * x ** 2 + 2.09137015 * x - 0.16748867
-          : -1.1063814 * x ** 3 - 1.3481102 * x ** 2 + 2.18555832 * x - 0.20219683;
-  }
+  // 4000K までは黒体、5500K からは昼光。間は、2 つの軌跡のずれで色が後戻りしないようにつなぐ
+  const share = Math.min(1, Math.max(0, (t - 4000) / 1500));
+  const [bx, by] = blackbody(t);
+  const [dx, dy] = daylight(Math.max(4000, t));
+  const x = bx + (dx - bx) * share;
+  const y = by + (dy - by) * share;
   const xyz = [x / y, 1, (1 - x - y) / y] as const;
   const [r, g, b] = XYZ_TO_CAMERA.map((row) => row[0] * xyz[0] + row[1] * xyz[1] + row[2] * xyz[2]) as [
     number,

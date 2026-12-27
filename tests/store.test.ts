@@ -1,0 +1,146 @@
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { db } from "../src/store/db.ts";
+import { notices } from "../src/store/notice.svelte.ts";
+import { recipes } from "../src/store/recipes.svelte.ts";
+import { DEFAULTS } from "../src/recipe/settings.ts";
+import { CameraSimulator } from "../src/camera/simulator.ts";
+import type { SimulatorOptions } from "../src/camera/simulator.ts";
+import { camera } from "../src/store/camera.svelte.ts";
+
+const mine = () => recipes.all.filter(({ builtIn }) => !builtIn);
+
+beforeEach(async () => {
+  for (const { id } of await db.all("recipes")) await db.remove("recipes", id);
+  for (const { id } of await db.all("marks")) await db.remove("marks", id);
+  await recipes.refresh();
+  const standard = recipes.all.find(({ id }) => id === "built-in:standard");
+  if (standard) recipes.select(standard);
+});
+
+describe("レシピの管理", () => {
+  it("付属レシピを変えて保存すると、付属はそのままで自分のレシピが増える", async () => {
+    recipes.set({ ...DEFAULTS, color: 2 });
+    expect(recipes.changed).toBe(true);
+    await recipes.save();
+    expect(recipes.changed).toBe(false);
+    expect(mine()).toHaveLength(1);
+    expect(recipes.all.find(({ id }) => id === "built-in:standard")?.settings).toEqual(DEFAULTS);
+    expect((await db.all("recipes"))[0]?.settings.color).toBe(2);
+  });
+
+  it("自分のレシピは上書きし、名前がぶつかれば番号を付ける", async () => {
+    await recipes.save(true);
+    const [first] = mine();
+    recipes.set({ ...recipes.settings, shadow: 1 });
+    await recipes.save();
+    expect(mine()).toHaveLength(1);
+    expect(mine()[0]?.id).toBe(first?.id);
+    await recipes.duplicate();
+    expect(new Set(recipes.all.map(({ name }) => name)).size).toBe(recipes.all.length);
+  });
+
+  it("続けた増減は 1 回で取り消せて、やり直せる", () => {
+    recipes.set({ ...DEFAULTS, color: 1 }, "nudge color");
+    recipes.set({ ...DEFAULTS, color: 2 }, "nudge color");
+    recipes.set({ ...DEFAULTS, color: 2, shadow: 1 }, "nudge shadow");
+    recipes.undo();
+    expect(recipes.settings).toMatchObject({ color: 2, shadow: 0 });
+    recipes.undo();
+    expect(recipes.settings.color).toBe(0);
+    recipes.redo();
+    recipes.redo();
+    expect(recipes.settings).toMatchObject({ color: 2, shadow: 1 });
+  });
+
+  it("保存していない変更があるまま別のレシピを選んでも、知らせから戻せる", () => {
+    recipes.set({ ...DEFAULTS, color: 4 });
+    const other = recipes.all.find(({ id }) => id === "built-in:ridge");
+    if (other) recipes.select(other);
+    expect(recipes.settings.sim).toBe("velvia");
+    notices.current?.action?.run();
+    expect(recipes.settings.color).toBe(4);
+  });
+
+  it("削除は取り消せて、データベースにも戻る", async () => {
+    await recipes.save(true);
+    const [item] = mine();
+    if (!item) throw new Error("保存されていない");
+    await recipes.remove(item);
+    expect(await db.all("recipes")).toHaveLength(0);
+    notices.current?.action?.run();
+    await vi.waitFor(async () => expect(await db.all("recipes")).toHaveLength(1));
+    expect(recipes.draft.source).toBe(item.id);
+  });
+
+  it("保存できないときは一覧を変えずに知らせる", async () => {
+    const failing = vi.spyOn(db, "putAll").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
+    await recipes.save(true);
+    expect(mine()).toHaveLength(0);
+    expect(notices.current?.kind).toBe("problem");
+    failing.mockRestore();
+  });
+});
+
+/** 実機と同じ道を通すため、模擬カメラを WebUSB の端末として選ばせる */
+function plug(options: SimulatorOptions = {}): CameraSimulator {
+  const device = new CameraSimulator(options);
+  vi.stubGlobal("navigator", { usb: { requestDevice: async () => device, addEventListener: () => undefined } });
+  return device;
+}
+
+describe("カメラへの転送", () => {
+  it("書きこみを確かめるまで、レシピは送れない", async () => {
+    const device = plug({ firmware: "4.31" });
+    await camera.connect(false);
+    expect(camera.phase).toBe("ready");
+    await camera.put(2, "TEST", DEFAULTS);
+    expect(device.writes).toHaveLength(0);
+    await camera.disconnect();
+  });
+
+  it("確かめ、入れ、戻す。書く前の内容は必ず保存される", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    const before = structuredClone(device.slots);
+    const slot = camera.slots[1];
+    if (!slot) throw new Error("読めていない");
+    await camera.check(slot);
+    expect(camera.result?.kind).toBe("checked");
+    expect(device.slots).toEqual(before);
+    await camera.put(2, "TEST", { ...DEFAULTS, sim: "classic-neg", color: 3 });
+    expect(camera.result?.kind).toBe("written");
+    expect(device.slots[1]?.name).toBe("TEST");
+    expect(await db.all("backups")).toHaveLength(2);
+    expect(await db.all("pending")).toHaveLength(0);
+    if (camera.result?.kind === "written") await camera.restore(2, camera.result.backupId);
+    expect(device.slots).toEqual(before);
+    await camera.disconnect();
+  });
+
+  it("バックアップを保存できなければ、カメラに何も書かない", async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    vi.spyOn(db, "put").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
+    await camera.put(2, "TEST", { ...DEFAULTS, color: 3 });
+    expect(device.writes.filter(({ data }) => data.length > 0 && camera.slots.length > 0)).toHaveLength(0);
+    expect(camera.phase).toBe("ready");
+    await camera.disconnect();
+  });
+
+  it("途中で抜けても、つなぎなおせば書く前に戻せる", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });
+    const before = structuredClone(first.slots);
+    await camera.connect(false);
+    await camera.put(3, "HALF", { ...DEFAULTS, sim: "velvia", color: 4, shadow: 2 });
+    expect(camera.result?.kind).toBe("interrupted");
+    expect((await db.all("pending"))[0]?.slot).toBe(3);
+    const second = plug({ firmware: "4.32", slots: first.slots });
+    await camera.connect(false);
+    expect(camera.pending?.slot).toBe(3);
+    if (camera.pending) await camera.restore(3, camera.pending.backupId);
+    expect(second.slots).toEqual(before);
+    expect(await db.all("pending")).toHaveLength(0);
+    await camera.disconnect();
+  });
+});

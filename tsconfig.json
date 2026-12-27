@@ -10,7 +10,7 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["void/env", "w3c-web-usb"]
+    "types": ["void/env", "w3c-web-usb", "node"]
   },
   "include": ["src", "tests"]
 }
