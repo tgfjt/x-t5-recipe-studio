@@ -57,7 +57,6 @@ export class Developer {
   readonly #grain: WebGLTexture;
   readonly #empty: WebGLVertexArrayObject;
   #inverse: WebGLTexture | null = null;
-  #meter: { target: WebGLFramebuffer; width: number; height: number; pixels: Uint8Array } | null = null;
 
   constructor(canvas: HTMLCanvasElement, { tables, inverse }: Film) {
     this.canvas = canvas;
@@ -410,30 +409,31 @@ export class Developer {
     gl.uniform1f(this.#uniform("u_sharpness"), look.sharpness);
     gl.uniform2f(this.#uniform("u_grainLook"), ...look.grain);
     gl.uniform1i(this.#uniform("u_mono"), look.mono ? 1 : 0);
+    gl.uniform3f(this.#uniform("u_tint"), ...look.tint);
+  }
+
+  /** 縮めて描き、画素を読む。並びは下の行から */
+  #measure(photo: Photo, look: Look | "original", width: number): { pixels: Uint8Array; height: number } {
+    const gl = this.#gl;
+    const height = Math.max(1, Math.round((width * photo.height) / photo.width));
+    const target = gl.createFramebuffer();
+    const buffer = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, buffer);
+    const whole = { x: 0, y: 0, width, height };
+    this.#paint(photo, [{ clip: whole, photo: whole, look }], width, height);
+    const pixels = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(target);
+    gl.deleteRenderbuffer(buffer);
+    return { pixels, height };
   }
 
   histogram(photo: Photo, look: Look | "original"): Histogram {
-    const gl = this.#gl;
-    const width = 240;
-    const height = Math.max(1, Math.round((width * photo.height) / photo.width));
-    if (!this.#meter || this.#meter.height !== height) {
-      if (this.#meter) {
-        gl.deleteFramebuffer(this.#meter.target);
-      }
-      const target = gl.createFramebuffer();
-      const buffer = gl.createRenderbuffer();
-      gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, buffer);
-      this.#meter = { target, width, height, pixels: new Uint8Array(width * height * 4) };
-    }
-    const { target, pixels } = this.#meter;
-    const whole = { x: 0, y: 0, width, height };
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    this.#paint(photo, [{ clip: whole, photo: whole, look }], width, height);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const { pixels } = this.#measure(photo, look, 240);
     const result = { r: new Uint32Array(256), g: new Uint32Array(256), b: new Uint32Array(256) };
     for (let at = 0; at < pixels.length; at += 4) {
       result.r[pixels[at] ?? 0]++;
@@ -441,6 +441,36 @@ export class Developer {
       result.b[pixels[at + 2] ?? 0]++;
     }
     return result;
+  }
+
+  /** 写真の中で、ピントが合っていて細部の多い場所。左上を (0, 0)、右下を (1, 1) とする */
+  detail(photo: Photo, look: Look): [number, number] {
+    const width = Math.min(1500, photo.width);
+    const { pixels, height } = this.#measure(photo, look, width);
+    const across = 24;
+    const down = Math.max(1, Math.round((across * height) / width));
+    const energy = new Float64Array(across * down);
+    const green = (x: number, y: number) => pixels[(y * width + x) * 4 + 1] ?? 0;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const edge = 4 * green(x, y) - green(x - 1, y) - green(x + 1, y) - green(x, y - 1) - green(x, y + 1);
+        const tile = Math.floor((y * down) / height) * across + Math.floor((x * across) / width);
+        // 白や黒につぶれた場所の強い縁 1 本より、細かい模様が続く場所を選ぶ
+        energy[tile] = (energy[tile] ?? 0) + Math.min(40, Math.abs(edge));
+      }
+    }
+    let best = 0;
+    let at: [number, number] = [0.5, 0.5];
+    for (let row = 1; row < down - 1; row++) {
+      for (let column = 1; column < across - 1; column++) {
+        const value = energy[row * across + column] ?? 0;
+        if (value > best) {
+          best = value;
+          at = [(column + 0.5) / across, 1 - (row + 0.5) / down];
+        }
+      }
+    }
+    return at;
   }
 
   dispose(): void {

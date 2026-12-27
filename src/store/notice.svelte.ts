@@ -3,6 +3,8 @@ export interface Notice {
   text: string;
   kind: "done" | "problem";
   action?: { label: string; run: () => void };
+  /** 次の編集で意味を失う知らせ。残しておくと「元に戻す」が別の編集を取り消してしまう */
+  untilEdit: boolean;
 }
 
 /** 画面の下に 1 つだけ出す短い知らせ */
@@ -11,10 +13,10 @@ class Notices {
   #id = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  show(text: string, options: { kind?: Notice["kind"]; action?: Notice["action"] } = {}): void {
+  show(text: string, options: { kind?: Notice["kind"]; action?: Notice["action"]; untilEdit?: boolean } = {}): void {
     clearTimeout(this.#timer);
-    const { kind = "done", action } = options;
-    this.current = { id: ++this.#id, text, kind, action };
+    const { kind = "done", action, untilEdit = false } = options;
+    this.current = { id: ++this.#id, text, kind, action, untilEdit };
     this.hold(false);
   }
 
@@ -27,6 +29,13 @@ class Notices {
       return;
     }
     this.#timer = setTimeout(() => this.close(), current.action ? 9000 : 4000);
+  }
+
+  /** レシピを編集したとき */
+  edited(): void {
+    if (this.current?.untilEdit) {
+      this.close();
+    }
   }
 
   close(): void {

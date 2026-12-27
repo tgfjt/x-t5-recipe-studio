@@ -1,12 +1,15 @@
 import {
-  DR_AUTO,
+  OPTIONAL_PROPS,
   PROP,
   RAW_CONVERSION_MODE,
+  READ_ONLY_PROPS,
   SETTING_PROPS,
   SLOT_COUNT,
   compareSlot,
+  isAwake,
   isCameraName,
   planWrites,
+  unrestorable,
 } from "./properties.ts";
 import type { Difference, SettingProp, Slot, SlotValues } from "./properties.ts";
 import { OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
@@ -47,7 +50,14 @@ export class InterruptedWrite extends Error {
   }
 }
 
-export class CannotRestoreRange extends Error {}
+/** 書きかえると元に戻せない値があるので、書かずにやめた */
+export class CannotRestore extends Error {
+  readonly props: ReadonlyArray<SettingProp>;
+  constructor(props: ReadonlyArray<SettingProp>) {
+    super(props.join(", "));
+    this.props = props;
+  }
+}
 
 interface Pace {
   /** 登録を選んでから中身が読めるまで */
@@ -128,11 +138,14 @@ export class Camera {
     }
     await this.requireMode();
     const before = readWord16(await this.#get(PROP.slot));
-    const result = await work();
-    if (before >= 1 && before <= SLOT_COUNT) {
-      await this.#select(before);
+    try {
+      return await work();
+    } finally {
+      // 選びなおせなくても登録の中身は変わらない。接続が切れていれば、次の操作で分かる
+      if (before >= 1 && before <= SLOT_COUNT) {
+        await this.#select(before).catch(() => undefined);
+      }
     }
-    return result;
   }
 
   async #readSlot(number: number): Promise<Slot> {
@@ -141,10 +154,9 @@ export class Camera {
     const values: SlotValues = {};
     for (const prop of SETTING_PROPS) {
       const { code, data } = await this.#transport.request(OP.getProperty, [PROP[prop]]);
-      // 色温度などは、使っていないと読めないことがある
       if (code === OK && data.length === 2) {
         values[prop] = readWord16(data);
-      } else if (prop !== "kelvin") {
+      } else if (!OPTIONAL_PROPS.has(prop)) {
         throw new CameraError("refused", `${prop} 0x${code.toString(16)}`);
       }
     }
@@ -184,9 +196,10 @@ export class Camera {
         throw new CameraError("forbidden", `C${target.number}`);
       }
       const steps = planWrites(target.values, current.values, restoring);
-      // AUTO だった DR をほかの値にすると、元に戻せない
-      if (current.values.dr === DR_AUTO && steps.some(([prop]) => prop === "dr")) {
-        throw new CannotRestoreRange();
+      // 復元は、書きかけの状態から抜けるためのものなので止めない
+      const lost = restoring ? [] : unrestorable(current.values);
+      if (lost.includes("sim") || steps.some(([prop]) => lost.includes(prop))) {
+        throw new CannotRestore(lost);
       }
       await save({ model: this.info.model, firmware: this.info.firmware, takenAt: Date.now(), slots: before });
 
@@ -198,26 +211,31 @@ export class Camera {
           throw new CameraError("protocol", "changed during backup");
         }
         started = true;
-        await this.#set(PROP.name, encodeString(target.name));
         for (const [prop, word] of steps) {
-          await wait(this.#pace.write);
           await this.#set(PROP[prop], word16(word));
+          await wait(this.#pace.write);
         }
+        // 名前は最後に変える。新しい名前が付いていれば、設定はすべて書きおわっている
+        await this.#set(PROP.name, encodeString(target.name));
         progress?.(SLOT_COUNT + 1, total);
         const after = await this.#readAll((done) => progress?.(SLOT_COUNT + 1 + done, total));
         const differences = after.flatMap((slot, i) => {
           if (slot.number !== target.number) {
             return compareSlot(before[i] ?? slot, slot);
           }
-          const written = Object.fromEntries(steps.map(([prop]) => [prop, target.values[prop]])) as SlotValues;
-          return compareSlot({ ...target, values: { ...current.values, ...written } }, slot);
+          return compareSlot(
+            { ...target, values: expectedValues(target.values, current.values, steps, restoring) },
+            slot,
+          );
         });
         return differences.length === 0 ? { ok: true, slots: after } : { ok: false, slots: after, differences };
       } catch (error) {
-        if (!started || !(error instanceof CameraError)) {
+        if (!started) {
           throw error;
         }
-        throw new InterruptedWrite(target.number, error);
+        // 書きはじめたあとの失敗は、原因が何であっても「途中で止まった」として扱う
+        const reason = error instanceof CameraError ? error : new CameraError("protocol", "", { cause: error });
+        throw new InterruptedWrite(target.number, reason);
       }
     });
   }
@@ -232,7 +250,24 @@ export class Camera {
   }
 }
 
-/** 書きもどせない値を持つ設定。バックアップから戻すときに知らせる */
-export function unrestorable(values: SlotValues): Array<SettingProp> {
-  return values.dr === DR_AUTO && (values.priority ?? 0) === 0 ? ["dr"] : [];
+/** 書いたあとに読めるはずの値 */
+function expectedValues(
+  target: SlotValues,
+  current: SlotValues,
+  steps: ReadonlyArray<[SettingProp, number]>,
+  restoring: boolean,
+): SlotValues {
+  // 復元では、書けなかった値も含めて、もとの内容と比べる
+  if (restoring) {
+    return { ...current, ...target };
+  }
+  const written = Object.fromEntries(steps.map(([prop]) => [prop, target[prop]])) as SlotValues;
+  const expected = { ...current, ...written };
+  for (const prop of READ_ONLY_PROPS) {
+    // モノクロへ変えて初めて働く値は、前に読んだ数をあてにできない
+    if (!isAwake(prop, current)) {
+      delete expected[prop];
+    }
+  }
+  return expected;
 }

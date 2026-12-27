@@ -62,7 +62,7 @@
           <span class="print">
             <Thumb entry={photos.current} settings={[on ? recipes.settings : recipe.settings]} />
           </span>
-          <span class="name">{on ? recipes.name : recipe.name}</span>
+          <span class="name">{on ? ui.recipeName : recipe.name}</span>
           <span class="sim">{t.sims[(on ? recipes.settings : recipe.settings).sim]}</span>
         </button>
         <button
@@ -143,7 +143,7 @@
   ul {
     display: grid;
     flex: 1;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
     gap: 22px 18px;
     align-content: start;
     min-height: 0;

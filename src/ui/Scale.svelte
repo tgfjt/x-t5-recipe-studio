@@ -4,6 +4,8 @@
   import { photos } from "../store/photos.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import type { Layout } from "./stage.ts";
+  import { gridSteps, isGrid } from "../recipe/strip.ts";
+  import type { GridKey } from "../recipe/strip.ts";
   import { ui } from "./ui.svelte.ts";
 
   interface Props {
@@ -104,7 +106,8 @@
   }
 
   // 操作の列を写真の左右にそろえる。縦長の写真では狭すぎるので、列の幅いっぱいに使う
-  const inset = $derived(layout && layout.frame.width >= 560 ? layout.frame.x : 0);
+  const wideEnough = $derived(layout !== null && layout.frame.width >= 560);
+  const inset = $derived(layout && wideEnough ? layout.frame.x : 0);
   const evenly = $derived(layout === null || (strip?.hidden ?? false));
   // 名前がどれも帯に入るかを測り、入らないときは、今の帯と指した帯の名前だけを出す
   let probe: HTMLElement | undefined = $state();
@@ -113,7 +116,7 @@
     void columnLabels;
     natural = probe ? Math.max(0, ...[...probe.children].map((item) => (item as HTMLElement).offsetWidth)) : 0;
   });
-  const band = $derived((evenly ? room : (layout?.frame.width ?? 0)) / Math.max(1, strip?.columns ?? 1));
+  const band = $derived((evenly ? room - 2 * inset : (layout?.frame.width ?? 0)) / Math.max(1, strip?.columns ?? 1));
   const small = $derived(natural + 5 > band);
   const sparse = $derived(natural * SMALL + 3 > band);
   const active = $derived(strip ? (hovered >= 0 ? hovered : strip.current) : -1);
@@ -143,6 +146,7 @@
     {#if strip && strip.steps.length > 0}
       <!-- svelte-ignore a11y_interactive_supports_focus -->
       <div
+        style:padding={evenly ? `0 ${inset}px` : undefined}
         class={["labels", { evenly, small: small && !sparse, sparse }]}
         bind:this={labels}
         role="radiogroup"
@@ -209,10 +213,14 @@
       <p class="welcome">{t.hint}</p>
     {:else if strip}
       <p class="title">{strip.title}</p>
-      {#if strip.key === "shift"}
+      <p class="pointed">{strip.steps[active]?.label ?? ""}</p>
+      {#if isGrid(strip.key)}
+        {const { key } = $derived(strip)}
         <div class="segments" role="group" aria-label={t.strip.step}>
-          {#each [1, 2, 3] as const as step (step)}
-            <button aria-pressed={ui.shiftStep === step} onclick={() => (ui.shiftStep = step)}>±{step}</button>
+          {#each gridSteps(key as GridKey) as step, i (step)}
+            <button aria-pressed={ui.gridStep[key as GridKey] === i} onclick={() => (ui.gridStep[key as GridKey] = i)}>
+              ±{step}
+            </button>
           {/each}
         </div>
       {/if}
@@ -221,25 +229,32 @@
           {t.strip.repeat}
         </button>
       {/if}
+      {#if ui.repeat && layout}<p class="note">{t.strip.dragHint}</p>{/if}
       {#if strip.hidden}<p class="note">{t.strip.notPreviewed}</p>{/if}
       <button class="line" onclick={() => ui.cancelStrip()}>{t.strip.cancel}</button>
-    {:else if layout}
+    {:else if !layout}
+      <button class="line" onclick={() => ui.openStrip("recipes")}>{t.strip.recipes}</button>
+    {:else}
       {#if camera.slot === null || ui.panel === "recipe"}
         <button class="switch" role="switch" aria-checked={ui.compare} onclick={() => (ui.compare = !ui.compare)}>
           {t.photo.compare}
         </button>
       {/if}
+      <button class="line" data-key="recipes" onclick={() => ui.openStrip("recipes")}>{t.strip.recipes}</button>
       <button class="about" onclick={() => (ui.dialog = "about")} aria-label="{kind} — {t.photo.about}">{kind}</button>
       {#if loading}
         <span class="loading" role="status">{photo.kind === "raf" ? t.photo.loadingRaf : t.photo.loading}</span>
       {/if}
     {/if}
-    {#if zoom && layout && !ui.welcome}
+    {#if zoom && layout && !ui.welcome && (!strip || ui.repeat || zoomed)}
       <div class="zoom" role="group" aria-label={t.photo.zoom}>
         <button class="step" aria-label={t.photo.zoomOut} disabled={!zoomed} onclick={zoom.out}>−</button>
         <output>{Math.round(layout.scale * 100)}%</output>
         <button class="step" aria-label={t.photo.zoomIn} onclick={zoom.in}>+</button>
         <button class="line" disabled={!zoomed} onclick={zoom.fit}>{t.photo.fit}</button>
+        {#if !strip}
+          <button class="line" onclick={() => (ui.onlyPhoto = true)}>{t.photo.onlyPhoto}</button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -299,7 +314,7 @@
     background: #fff;
   }
   .labels button:focus-visible {
-    outline-offset: -3px;
+    outline-offset: -4px;
     box-shadow: none;
   }
   .probe {
@@ -334,6 +349,20 @@
   }
   .sparse button {
     overflow: visible;
+    border-left: 0;
+  }
+  /* 名前が帯をまたぐので、目盛りは短くして文字に重ねない */
+  .sparse button::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 9px;
+    background: #000;
+  }
+  .sparse span {
+    top: 13px;
   }
   .sparse .hover span,
   .sparse:not(:has(.hover)) .on span {
@@ -402,6 +431,13 @@
   .title {
     font-weight: 700;
     white-space: nowrap;
+  }
+  .pointed {
+    min-width: 0;
+    overflow: hidden;
+    color: #fff;
+    text-overflow: ellipsis;
+    white-space: pre;
   }
   .welcome {
     overflow: hidden;

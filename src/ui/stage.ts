@@ -27,6 +27,12 @@ const GRAY = 0x76 / 255;
 const UNEXPOSED = [0.36, 0.36, 0.36] as const;
 const MAX_ZOOM = 16;
 
+/** 写真の中の位置を、room の幅の窓が写真からはみ出さない範囲に収める */
+function within(value: number, size: number, room: number): number {
+  const half = Math.min(0.5, room / 2 / Math.max(1, size));
+  return Math.min(1 - half, Math.max(half, value));
+}
+
 type Mode =
   | { kind: "whole" }
   | { kind: "strip"; grid: Grid; closing: boolean }
@@ -73,7 +79,7 @@ export class Stage {
     if (!keepView) {
       this.#x.jump(0.5);
       this.#y.jump(0.5);
-      this.#zoom.jump(this.#repeat.target > 0 ? this.#actual() : 0);
+      this.#zoom.jump(0);
     }
     this.wake();
   }
@@ -179,8 +185,16 @@ export class Stage {
     return column < 0 || row < 0 ? -1 : row * mode.grid.columns + column;
   }
 
-  repeat(on: boolean): void {
-    this.#repeat.target = on ? 1 : 0;
+  /** どの帯にも同じ場所を見せる。at は写真の中の位置、zoom は 1 画素を画面の何画素にするか */
+  repeat(at: [number, number] | null, zoom?: number): void {
+    this.#repeat.target = at ? 1 : 0;
+    if (at) {
+      [this.#x.target, this.#y.target] = at;
+    }
+    if (zoom !== undefined) {
+      this.#zoom.target = Math.max(0, this.#actual() + Math.log(zoom));
+    }
+    this.#clamp();
     this.#settle();
   }
 
@@ -208,6 +222,10 @@ export class Stage {
   /** 写真の 1 画素を画面の 1 画素で表す倍率（全体表示を 0 とした対数） */
   #actual(): number {
     return Math.max(0, Math.log(1 / this.#ratio / this.#fit()));
+  }
+
+  get center(): [number, number] {
+    return [this.#x.target, this.#y.target];
   }
 
   get isFit(): boolean {
@@ -268,12 +286,12 @@ export class Stage {
       return;
     }
     const scale = Math.exp(this.#zoom.target) * this.#fit();
-    const limit = (value: number, size: number, room: number) => {
-      const half = Math.min(0.5, room / 2 / (size * scale));
-      return Math.min(1 - half, Math.max(half, value));
-    };
-    this.#x.target = limit(this.#x.target, photo.width, this.#width);
-    this.#y.target = limit(this.#y.target, photo.height, this.#height);
+    // 同じ場所をくりかえすときは、帯 1 本の幅に入ればよい
+    const { columns = 1, rows = 1 } =
+      this.#repeat.target > 0 && this.#mode.kind === "strip" && !this.#mode.closing ? this.#mode.grid : {};
+    const [width, height] = [photo.width * scale, photo.height * scale];
+    this.#x.target = within(this.#x.target, width, Math.min(width, this.#width) / columns);
+    this.#y.target = within(this.#y.target, height, Math.min(height, this.#height) / rows);
   }
 
   // ── 描画
@@ -281,7 +299,7 @@ export class Stage {
   layout(): Layout {
     const photo = this.#photo;
     const scale = Math.exp(this.#zoom.value) * this.#fit();
-    const at = this.#place(photo, scale);
+    const at = this.#place(photo, scale, 0);
     const left = Math.max(0, at.x);
     const top = Math.max(0, at.y);
     const frame = {
@@ -311,12 +329,17 @@ export class Stage {
     };
   }
 
-  #place(photo: Photo | null, scale: number): Rect {
+  /** free が 1 のときは、写真の端が画面の内側へ来てもよい */
+  #place(photo: Photo | null, scale: number, free: number): Rect {
     const width = (photo?.width ?? 0) * scale;
     const height = (photo?.height ?? 0) * scale;
+    const at = (value: number, size: number, room: number) => {
+      const inside = within(value, size, room);
+      return inside + (value - inside) * free;
+    };
     return {
-      x: width <= this.#width ? (this.#width - width) / 2 : this.#width / 2 - this.#x.value * width,
-      y: height <= this.#height ? (this.#height - height) / 2 : this.#height / 2 - this.#y.value * height,
+      x: this.#width / 2 - at(this.#x.value, width, this.#width) * width,
+      y: this.#height / 2 - at(this.#y.value, height, this.#height) * height,
       width,
       height,
     };
@@ -364,11 +387,11 @@ export class Stage {
       return;
     }
     const { frame, columns, rows } = layout;
-    const at = this.#place(photo, layout.scale / this.#ratio);
+    const repeat = this.#repeat.value;
+    const at = this.#place(photo, layout.scale / this.#ratio, repeat);
     const mode = this.#mode;
     const cells: Array<Cell> =
       mode.kind === "strip" ? mode.grid.cells : mode.kind === "pair" ? [mode.left, whole] : [whole];
-    const repeat = this.#repeat.value;
     const bands: Array<Band> = [];
     const shown = this.#exposed(cells.length);
     const wide = columns.length - 1;

@@ -1,17 +1,42 @@
 <script lang="ts">
   import type { Histogram } from "../engine/developer.ts";
+  import { lookOf } from "../engine/look.ts";
+  import { photos } from "../store/photos.svelte.ts";
+  import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
+  import { thumbs } from "./thumbs.ts";
 
-  let { data }: { data: Histogram | null } = $props();
+  let data: Histogram | null = $state.raw(null);
+  // 値を続けて動かしている間は待ち、止まってから数える
+  $effect(() => {
+    const entry = photos.current;
+    const look = lookOf(recipes.settings, entry.kelvin);
+    let gone = false;
+    const timer = setTimeout(() => {
+      thumbs
+        .histogram(entry, look)
+        .catch(() => null)
+        .then((next) => {
+          if (!gone) {
+            data = next;
+          }
+        });
+    }, 60);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  });
 
   const HEIGHT = 72;
   const channels = ["r", "g", "b"] as const;
   const top = $derived.by(() => {
-    if (!data) {
+    const counts = data;
+    if (!counts) {
       return 1;
     }
     // 両端の白とびと黒つぶれは振りきれてよいので、高さを決めるときは外す
-    const inner = channels.flatMap((key) => [...data[key].subarray(3, 253)]);
+    const inner = channels.flatMap((key) => [...counts[key].subarray(3, 253)]);
     return Math.max(1, ...inner);
   });
 

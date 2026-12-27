@@ -1,11 +1,10 @@
 import { matches } from "../recipe/recipe.ts";
 import type { Recipe } from "../recipe/recipe.ts";
-import { makeStrip, nudge, shiftBy } from "../recipe/strip.ts";
-import type { Step, StripKey } from "../recipe/strip.ts";
+import { gridSteps, isGrid, makeStrip, nudge } from "../recipe/strip.ts";
+import type { GridKey, Step, StripKey } from "../recipe/strip.ts";
 import { DEFAULTS } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
 import { NEEDS_CLOSE_UP, NOT_PREVIEWED } from "../engine/look.ts";
-import type { Histogram } from "../engine/developer.ts";
 import { camera } from "../store/camera.svelte.ts";
 import { photos } from "../store/photos.svelte.ts";
 import { recipes } from "../store/recipes.svelte.ts";
@@ -41,12 +40,12 @@ class Ui {
   onlyPhoto: boolean = $state(false);
   dialog: "keys" | "about" | null = $state(null);
   stripKey: StripKey | "recipes" | null = $state(null);
-  shiftStep: 1 | 2 | 3 = $state(3);
+  /** 格子の間隔。gridSteps の何番目か */
+  readonly gridStep: Record<GridKey, number> = $state({ shift: 2, tint: 1 });
   compare: boolean = $state(false);
   /** 押している間だけ元を見せる */
   peek: boolean = $state(false);
   #repeat: boolean | null = $state(null);
-  histogram: Histogram | null = $state.raw(null);
   /** はじめて開いたときの一言を出しているか */
   welcome: boolean = $state(false);
 
@@ -94,14 +93,20 @@ class Ui {
         hidden: false,
       };
     }
-    const strip = makeStrip(key, recipes.settings, t, this.shiftStep);
-    const id = key === "shift" ? `shift ${this.shiftStep}` : key;
+    const strip = makeStrip(key, recipes.settings, t, this.#gridStep(key));
+    const id = `${key} ${this.#gridStep(key) ?? ""}`;
     return { ...strip, id, title: t.settings[key], hidden: NOT_PREVIEWED.has(key as keyof Settings) };
   });
   readonly splits: boolean = $derived(this.strip !== null && !this.strip.hidden && this.strip.steps.length > 0);
 
-  readonly repeat: boolean = $derived(
-    this.splits && (this.#repeat ?? (this.stripKey !== null && NEEDS_CLOSE_UP.has(this.stripKey as keyof Settings))),
+  readonly needsCloseUp: boolean = $derived(
+    this.stripKey !== null && NEEDS_CLOSE_UP.has(this.stripKey as keyof Settings),
+  );
+  readonly repeat: boolean = $derived(this.splits && (this.#repeat ?? this.needsCloseUp));
+
+  /** 保存していない変更があるときは、もとのレシピと見分けられる名前にする */
+  readonly recipeName: string = $derived(
+    recipes.source && recipes.changed ? i18n.t.recipe.edited(recipes.name) : recipes.name,
   );
 
   readonly pair: Pair | null = $derived.by(() => {
@@ -115,7 +120,7 @@ class Ui {
         return { left: "original", leftLabel: t.photo.byCamera, rightLabel: t.photo.approximate };
       }
       if (slot) {
-        return { left: slot.settings, leftLabel: t.camera.now(`C${slot.number}`), rightLabel: recipes.name };
+        return { left: slot.settings, leftLabel: t.camera.now(`C${slot.number}`), rightLabel: this.recipeName };
       }
     }
     if (!this.compare) {
@@ -123,11 +128,15 @@ class Ui {
     }
     const { kind, shot } = photos.current;
     if (kind === "sample") {
-      return { left: DEFAULTS, leftLabel: t.photo.originalSample, rightLabel: recipes.name };
+      return { left: DEFAULTS, leftLabel: t.photo.originalSample, rightLabel: this.recipeName };
     }
     const leftLabel = (kind === "raf" ? t.photo.originalRaf : t.photo.originalFile)(shot && t.sims[shot]);
-    return { left: "original", leftLabel, rightLabel: recipes.name };
+    return { left: "original", leftLabel, rightLabel: this.recipeName };
   });
+
+  #gridStep(key: StripKey): number | undefined {
+    return isGrid(key) ? gridSteps(key)[this.gridStep[key]] : undefined;
+  }
 
   start(): void {
     if (remembered(VISITED) === null && photos.current.kind === "sample") {
@@ -184,10 +193,8 @@ class Ui {
     this.leaveWelcome();
   }
 
-  nudge(key: StripKey, direction: 1 | -1): void {
-    const next =
-      key === "shift" ? shiftBy(recipes.settings, direction, 0) : nudge(key, recipes.settings, direction, i18n.t);
-    recipes.set(next, `nudge ${key}`);
+  nudge(key: Exclude<StripKey, GridKey>, direction: 1 | -1): void {
+    recipes.set(nudge(key, recipes.settings, direction, i18n.t), `nudge ${key}`);
   }
 
   show(view: View): void {

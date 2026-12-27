@@ -63,7 +63,8 @@ const READS = new Set<number>([OP.deviceInfo, OP.objectHandles, OP.object, OP.ge
 
 /** 送ってよい書きこみを、プロパティと値の組で確かめる。画面側に誤りがあっても、ここから先へは進まない */
 export function checkWrite(op: number, params: ReadonlyArray<number>, data: Uint8Array): void {
-  if (op === OP.sendRawInfo || op === OP.sendRaw) {
+  // RAF をカメラの一時領域へ送る。カスタム登録には触れない
+  if ((op === OP.sendRawInfo && data.length < 128) || (op === OP.sendRaw && params.length === 0)) {
     return;
   }
   if (op !== OP.setProperty || params.length !== 1) {
@@ -77,7 +78,15 @@ export function checkWrite(op: number, params: ReadonlyArray<number>, data: Uint
       return;
     }
   } else if (prop === PROP.rawProfile) {
-    if (data.length === 625) {
+    // 29 項目の表で、フィルムシミュレーションとダイナミックレンジが X-T5 にある値のもの
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const field = (index: number) => view.getInt32(509 + index * 4, true);
+    if (
+      data.length === 625 &&
+      view.getUint16(0, true) === 29 &&
+      isWritable("sim", field(8)) &&
+      isWritable("dr", field(6))
+    ) {
       return;
     }
   } else if (data.length === 2) {

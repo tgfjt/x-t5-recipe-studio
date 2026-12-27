@@ -30,7 +30,7 @@ describe("レシピの管理", () => {
   });
 
   it("自分のレシピは上書きし、名前がぶつかれば番号を付ける", async () => {
-    await recipes.save(true);
+    await recipes.duplicate();
     const [first] = mine();
     recipes.set({ ...recipes.settings, shadow: 1 });
     await recipes.save();
@@ -38,6 +38,27 @@ describe("レシピの管理", () => {
     expect(mine()[0]?.id).toBe(first?.id);
     await recipes.duplicate();
     expect(new Set(recipes.all.map(({ name }) => name)).size).toBe(recipes.all.length);
+  });
+
+  it("ほかのタブで変わったレシピは上書きせず、別のレシピとして保存する", async () => {
+    await recipes.duplicate();
+    const [first] = await db.all("recipes");
+    if (!first) throw new Error("保存されていない");
+    await db.put("recipes", { ...first, name: "別のタブ", updatedAt: first.updatedAt + 1 });
+    recipes.set({ ...recipes.settings, shadow: 2 });
+    await recipes.save();
+    expect(await db.all("recipes")).toHaveLength(2);
+    expect(mine().map(({ name }) => name)).toContain("別のタブ");
+    expect(recipes.settings.shadow).toBe(2);
+  });
+
+  it("次の編集をしたら、前の編集を戻す知らせは消える", () => {
+    recipes.set({ ...DEFAULTS, color: 4 });
+    const other = recipes.all.find(({ id }) => id === "built-in:ridge");
+    if (other) recipes.select(other);
+    expect(notices.current?.action).toBeDefined();
+    recipes.set({ ...recipes.settings, shadow: 1 });
+    expect(notices.current).toBeNull();
   });
 
   it("続けた増減は 1 回で取り消せて、やり直せる", () => {
@@ -63,10 +84,11 @@ describe("レシピの管理", () => {
   });
 
   it("削除は取り消せて、データベースにも戻る", async () => {
-    await recipes.save(true);
+    await recipes.duplicate();
     const [item] = mine();
     if (!item) throw new Error("保存されていない");
     await recipes.remove(item);
+    expect(recipes.name).toBe(item.name);
     expect(await db.all("recipes")).toHaveLength(0);
     notices.current?.action?.run();
     await vi.waitFor(async () => expect(await db.all("recipes")).toHaveLength(1));
@@ -75,7 +97,7 @@ describe("レシピの管理", () => {
 
   it("保存できないときは一覧を変えずに知らせる", async () => {
     const failing = vi.spyOn(db, "putAll").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
-    await recipes.save(true);
+    await recipes.duplicate();
     expect(mine()).toHaveLength(0);
     expect(notices.current?.kind).toBe("problem");
     failing.mockRestore();
@@ -137,10 +159,65 @@ describe("カメラへの転送", () => {
     expect((await db.all("pending"))[0]?.slot).toBe(3);
     const second = plug({ firmware: "4.32", slots: first.slots });
     await camera.connect(false);
-    expect(camera.pending?.slot).toBe(3);
-    if (camera.pending) await camera.restore(3, camera.pending.backupId);
+    expect(camera.pending.map(({ slot }) => slot)).toEqual([3]);
+    await camera.restore(3, camera.pending[0]?.backupId ?? "");
     expect(second.slots).toEqual(before);
     expect(await db.all("pending")).toHaveLength(0);
+    await camera.disconnect();
+  });
+
+  const half = { ...DEFAULTS, sim: "velvia", color: 4, shadow: 2 } as const;
+
+  it("復元がまた途中で抜けても、最初の内容へ戻せる", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32", unplugAfterWrites: 6 });
+    const before = structuredClone(first.slots);
+    await camera.connect(false);
+    await camera.put(3, "HALF", half);
+    const original = camera.pending[0]?.backupId ?? "";
+    const second = plug({ firmware: "4.32", slots: first.slots, unplugAfterWrites: 3 });
+    await camera.connect(false);
+    await camera.restore(3, original);
+    expect(camera.result).toMatchObject({ kind: "interrupted", backupId: original });
+    expect(camera.pending).toMatchObject([{ slot: 3, backupId: original }]);
+    expect(camera.backups[0]?.reason).toMatchObject({ kind: "restored", slot: 3, half: true });
+    const third = plug({ firmware: "4.32", slots: second.slots });
+    await camera.connect(false);
+    await camera.restore(3, original);
+    expect(third.slots).toEqual(before);
+    expect(camera.pending).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("復元を断られても戻す先は変わらず、別の枠に書いても書きかけの印は残る", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32", refuse: "clarity" });
+    const before = structuredClone(first.slots);
+    await camera.connect(false);
+    await camera.put(3, "HALF", half);
+    expect(camera.phase).toBe("ready");
+    expect(camera.slots[2]?.settings.sim).toBe("velvia");
+    const original = camera.pending[0]?.backupId ?? "";
+    await camera.restore(3, original);
+    expect(camera.result).toMatchObject({ kind: "interrupted", backupId: original });
+    await camera.disconnect();
+
+    const second = plug({ firmware: "4.32", slots: first.slots });
+    await camera.connect(false);
+    await camera.put(2, "OTHER", DEFAULTS);
+    expect(camera.result?.kind).toBe("written");
+    expect(camera.pending).toMatchObject([{ slot: 3, backupId: original }]);
+    await camera.restore(3, original);
+    expect(second.slots[2]).toEqual(before[2]);
+    expect(await db.all("pending")).toHaveLength(0);
+    await camera.disconnect();
+  });
+
+  it("書けない枠だったときは、書きかけの印を残さない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    await camera.put(7, "NO", DEFAULTS);
+    expect(camera.result).toMatchObject({ kind: "locked", props: ["dr"] });
+    expect(camera.pending).toEqual([]);
+    expect(device.writes).toEqual([]);
     await camera.disconnect();
   });
 });

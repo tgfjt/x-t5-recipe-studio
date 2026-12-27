@@ -1,6 +1,7 @@
 import { Developer } from "../engine/developer.ts";
-import type { Band, Photo } from "../engine/developer.ts";
+import type { Band, Histogram, Photo } from "../engine/developer.ts";
 import type { Film } from "../engine/film.ts";
+import type { Look } from "../engine/look.ts";
 import type { Cell } from "./stage.ts";
 import { photos } from "../store/photos.svelte.ts";
 import type { PhotoEntry } from "../store/photos.svelte.ts";
@@ -53,6 +54,16 @@ class Thumbs {
 
   cancel(canvas: HTMLCanvasElement): void {
     this.#queue.delete(canvas);
+  }
+
+  /** 写真を表示していない画面でも、いまのレシピの分布を数えられる */
+  async histogram(entry: PhotoEntry, look: Look): Promise<Histogram | null> {
+    const developer = this.#developer;
+    if (!developer || developer.lost) {
+      return null;
+    }
+    const photo = await this.#photo(developer, entry);
+    return developer.histogram(photo, look);
   }
 
   #wake(): void {

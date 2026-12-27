@@ -1,5 +1,5 @@
 import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } from "../camera/backup.ts";
-import { Camera, CannotRestoreRange, InterruptedWrite } from "../camera/camera.ts";
+import { Camera, CannotRestore, InterruptedWrite } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
 import { decodeSettings, encodeSettings, toCameraName } from "../camera/properties.ts";
 import type { Difference, SettingProp, Slot } from "../camera/properties.ts";
@@ -14,7 +14,7 @@ import type { Settings } from "../recipe/settings.ts";
 import { en } from "../text/en.ts";
 import { i18n } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
-import type { PendingWrite, StoredBackup } from "./db.ts";
+import type { BackupReason, PendingWrite, StoredBackup } from "./db.ts";
 import { download } from "./download.ts";
 import { notices } from "./notice.svelte.ts";
 import { photos } from "./photos.svelte.ts";
@@ -24,17 +24,17 @@ import { recipes } from "./recipes.svelte.ts";
 export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "writing" | "developing";
 
 export type Result =
-  | { kind: "written" | "restored" | "checked"; slot: number; backupId: string }
+  | { kind: Purpose; slot: number; backupId: string }
   | { kind: "mismatch"; slot: number; backupId: string; props: Array<Difference["prop"]> }
   | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem }
-  | { kind: "locked"; slot: number };
+  | { kind: "locked"; slot: number; props: ReadonlyArray<SettingProp> };
 
 export interface SlotView extends Slot {
   settings: Settings;
   unknown: Array<SettingProp>;
 }
 
-type Purpose = "written" | "restored" | "checked";
+type Purpose = BackupReason["kind"];
 
 class CameraStore {
   phase: Phase = $state("idle");
@@ -52,12 +52,15 @@ class CameraStore {
   /** 書いている登録の番号 */
   target: number | null = $state(null);
   stage: RawStage | null = $state(null);
-  developed: { photo: string; image: ImageBitmap } | null = $state.raw(null);
+  developed: { photo: string; image: ImageBitmap; skipped: Array<SettingProp> } | null = $state.raw(null);
   #kept: Array<StoredBackup> = $state.raw([]);
   #rehearsed: Array<StoredBackup> = $state.raw([]);
   /** 模擬カメラのバックアップは、実機のものと混ぜない */
   readonly backups: Array<StoredBackup> = $derived(this.simulated ? this.#rehearsed : this.#kept);
-  pending: PendingWrite | null = $state(null);
+  #unfinished: Array<PendingWrite> = $state.raw([]);
+  #rehearsedUnfinished: Array<PendingWrite> = $state.raw([]);
+  /** 途中で止まったままの登録 */
+  readonly pending: Array<PendingWrite> = $derived(this.simulated ? this.#rehearsedUnfinished : this.#unfinished);
   #checked: Array<string> = $state([]);
   readonly isChecked: boolean = $derived(this.info !== null && this.#checked.includes(this.#identity()));
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
@@ -83,7 +86,7 @@ class CameraStore {
     }
     const [backups, pending, checked] = await Promise.all([db.all("backups"), db.all("pending"), db.all("checked")]);
     this.#kept = backups.toSorted((a, b) => b.takenAt - a.takenAt);
-    this.pending = pending[0] ?? null;
+    this.#unfinished = pending;
     this.#checked = checked.map(({ id }) => id);
   }
 
@@ -127,9 +130,7 @@ class CameraStore {
         await this.#read();
       }
       this.phase = "ready";
-      if (this.pending && !simulated) {
-        this.selected = this.pending.slot;
-      }
+      this.selected = this.pending[0]?.slot ?? null;
     } catch (error) {
       this.#drop(error instanceof CameraError ? error.problem : "protocol");
     }
@@ -150,24 +151,33 @@ class CameraStore {
     this.#slots = (await this.#camera?.read((done, total) => (this.progress = { done, total }))) ?? [];
   }
 
-  async #keep(backup: Backup, slot: number): Promise<string> {
-    const stored: StoredBackup = { ...backup, id: crypto.randomUUID() };
+  /** 書く前の内容を保存する。前の書きこみが途中で止まっていれば、戻す先はそのときの内容のままにする */
+  async #keep(backup: Backup, { slot, kind, name }: Omit<BackupReason, "half">): Promise<string> {
+    const earlier = this.pending.find((item) => item.slot === slot);
+    const reason: BackupReason = { kind, slot, name, half: earlier !== undefined };
+    const stored: StoredBackup = { ...backup, id: crypto.randomUUID(), reason };
+    const pending: PendingWrite = earlier ?? { id: `C${slot}`, slot, backupId: stored.id };
     if (this.simulated) {
       this.#rehearsed = [stored, ...this.#rehearsed];
+      this.#rehearsedUnfinished = [...this.#rehearsedUnfinished.filter((item) => item !== earlier), pending];
     } else {
       // ここで失敗したら、カメラには何も書かない
       await db.put("backups", stored);
-      const pending: PendingWrite = { id: "pending", slot, backupId: stored.id };
       await db.put("pending", pending);
       this.#kept = [stored, ...this.#kept];
-      this.pending = pending;
+      this.#unfinished = [...this.#unfinished.filter((item) => item !== earlier), pending];
     }
-    return stored.id;
+    return pending.backupId;
   }
 
-  async #clearPending(): Promise<void> {
-    this.pending = null;
-    await db.remove("pending", "pending").catch(() => undefined);
+  async #settle(slot: number): Promise<void> {
+    if (this.simulated) {
+      this.#rehearsedUnfinished = this.#rehearsedUnfinished.filter((item) => item.slot !== slot);
+      return;
+    }
+    const done = this.#unfinished.filter((item) => item.slot === slot);
+    this.#unfinished = this.#unfinished.filter((item) => item.slot !== slot);
+    await Promise.all(done.map(async ({ id }) => db.remove("pending", id))).catch(() => undefined);
   }
 
   async #write(target: Slot, restoring: boolean, purpose: Purpose): Promise<void> {
@@ -181,13 +191,14 @@ class CameraStore {
     this.problem = null;
     this.progress = { done: 0, total: 15 };
     const slot = target.number;
+    const wasPending = this.pending.some((item) => item.slot === slot);
     let backupId = "";
     try {
       const outcome = await camera.write(target, {
         restoring,
         save: async (backup) => {
           try {
-            backupId = await this.#keep(backup, slot);
+            backupId = await this.#keep(backup, { slot, kind: purpose, name: target.name });
           } catch (error) {
             notices.show(i18n.t.library.storageFailed, { kind: "problem" });
             throw error;
@@ -199,9 +210,7 @@ class CameraStore {
       this.phase = "ready";
       if (outcome.ok) {
         this.result = { kind: purpose, slot, backupId };
-        if (!this.simulated) {
-          await this.#clearPending();
-        }
+        await this.#settle(slot);
         if (purpose === "checked") {
           await this.#markChecked();
         }
@@ -209,26 +218,40 @@ class CameraStore {
         this.result = { kind: "mismatch", slot, backupId, props: outcome.differences.map(({ prop }) => prop) };
       }
     } catch (error) {
-      if (error instanceof CannotRestoreRange) {
-        this.result = { kind: "locked", slot };
+      if (error instanceof InterruptedWrite) {
+        await this.#interrupted(camera, slot, backupId, error.reason.problem);
+        return;
+      }
+      // 1 文字も書いていないので、このために付けたしるしは外す
+      if (backupId && !wasPending) {
+        await this.#settle(slot);
+      }
+      if (error instanceof CannotRestore) {
+        this.result = { kind: "locked", slot, props: error.props };
         this.phase = "ready";
-      } else if (error instanceof InterruptedWrite) {
-        const { problem } = error.reason;
-        // 断られただけなら接続は生きている。つながったまま、元に戻す操作を出す
-        if (problem === "refused") {
-          this.phase = "ready";
-        } else {
-          this.#drop(null);
-        }
-        this.result = { kind: "interrupted", slot, backupId, problem };
-      } else if (error instanceof CameraError) {
+      } else if (error instanceof CameraError && error.problem !== "refused") {
         this.#drop(error.problem);
       } else {
         this.phase = "ready";
+        this.problem = error instanceof CameraError ? error.problem : null;
       }
     } finally {
       this.target = null;
     }
+  }
+
+  async #interrupted(camera: Camera, slot: number, backupId: string, problem: CameraProblem): Promise<void> {
+    // 断られただけなら接続は生きている。今の中身を読みなおし、つながったまま、元に戻す操作を出す
+    try {
+      if (problem !== "refused") {
+        throw new CameraError(problem);
+      }
+      this.#slots = await camera.read();
+      this.phase = "ready";
+    } catch {
+      this.#drop(null);
+    }
+    this.result = { kind: "interrupted", slot, backupId, problem };
   }
 
   async #markChecked(): Promise<void> {
@@ -255,25 +278,26 @@ class CameraStore {
     if (!this.isChecked) {
       return;
     }
-    await this.#write({ number: slot.number, name, values: {} }, false, "written");
+    await this.#write({ number: slot.number, name, values: {} }, false, "renamed");
   }
 
   async restore(number: number, backupId: string): Promise<void> {
     const backup = this.backups.find(({ id }) => id === backupId);
     const saved = backup?.slots.find((slot) => slot.number === number);
     const own =
-      backupId === this.pending?.backupId || (this.result?.kind !== "locked" && backupId === this.result?.backupId);
+      this.pending.some((item) => item.slot === number && item.backupId === backupId) ||
+      (this.result?.slot === number && this.result.kind !== "locked" && backupId === this.result.backupId);
     if (saved && backup?.model === this.info?.model && (this.isChecked || own)) {
       await this.#write(saved, true, "restored");
     }
   }
 
-  async ignorePending(): Promise<void> {
-    await this.#clearPending();
+  async ignorePending(slot: number): Promise<void> {
+    await this.#settle(slot);
   }
 
   downloadBackup(backup: StoredBackup): void {
-    const { id: _id, ...plain } = backup;
+    const { id: _id, reason: _reason, ...plain } = backup;
     download(backupFileName(plain), writeBackupFile(plain));
   }
 
@@ -313,9 +337,10 @@ class CameraStore {
     this.phase = "developing";
     this.problem = null;
     try {
-      const jpeg = await developInCamera(camera, await photos.rafOf(photo), settings, (stage) => (this.stage = stage));
+      const raf = await photos.rafOf(photo);
+      const { jpeg, skipped } = await developInCamera(camera, raf, settings, (stage) => (this.stage = stage));
       const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
-      this.developed = { photo: photo.id, image };
+      this.developed = { photo: photo.id, image, skipped };
       this.phase = "ready";
     } catch (error) {
       const problem = error instanceof CameraError ? error.problem : "protocol";

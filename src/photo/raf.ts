@@ -132,6 +132,48 @@ export function matchBrightness(small: RawPixels, jpeg: Uint8ClampedArray, greys
   return 2 ** Math.min(3, Math.max(-3, mean));
 }
 
+const CELLS = 12;
+
+/**
+ * 現像した写真のうち、カメラの JPEG と明るさが食いちがう場所の割合。
+ * センサーの記録が途中で壊れていても LibRaw は失敗を返さないので、これで見分ける
+ */
+export function mismatch(small: RawPixels, jpeg: ImageData, greys: (value: number) => number): number {
+  const cells = (width: number, height: number, luma: (at: number) => number) =>
+    Array.from({ length: CELLS * CELLS }, (_, cell) => {
+      const [column, row] = [cell % CELLS, Math.floor(cell / CELLS)];
+      const [left, right] = [column, column + 1].map((i) => Math.floor((i * width) / CELLS)) as [number, number];
+      const [top, bottom] = [row, row + 1].map((i) => Math.floor((i * height) / CELLS)) as [number, number];
+      let sum = 0;
+      for (let y = top; y < bottom; y++) {
+        for (let x = left; x < right; x++) {
+          sum += luma((y * width + x) * 4);
+        }
+      }
+      return sum / Math.max(1, (right - left) * (bottom - top));
+    });
+  const raw = small.data;
+  const seen = cells(
+    small.width,
+    small.height,
+    (at) => 0.25 * fromHalf(raw[at] ?? 0) + 0.6 * fromHalf(raw[at + 1] ?? 0) + 0.15 * fromHalf(raw[at + 2] ?? 0),
+  );
+  const { data } = jpeg;
+  const linear = Float64Array.from({ length: 256 }, (_, value) => greys(value / 255));
+  const expected = cells(
+    jpeg.width,
+    jpeg.height,
+    (at) =>
+      0.2126 * (linear[data[at] ?? 0] ?? 0) +
+      0.7152 * (linear[data[at + 1] ?? 0] ?? 0) +
+      0.0722 * (linear[data[at + 2] ?? 0] ?? 0),
+  );
+  // 暗い場所の差は、ノイズと階調の違いで大きく出るので底上げする
+  const stops = seen.map((value, i) => Math.log2((value + 0.004) / ((expected[i] ?? 0) + 0.004)));
+  const middle = stops.toSorted((a, b) => a - b)[stops.length >> 1] ?? 0;
+  return stops.filter((stop) => Math.abs(stop - middle) > 2).length / stops.length;
+}
+
 export function brighten(pixels: RawPixels, gain: number): void {
   const table = Uint16Array.from({ length: 0x80_00 }, (_, bits) => toHalf(fromHalf(bits) * gain));
   const { data } = pixels;

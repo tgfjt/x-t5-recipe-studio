@@ -1,11 +1,12 @@
 <script lang="ts">
   import { isInactive, splitSim } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
-  import { makeStrip, valueText } from "../recipe/strip.ts";
-  import type { StripKey } from "../recipe/strip.ts";
+  import { isGrid, makeStrip, valueText } from "../recipe/strip.ts";
+  import type { GridKey, StripKey } from "../recipe/strip.ts";
   import { NAME_MAX, TAGS_MAX, TAG_MAX } from "../recipe/recipe.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
+  import { tick, untrack } from "svelte";
   import Histogram from "./Histogram.svelte";
   import Icon from "./Icon.svelte";
   import { copyLink, currentRecipe, exportRecipes } from "./library.ts";
@@ -17,7 +18,7 @@
 
   const keys: ReadonlyArray<StripKey> = $derived([
     "sim",
-    ...(splitSim(settings.sim) ? (["filter"] as const) : []),
+    ...(splitSim(settings.sim) ? (["filter", "tint"] as const) : []),
     "wb",
     ...(settings.wb === "kelvin" ? (["kelvin"] as const) : []),
     "shift",
@@ -35,7 +36,7 @@
     "skin",
   ]);
 
-  const locked = (key: StripKey) => key !== "filter" && key !== "shift" && isInactive(settings, key);
+  const locked = (key: StripKey) => key !== "filter" && !isGrid(key) && isInactive(settings, key);
   const reason = (key: StripKey) =>
     key === "dr" || key === "highlight" || key === "shadow" ? t.recipe.locked : t.recipe.colorOnly;
 
@@ -45,7 +46,25 @@
     return strip.steps[strip.current + direction] !== undefined;
   }
 
+  const canNudge = (key: StripKey): key is Exclude<StripKey, GridKey> => !isGrid(key) && !locked(key);
+
   let rows: HTMLElement;
+  let opened: string | null = null;
+  // 帯を閉じると、押していたボタンごと消える。キーボードの操作を、開いた行へ戻す
+  $effect(() => {
+    const now = ui.stripKey;
+    const last = opened;
+    opened = now;
+    if (now === null && last !== null) {
+      untrack(() => {
+        void tick().then(() => {
+          if (document.activeElement === document.body) {
+            rows.querySelector<HTMLElement>(`[data-key="${last}"]`)?.focus({ preventScroll: true });
+          }
+        });
+      });
+    }
+  });
   function key(event: KeyboardEvent, item: StripKey): void {
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
@@ -54,7 +73,7 @@
     const at = buttons.indexOf(event.currentTarget as HTMLElement);
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       buttons[at + (event.key === "ArrowUp" ? -1 : 1)]?.focus();
-    } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && item !== "shift" && !locked(item)) {
+    } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && !isGrid(item) && !locked(item)) {
       ui.nudge(item, event.key === "ArrowLeft" ? -1 : 1);
     } else {
       return;
@@ -91,7 +110,7 @@
 </script>
 
 <section class="panel" aria-label={t.recipe.values}>
-  <Histogram data={ui.histogram} />
+  <Histogram />
 
   <header>
     <input
@@ -128,7 +147,6 @@
       <Icon name="more" />
     </button>
     <div id="recipe-menu" class="menu" popover bind:this={menu}>
-      <button onclick={act(() => recipes.save(true))}>{t.recipe.saveAs}</button>
       <button onclick={act(() => recipes.duplicate())}>{t.recipe.duplicate}</button>
       <button onclick={act(copyLink)}>{t.recipe.share}</button>
       <button onclick={act(() => exportRecipes([currentRecipe()]))}>{t.recipe.export}</button>
@@ -140,6 +158,7 @@
   </header>
 
   <ul class="tags" aria-label={t.recipe.tags}>
+    {#if recipes.changed}<li class="changed">{source ? t.recipe.changed : t.recipe.unsaved}</li>{/if}
     {#each recipes.tags as tag (tag)}
       <li>
         <button
@@ -178,6 +197,7 @@
       <div class={["row", { active: ui.stripKey === item, off }]} title={off ? reason(item) : undefined}>
         <button
           class="open"
+          data-key={item}
           aria-expanded={ui.stripKey === item}
           aria-disabled={off}
           aria-label="{name}: {off ? reason(item) : valueText(item, settings, t)}"
@@ -185,12 +205,13 @@
           onkeydown={(event) => key(event, item)}
         >
           <span class="label">{name}</span>
-          <span class="value">{off ? "—" : valueText(item, settings, t)}</span>
+          <span class="value" style:anchor-name="--value-{item}">{off ? "—" : valueText(item, settings, t)}</span>
         </button>
-        {#if !off && item !== "shift"}
+        {#if canNudge(item)}
           <span class="steps">
             <button
-              class="step"
+              class="step less"
+              style:position-anchor="--value-{item}"
               tabindex="-1"
               aria-label={t.strip.less(name)}
               disabled={!room(item, -1, settings)}
@@ -199,7 +220,7 @@
               ‹
             </button>
             <button
-              class="step"
+              class="step more"
               tabindex="-1"
               aria-label={t.strip.more(name)}
               disabled={!room(item, 1, settings)}
@@ -333,6 +354,9 @@
   .tags button:focus-visible :global(svg) {
     opacity: 1;
   }
+  .changed {
+    font-weight: 700;
+  }
   .tags input {
     width: 90px;
     padding: 0 2px;
@@ -345,8 +369,8 @@
     flex: 1;
     flex-direction: column;
     min-height: 60px;
-    padding: 0 3px 3px;
-    margin: 0 -3px;
+    padding: 0 22px 3px 14px;
+    margin: 0 -22px 0 -14px;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -406,16 +430,29 @@
     border-top-color: #000;
     box-shadow: 0 1px 0 #000;
   }
+  /* 値の両わきに出す。値の位置は動かさない */
   .steps {
-    display: flex;
-    width: 0;
-    overflow: hidden;
     opacity: 0;
   }
   .row:hover .steps {
-    width: 52px;
-    padding-left: 4px;
     opacity: 1;
+  }
+  .steps .step {
+    position: absolute;
+    top: 50%;
+    width: 20px;
+    margin-top: -12px;
+    background: var(--gray);
+  }
+  /* 端で効かないときは、下にある行のボタンに譲る */
+  .steps .step:disabled {
+    pointer-events: none;
+  }
+  .less {
+    right: calc(anchor(left) + 1px);
+  }
+  .more {
+    right: -21px;
   }
   footer {
     display: flex;

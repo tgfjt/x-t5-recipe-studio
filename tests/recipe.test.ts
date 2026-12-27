@@ -5,7 +5,7 @@ import { RecipeFileError, matches, parseRecipeFile, writeRecipeFile } from "../s
 import type { Recipe } from "../src/recipe/recipe.ts";
 import { DEFAULTS, RANGES, SETTING_KEYS } from "../src/recipe/settings.ts";
 import type { Settings } from "../src/recipe/settings.ts";
-import { SIM_ORDER, makeStrip, nudge, shiftBy } from "../src/recipe/strip.ts";
+import { SIM_ORDER, makeStrip, nudge } from "../src/recipe/strip.ts";
 import type { StripKey } from "../src/recipe/strip.ts";
 import { en } from "../src/text/en.ts";
 import { ja } from "../src/text/ja.ts";
@@ -137,7 +137,6 @@ describe("帯", () => {
     expect(nudge("highlight", top, 1, ja)).toEqual(top);
     expect(nudge("highlight", DEFAULTS, -1, ja).highlight).toBe(-0.5);
     expect(nudge("kelvin", { ...DEFAULTS, kelvin: 5600 }, 1, ja).kelvin).toBe(5700);
-    expect(shiftBy({ ...DEFAULTS, shiftR: 9 }, 1, -1)).toMatchObject({ shiftR: 9, shiftB: -1 });
     expect(nudge("sim", { ...DEFAULTS, sim: "acros-r" }, 1, ja).sim).toBe("monochrome-r");
   });
 

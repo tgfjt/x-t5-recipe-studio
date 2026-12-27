@@ -1,7 +1,5 @@
-import { PRESETS } from "../recipe/presets.ts";
-import { DEFAULTS } from "../recipe/settings.ts";
-import { DR_AUTO, PROP, SETTING_PROPS, encodeSettings, isAwake } from "./properties.ts";
-import type { SettingProp, Slot } from "./properties.ts";
+import { PROP, SETTING_PROPS } from "./properties.ts";
+import type { SettingProp, Slot, SlotValues } from "./properties.ts";
 import {
   CONTAINER,
   HEADER,
@@ -41,24 +39,109 @@ export interface SimulatorOptions {
   ignore?: SettingProp;
   /** この回数だけ命令を受けたら黙る */
   silentAfter?: number;
+  /** この回数だけ書いたら、読みとれない返事をする */
+  garbleAfterWrites?: number;
+  /** 何も登録していない枠として、設定をすべて 0xFFFF で返す登録の番号 */
+  blank?: number;
   jpeg?: Uint8Array<ArrayBuffer>;
 }
 
+const signed = (value: number) => value & 0xff_ff;
+const NO_NOISE_REDUCTION = 0x80_00;
+/** 工場出荷時の値。アプリの変換表の誤りを見のがさないよう、ここの数は仕様の表から直に書いている */
+const FACTORY: SlotValues = {
+  dr: 100,
+  priority: 0,
+  sim: 1,
+  monoWarm: 0,
+  monoMagenta: 0,
+  grain: 1,
+  chrome: 1,
+  chromeBlue: 1,
+  skin: 1,
+  wb: 0x00_02,
+  shiftR: 0,
+  shiftB: 0,
+  kelvin: 0,
+  highlight: 0,
+  shadow: 0,
+  color: 0,
+  sharpness: 0,
+  noise: 0x20_00,
+  clarity: 0,
+};
+const SAMPLES: ReadonlyArray<[name: string, changes: SlotValues]> = [
+  [
+    "CLASSIC CHROME",
+    {
+      sim: 11,
+      grain: 2,
+      shiftR: 1,
+      shiftB: signed(-3),
+      noise: 0x40_00,
+      dr: 200,
+      highlight: 5,
+      shadow: 10,
+      chrome: 2,
+      chromeBlue: 3,
+      color: signed(-10),
+    },
+  ],
+  [
+    "VELVIA HILLS",
+    { sim: 2, sharpness: 10, noise: 0x70_00, clarity: 20, dr: 200, shadow: signed(-10), chrome: 3, chromeBlue: 2 },
+  ],
+  ["PORTRAIT", { sim: 3, skin: 2, sharpness: signed(-10), dr: 200, highlight: signed(-10), color: signed(-10) }],
+  [
+    "ACROS R",
+    { sim: 14, monoWarm: 20, grain: 3, sharpness: 10, noise: NO_NOISE_REDUCTION, clarity: 20, dr: 200, shadow: 20 },
+  ],
+  [
+    "NIGHT WALK",
+    {
+      sim: 17,
+      grain: 3,
+      wb: 0x80_07,
+      kelvin: 3200,
+      shiftR: 1,
+      shiftB: 2,
+      noise: NO_NOISE_REDUCTION,
+      dr: 400,
+      highlight: signed(-15),
+      shadow: 5,
+      chrome: 3,
+      color: 10,
+    },
+  ],
+  ["HIGH CONTRAST", { sim: 1, priority: 2 }],
+  ["", { dr: 0xff_ff }],
+];
+
 export function sampleSlots(): Array<Slot> {
-  const names = ["CLASSIC CHROME", "VELVIA HILLS", "PORTRAIT", "ACROS R", "NIGHT WALK", "", ""];
-  const presets = ["dryTown", "ridge", "skin", "blackForest", "lastTrain"];
-  return names.map((name, i) => {
-    const settings = PRESETS.find((preset) => preset.id === presets[i])?.settings ?? DEFAULTS;
-    const values = { ...encodeSettings(DEFAULTS), kelvin: 0, ...encodeSettings(settings) };
-    // 何も登録していない枠は、ダイナミックレンジが AUTO
-    if (i === 6) {
-      values.dr = DR_AUTO;
-    }
-    return { number: i + 1, name, values };
-  });
+  return SAMPLES.map(([name, changes], i) => ({ number: i + 1, name, values: { ...FACTORY, ...changes } }));
 }
 
-/** WebUSB の端末としてふるまう模擬カメラ。X-T5 の返事のしかたをまねるが、実機の代わりにはならない */
+const isMonochrome = (sim: number) => (sim >= 6 && sim <= 10) || (sim >= 12 && sim <= 15);
+
+/** ほかの設定に止められていて、カメラが書きこみを断る設定 */
+function isRefused(prop: number, { sim = 1, priority = 0 }: SlotValues): boolean {
+  switch (prop) {
+    case 0xd1_90:
+    case 0xd1_9d:
+    case 0xd1_9e:
+      return priority !== 0;
+    case 0xd1_96:
+    case 0xd1_97:
+    case 0xd1_9f:
+      return isMonochrome(sim);
+    case 0xd1_93:
+    case 0xd1_94:
+      return !isMonochrome(sim);
+  }
+  return false;
+}
+
+/** WebUSB の端末としてふるまう模擬カメラ。公開されている仕様の返事をまねたもので、実機の代わりにはならない */
 export class CameraSimulator implements UsbDevice {
   readonly vendorId = FUJIFILM;
   opened = false;
@@ -148,6 +231,9 @@ export class CameraSimulator implements UsbDevice {
 
   async transferIn(_endpoint: number, length: number): Promise<USBInTransferResult> {
     await this.#pause();
+    if (this.#options.garbleAfterWrites !== undefined && this.writes.length >= this.#options.garbleAfterWrites) {
+      return { status: "ok", data: new DataView(new Uint8Array(4).buffer) };
+    }
     if (this.#options.silentAfter !== undefined && this.#commands > this.#options.silentAfter) {
       return new Promise<never>(() => undefined);
     }
@@ -272,6 +358,13 @@ export class CameraSimulator implements UsbDevice {
       return this.#hasRaw ? this.#profile : null;
     }
     const prop = SETTING_PROPS.find((key) => PROP[key] === param);
+    if (prop && this.cursor === this.#options.blank) {
+      return word16(0xff_ff);
+    }
+    // Dレンジ優先が働いている間、ダイナミックレンジは本当の値を返さない
+    if (prop === "dr" && slot.values.priority !== 0) {
+      return word16(0xff_ff);
+    }
     const word = prop && slot.values[prop];
     return word === undefined ? null : word16(word);
   }
@@ -316,7 +409,7 @@ export class CameraSimulator implements UsbDevice {
       return INVALID_VALUE;
     }
     // 実機と同じく、いま働いていない設定への書きこみは断る
-    if (prop !== "kelvin" && !isAwake(prop, slot.values)) {
+    if (isRefused(param, slot.values)) {
       return ACCESS_DENIED;
     }
     if (this.#options.ignore !== prop) {

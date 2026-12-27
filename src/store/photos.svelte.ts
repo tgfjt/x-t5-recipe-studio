@@ -137,6 +137,9 @@ class Photos {
       this.#full.set(stored.id, Promise.resolve(loaded));
       this.#mine = [entryOf(stored), ...this.#mine];
       this.select(stored.id);
+      if (loaded.damaged) {
+        notices.show(i18n.t.photo.damaged(stored.name), { kind: "problem" });
+      }
       await this.#keep(stored, file);
     } catch (error) {
       const { photoProblems } = i18n.t;

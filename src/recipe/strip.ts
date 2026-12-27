@@ -2,8 +2,12 @@ import type { Text } from "../text/ja.ts";
 import { CHOICES, FILTERS, GRAINS, LEVELS, PRIORITIES, RANGES, clampStep, joinSim, splitSim } from "./settings.ts";
 import type { NumericKey, Settings, Sim } from "./settings.ts";
 
+/** 2 つの値を縦と横にとって、格子で選ぶもの */
+export type GridKey = "shift" | "tint";
+export const isGrid = (key: string | null): key is GridKey => key === "shift" || key === "tint";
+
 /** 試し焼きの目盛りになるもの。設定の一覧の 1 行に当たる */
-export type StripKey = Exclude<keyof Settings, "shiftR" | "shiftB"> | "filter" | "shift";
+export type StripKey = Exclude<keyof Settings, "shiftR" | "shiftB" | "monoWarm" | "monoMagenta"> | "filter" | GridKey;
 
 export interface Step {
   settings: Settings;
@@ -63,6 +67,8 @@ export function valueText(key: StripKey, s: Settings, t: Text): string {
       return `${s.kelvin} K`;
     case "shift":
       return `R ${signedText(s.shiftR)}  B ${signedText(s.shiftB)}`;
+    case "tint":
+      return `WC ${signedText(s.monoWarm)}  MG ${signedText(s.monoMagenta)}`;
     case "dr":
       return t.ranges[s.dr];
     case "priority":
@@ -78,12 +84,12 @@ export function valueText(key: StripKey, s: Settings, t: Text): string {
   }
 }
 
-function numeric(key: Exclude<NumericKey, "kelvin" | "shiftR" | "shiftB">): Array<number> {
+function numeric(key: Exclude<NumericKey, "kelvin" | "shiftR" | "shiftB" | "monoWarm" | "monoMagenta">): Array<number> {
   const { min, max, step } = RANGES[key];
   return Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => min + i * step);
 }
 
-function variants(key: Exclude<StripKey, "shift">, s: Settings): Array<Settings> {
+function variants(key: Exclude<StripKey, GridKey>, s: Settings): Array<Settings> {
   switch (key) {
     case "sim": {
       // フィルターは、同じ種類のモノクロへ移っても保つ
@@ -117,19 +123,27 @@ function variants(key: Exclude<StripKey, "shift">, s: Settings): Array<Settings>
 
 const GRID_SIDE = 5;
 
-/** WB シフトは縦が B、横が R の格子。今の値をなるべく中央に置く */
-function shiftGrid(s: Settings, step: number): Strip {
+const GRIDS = {
+  shift: { x: "shiftR", y: "shiftB", steps: [1, 2, 3] },
+  tint: { x: "monoWarm", y: "monoMagenta", steps: [1, 4, 8] },
+} as const;
+export const gridSteps = (key: GridKey): ReadonlyArray<number> => GRIDS[key].steps;
+
+/** 縦と横に 5 つずつの格子。今の値をなるべく中央に置く */
+function makeGrid(key: GridKey, s: Settings, step: number, t: Text): Strip {
+  const { x, y } = GRIDS[key];
   const window = (value: number) => {
     const reach = 2 * step;
-    const center = Math.min(9 - reach, Math.max(-9 + reach, value));
+    const edge = RANGES[x].max;
+    const center = Math.min(edge - reach, Math.max(-edge + reach, value));
     return Array.from({ length: GRID_SIDE }, (_, i) => center + (i - 2) * step);
   };
-  const reds = window(s.shiftR);
-  const blues = window(s.shiftB).toReversed();
+  const across = window(s[x]);
+  const down = window(s[y]).toReversed();
   // 端に寄せたときに今の値が目盛りから外れるなら、いちばん近い目盛りを今の値に置きかえる
   for (const [list, value] of [
-    [reds, s.shiftR],
-    [blues, s.shiftB],
+    [across, s[x]],
+    [down, s[y]],
   ] as const) {
     const at = list.reduce(
       (best, item, i) => (Math.abs(item - value) < Math.abs((list[best] ?? 0) - value) ? i : best),
@@ -137,19 +151,20 @@ function shiftGrid(s: Settings, step: number): Strip {
     );
     list[at] = value;
   }
-  const steps = blues.flatMap((shiftB) =>
-    reds.map((shiftR) => {
-      const label = `R ${signedText(shiftR)}  B ${signedText(shiftB)}`;
-      return { settings: { ...s, shiftR, shiftB }, short: label, label };
+  const steps = down.flatMap((vertical) =>
+    across.map((horizontal) => {
+      const settings = { ...s, [x]: horizontal, [y]: vertical };
+      const label = valueText(key, settings, t);
+      return { settings, short: label, label };
     }),
   );
-  const current = steps.findIndex(({ settings: x }) => x.shiftR === s.shiftR && x.shiftB === s.shiftB);
-  return { key: "shift", columns: GRID_SIDE, rows: GRID_SIDE, steps, current };
+  const current = steps.findIndex(({ settings }) => settings[x] === s[x] && settings[y] === s[y]);
+  return { key, columns: GRID_SIDE, rows: GRID_SIDE, steps, current };
 }
 
-export function makeStrip(key: StripKey, settings: Settings, t: Text, shiftStep = 2): Strip {
-  if (key === "shift") {
-    return shiftGrid(settings, shiftStep);
+export function makeStrip(key: StripKey, settings: Settings, t: Text, gridStep = 2): Strip {
+  if (isGrid(key)) {
+    return makeGrid(key, settings, gridStep, t);
   }
   const steps = variants(key, settings).map((item) => {
     const label = key === "sim" ? t.sims[item.sim] : valueText(key, item, t);
@@ -168,12 +183,4 @@ export function nudge(key: StripKey, settings: Settings, direction: 1 | -1, t: T
   }
   const { steps, current } = makeStrip(key, settings, t);
   return steps[current + direction]?.settings ?? settings;
-}
-
-export function shiftBy(settings: Settings, r: number, b: number): Settings {
-  return {
-    ...settings,
-    shiftR: clampStep(settings.shiftR + r, RANGES.shiftR),
-    shiftB: clampStep(settings.shiftB + b, RANGES.shiftB),
-  };
 }

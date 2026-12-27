@@ -14,14 +14,28 @@ export interface StoredPhoto {
   small: RawPixels | Blob;
 }
 
-export interface StoredBackup extends Backup {
-  id: string;
+/** バックアップをとった理由 */
+export interface BackupReason {
+  kind: "written" | "restored" | "checked" | "renamed";
+  slot: number;
+  /** 入れようとした登録名 */
+  name: string;
+  /** 前の書きこみが途中で止まっていて、slot の中身が書きかけだった */
+  half: boolean;
 }
 
-/** 書きこみを始めたしるし。照合まで終わったら消す */
+export interface StoredBackup extends Backup {
+  id: string;
+  /** ファイルから読みこんだものにはない */
+  reason?: BackupReason;
+}
+
+/** 書きこみを始めたしるし。登録ごとに 1 つ持ち、照合まで終わったら消す */
 export interface PendingWrite {
-  id: "pending";
+  /** C1〜C7 */
+  id: string;
   slot: number;
+  /** 書きはじめる前の、最後に完全だった内容。書きかけのまま何度やりなおしても変えない */
   backupId: string;
 }
 

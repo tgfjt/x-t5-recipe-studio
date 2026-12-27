@@ -1,4 +1,4 @@
-import { SIMS, isMono } from "../recipe/settings.ts";
+import { SIMS, isMono, splitSim } from "../recipe/settings.ts";
 import type { Settings, WhiteBalance } from "../recipe/settings.ts";
 
 /** シェーダーに渡す値。フィルムシミュレーションの表のほかは、効きかたの見立て（推定）で決めている */
@@ -14,6 +14,8 @@ export interface Look {
   sharpness: number;
   grain: [number, number];
   mono: boolean;
+  /** モノクロの R・G・B に掛ける指数。黒と白は動かさない */
+  tint: [number, number, number];
 }
 
 /** 写真では確かめられない設定。値はカメラへ送るが、プレビューは変わらない */
@@ -102,6 +104,11 @@ export function whiteBalanceGain(settings: Settings, sceneKelvin: number): [numb
   return [gain[0] / luma, gain[1] / luma, gain[2] / luma];
 }
 
+/** モノクロームカラー。WC は＋で赤みと黄み、MG は＋でマゼンタを足す */
+function tintOf({ monoWarm: warm, monoMagenta: magenta }: Settings): [number, number, number] {
+  return [2 ** (-0.012 * warm - 0.006 * magenta), 2 ** (0.01 * magenta), 2 ** (0.018 * warm - 0.006 * magenta)];
+}
+
 const PRIORITY_LOOK = {
   weak: { range: [0.32, 2], tone: [0.94, 0.94], lift: 0.12 },
   strong: { range: [0.2, 4], tone: [0.86, 0.86], lift: 0.28 },
@@ -123,8 +130,10 @@ export function lookOf(settings: Settings, sceneKelvin: number): Look {
     saturation: 1 + 0.075 * settings.color,
     chrome: [0.22 * AMOUNT[settings.chrome], 0.28 * AMOUNT[settings.chromeBlue]],
     clarity: 0.07 * settings.clarity,
-    sharpness: 0.22 * settings.sharpness,
+    // −1 でまわりの平均と同じになる。それより下げると縁の明暗が逆になる
+    sharpness: (settings.sharpness > 0 ? 0.42 : 0.24) * settings.sharpness,
     grain: settings.grain === "off" ? [0, 1] : [strength, size],
     mono: isMono(settings.sim),
+    tint: splitSim(settings.sim) ? tintOf(settings) : [1, 1, 1],
   };
 }

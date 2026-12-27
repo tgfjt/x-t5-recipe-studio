@@ -18,6 +18,8 @@ export interface LoadedPhoto {
   /** 比べる相手になる、カメラが現像した JPEG や読みこんだ画像。サンプルにはない */
   original: ImageBitmap | null;
   kelvin: number;
+  /** 中のカメラのJPEGと食いちがう場所がある */
+  damaged?: boolean;
   model: string | null;
   /** カメラの JPEG が仕上げられたフィルムシミュレーション。記録がなければ null */
   shot: Sim | null;
@@ -96,6 +98,7 @@ async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
     small: reply.small ?? reply.pixels,
     original,
     kelvin: reply.kelvin ?? DAYLIGHT,
+    damaged: reply.damaged,
     model,
     shot,
   };

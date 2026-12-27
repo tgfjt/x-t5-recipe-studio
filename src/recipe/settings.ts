@@ -68,6 +68,9 @@ export interface Settings {
   highlight: number;
   shadow: number;
   color: number;
+  /** モノクロームカラー。ACROS とモノクロの色みを変える */
+  monoWarm: number;
+  monoMagenta: number;
   chrome: Level;
   chromeBlue: Level;
   clarity: number;
@@ -88,6 +91,8 @@ export const DEFAULTS: Readonly<Settings> = {
   highlight: 0,
   shadow: 0,
   color: 0,
+  monoWarm: 0,
+  monoMagenta: 0,
   chrome: "off",
   chromeBlue: "off",
   clarity: 0,
@@ -110,6 +115,8 @@ export const RANGES = {
   highlight: { min: -2, max: 4, step: 0.5 },
   shadow: { min: -2, max: 4, step: 0.5 },
   color: { min: -4, max: 4, step: 1 },
+  monoWarm: { min: -18, max: 18, step: 1 },
+  monoMagenta: { min: -18, max: 18, step: 1 },
   clarity: { min: -5, max: 5, step: 1 },
   sharpness: { min: -4, max: 4, step: 1 },
   noise: { min: -4, max: 4, step: 1 },
@@ -157,6 +164,9 @@ export function isInactive(settings: Settings, key: keyof Settings): boolean {
   }
   if (key === "color" || key === "chrome" || key === "chromeBlue") {
     return isMono(settings.sim);
+  }
+  if (key === "monoWarm" || key === "monoMagenta") {
+    return splitSim(settings.sim) === null;
   }
   return false;
 }

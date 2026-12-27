@@ -156,6 +156,10 @@
     if (event.defaultPrevented || event.isComposing || ui.dialog) {
       return;
     }
+    // 開いているメニューの中の操作を、写真の切りかえと取りちがえない
+    if (document.querySelector(":popover-open")) {
+      return;
+    }
     const { target } = event;
     const typing = target instanceof HTMLInputElement;
     if (typing && !(event.metaKey && event.key === "s")) {
@@ -259,7 +263,12 @@
   </main>
 {/if}
 {#if ui.onlyPhoto}
-  <button class="leave" aria-label={t.photo.onlyPhoto} aria-pressed="true" onclick={() => (ui.onlyPhoto = false)}>
+  <button
+    class="leave"
+    aria-label={t.photo.leaveOnlyPhoto}
+    title={t.photo.leaveOnlyPhoto}
+    onclick={() => (ui.onlyPhoto = false)}
+  >
     <Icon name="close" />
   </button>
 {/if}

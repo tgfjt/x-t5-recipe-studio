@@ -5,7 +5,7 @@ import { neutral } from "../engine/look.ts";
 import { decodeSample } from "./avif.ts";
 import { shrink } from "./pixels.ts";
 import type { RawPixels } from "./pixels.ts";
-import { brighten, decodeRaf, matchBrightness } from "./raf.ts";
+import { brighten, decodeRaf, matchBrightness, mismatch } from "./raf.ts";
 
 export type Request =
   | { id: number; kind: "sample"; bytes: ArrayBuffer }
@@ -20,7 +20,7 @@ export type Request =
     };
 
 export type Reply =
-  | { id: number; ok: true; pixels: RawPixels; small?: RawPixels; kelvin?: number }
+  | { id: number; ok: true; pixels: RawPixels; small?: RawPixels; kelvin?: number; damaged?: boolean }
   | { id: number; ok: false; message: string };
 
 /** カメラが記録したホワイトバランスの倍率から、撮影時の光の色温度を逆算する */
@@ -68,7 +68,8 @@ async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
   const gain = matchBrightness(small, request.jpeg.data, greys);
   brighten(pixels, gain);
   brighten(small, gain);
-  return { id, ok: true, pixels, small, kelvin: whiteBalance ? sceneKelvin(whiteBalance) : undefined };
+  const damaged = mismatch(small, request.jpeg, greys) > 0.04;
+  return { id, ok: true, pixels, small, damaged, kelvin: whiteBalance ? sceneKelvin(whiteBalance) : undefined };
 }
 
 globalThis.addEventListener("message", ({ data }: MessageEvent<Request>) => {

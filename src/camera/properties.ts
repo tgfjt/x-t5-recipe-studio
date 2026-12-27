@@ -1,4 +1,4 @@
-import { GRAINS, LEVELS, SIMS, isInactive, isMono } from "../recipe/settings.ts";
+import { GRAINS, LEVELS, SIMS, isInactive, isMono, splitSim } from "../recipe/settings.ts";
 import type { DynamicRange, Settings, WhiteBalance } from "../recipe/settings.ts";
 
 /** X-T5 のカスタム登録（C1〜C7）を読み書きするプロパティ */
@@ -9,6 +9,9 @@ export const PROP = {
   dr: 0xd1_90,
   priority: 0xd1_91,
   sim: 0xd1_92,
+  /** モノクロームカラー。X-H2 での意味しか分かっていないので、読むだけで書かない */
+  monoWarm: 0xd1_93,
+  monoMagenta: 0xd1_94,
   grain: 0xd1_95,
   chrome: 0xd1_96,
   chromeBlue: 0xd1_97,
@@ -48,6 +51,11 @@ export const SETTING_PROPS = Object.keys(PROP).filter(
   (key): key is SettingProp => !["mode", "slot", "name", "rawProfile", "rawStart"].includes(key),
 );
 
+/** 使っていないときに読めないことがあるもの */
+export const OPTIONAL_PROPS: ReadonlySet<SettingProp> = new Set(["kelvin", "monoWarm", "monoMagenta"]);
+/** 読むだけの設定 */
+export const READ_ONLY_PROPS: ReadonlySet<SettingProp> = new Set(["monoWarm", "monoMagenta"]);
+
 const WB_CODES: Partial<Record<WhiteBalance, number>> = {
   auto: 0x00_02,
   "auto-white": 0x80_20,
@@ -81,6 +89,9 @@ function within(word: number, min: number, max: number, step: number): boolean {
 /** カメラへ書いてよい値かどうか。ここにない値は、読めてもカメラへは送らない */
 export function isWritable(prop: SettingProp, word: number): boolean {
   switch (prop) {
+    case "monoWarm":
+    case "monoMagenta":
+      return false;
     case "dr":
       return word === 100 || word === 200 || word === 400;
     case "priority":
@@ -113,7 +124,7 @@ export function isWritable(prop: SettingProp, word: number): boolean {
   }
 }
 
-/** レシピをカメラの数に直す。DR AUTO は送れないので除く */
+/** レシピをカメラの数に直す。送れない DR AUTO とモノクロームカラーは除く */
 export function encodeSettings(settings: Settings): SlotValues {
   const values: SlotValues = {
     priority: PRIORITY_CODES[settings.priority],
@@ -167,6 +178,11 @@ export function decodeSettings(values: SlotValues, fallback: Readonly<Settings>)
     const word = values[prop];
     return pick(prop, word !== undefined && isWritable(prop, word) ? signed(word) : undefined, fallback[prop]);
   };
+  // ACROS とモノクロ以外では 0 のほかの数が残っていてもよいので、範囲だけを確かめる
+  const tint = (prop: "monoWarm" | "monoMagenta") => {
+    const word = values[prop];
+    return pick(prop, word !== undefined && within(word, -180, 180, 10) ? signed(word) / 10 : undefined, 0);
+  };
   const { grain = 0 } = values;
   const noise = NOISE_CODES.indexOf(values.noise ?? -1);
   const wb = pick("wb", keyOf(WB_CODES, values.wb), fallback.wb);
@@ -176,11 +192,14 @@ export function decodeSettings(values: SlotValues, fallback: Readonly<Settings>)
     kelvin: fallback.kelvin,
     shiftR: shift("shiftR"),
     shiftB: shift("shiftB"),
-    dr: pick("dr", keyOf(DR_CODES, values.dr), fallback.dr),
+    // Dレンジ優先が働いている間、DR は値の代わりに AUTO と同じ数で読める
+    dr: pick("dr", isAwake("dr", values) ? keyOf(DR_CODES, values.dr) : undefined, fallback.dr),
     priority: pick("priority", keyOf(PRIORITY_CODES, values.priority), fallback.priority),
     highlight: tenth("highlight"),
     shadow: tenth("shadow"),
     color: tenth("color"),
+    monoWarm: tint("monoWarm"),
+    monoMagenta: tint("monoMagenta"),
     chrome: pick("chrome", LEVELS[(values.chrome ?? 0) - 1], fallback.chrome),
     chromeBlue: pick("chromeBlue", LEVELS[(values.chromeBlue ?? 0) - 1], fallback.chromeBlue),
     clarity: tenth("clarity"),
@@ -214,6 +233,10 @@ export function isAwake(prop: SettingProp, values: SlotValues): boolean {
   if (prop === "color" || prop === "chrome" || prop === "chromeBlue") {
     return !isMonoCode(values.sim);
   }
+  if (prop === "monoWarm" || prop === "monoMagenta") {
+    const name = SIMS[(values.sim ?? 0) - 1];
+    return name !== undefined && splitSim(name) !== null;
+  }
   return true;
 }
 
@@ -223,6 +246,21 @@ export function sameValue(prop: SettingProp, a: number | undefined, b: number | 
   }
   const off = new Set([1, 6, 7]);
   return prop === "grain" && a !== undefined && b !== undefined && off.has(a) && off.has(b);
+}
+
+/** いま働いている値のうち、書きかえると元に戻せないもの。レシピが触れないモノクロームカラーは数えない */
+export function unrestorable(values: SlotValues): Array<SettingProp> {
+  return SETTING_PROPS.filter((prop) => {
+    const word = values[prop];
+    return (
+      word !== undefined &&
+      !READ_ONLY_PROPS.has(prop) &&
+      isAwake(prop, values) &&
+      !isWritable(prop, word) &&
+      // 6 と 7 は、粒度を覚えたままの OFF。1 を書けば同じ意味になる
+      !(prop === "grain" && (word === 6 || word === 7))
+    );
+  });
 }
 
 export interface Difference {

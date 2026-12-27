@@ -141,6 +141,7 @@
     }
   });
 
+  let dividerAt = $state(50);
   let opened = "";
   let lastStep = -1;
   $effect(() => {
@@ -160,6 +161,7 @@
       lastStep = strip.current;
     } else if (pair) {
       engine.pair(cell(pair.left, entry), opened === "pair" ? engine.divider : 0.5);
+      dividerAt = Math.round(engine.divider * 100);
       opened = "pair";
     } else if (opened) {
       engine.close(chosen ?? lastStep);
@@ -168,35 +170,44 @@
     }
   });
 
-  let wasRepeating = false;
+  let repeating = false;
+  let closeUp = false;
+  let detailOf = "";
   $effect(() => {
     const engine = stage;
-    const { repeat } = ui;
-    if (!engine || repeat === wasRepeating) {
+    const target = photo;
+    const { repeat, needsCloseUp } = ui;
+    if (!engine || !target || !developer) {
       return;
     }
-    wasRepeating = repeat;
-    engine.repeat(repeat);
-    if (repeat && engine.isFit) {
-      engine.actual();
-    } else if (!repeat) {
-      engine.fit();
+    if (!repeat) {
+      if (repeating) {
+        engine.repeat(null);
+        if (closeUp) {
+          engine.fit();
+        }
+      }
+      repeating = false;
+      detailOf = "";
+      return;
     }
+    // 開いたまま写真を変えたら、その写真の細かい場所へ移る
+    if (repeating && detailOf === photoOf) {
+      return;
+    }
+    if (engine.isFit || repeating) {
+      closeUp = needsCloseUp;
+      const at = developer.detail(target, lookOf(DEFAULTS, photos.current.kelvin));
+      engine.repeat(at, needsCloseUp ? 2 : undefined);
+    } else {
+      closeUp = false;
+      engine.repeat(engine.center);
+    }
+    repeating = true;
+    detailOf = photoOf;
   });
 
   $effect(() => stage?.hover(hovered));
-
-  // ヒストグラムは、動きが落ちついてから数える
-  $effect(() => {
-    const engine = developer;
-    const target = photo;
-    const look = lookOf(recipes.settings, photos.current.kelvin);
-    if (!engine || !target || photoOf !== photos.current.id) {
-      return;
-    }
-    const timer = setTimeout(() => (ui.histogram = engine.histogram(target, look)), 60);
-    return () => clearTimeout(timer);
-  });
 
   let chosen: number | null = null;
   export function choose(index: number): void {
@@ -241,8 +252,9 @@
         return;
       }
       press = { ...press, x: event.clientX, y: event.clientY, moved: true };
-      dragging = zoomed;
-      if (zoomed) {
+      const movable = zoomed || ui.repeat;
+      dragging = movable;
+      if (movable) {
         engine.panBy(dx, dy);
       }
       return;
@@ -292,12 +304,6 @@
 
   // ── 境目
 
-  let dividerAt = $state(50);
-  $effect(() => {
-    if (ui.pair) {
-      dividerAt = 50;
-    }
-  });
   function slide(at: number): void {
     dividerAt = Math.round(Math.min(100, Math.max(0, at * 100)));
     stage?.drag(dividerAt / 100);
@@ -329,7 +335,7 @@
     class={{ strip: ui.splits, zoomed, dragging }}
     bind:this={canvas}
     role="img"
-    aria-label={t.photo.alt(name, recipes.name)}
+    aria-label={t.photo.alt(name, ui.recipeName)}
     aria-busy={phase === "loading"}
     onpointerdown={down}
     onpointermove={move}
@@ -338,6 +344,28 @@
     onpointerleave={() => (hovered = -1)}
     onwheel={wheel}
   ></canvas>
+  {#if ui.strip && ui.splits && ui.strip.rows > 1 && layout}
+    {const { columns, rows, frame } = $derived(layout)}
+    {const at = $derived(ui.strip)}
+    {const column = $derived(at.current % at.columns)}
+    {const row = $derived(Math.floor(at.current / at.columns))}
+    <div class="grid" aria-hidden="true">
+      {#each columns.slice(1, -1) as x, i (i)}
+        <i style:left="{x}px" style:top="{frame.y}px" style:width="1px" style:height="{frame.height}px"></i>
+      {/each}
+      {#each rows.slice(1, -1) as y, i (i)}
+        <i style:left="{frame.x}px" style:top="{y}px" style:width="{frame.width}px" style:height="1px"></i>
+      {/each}
+      {#if at.current >= 0}
+        <b
+          style:left="{columns[column]}px"
+          style:top="{rows[row]}px"
+          style:width="{(columns[column + 1] ?? 0) - (columns[column] ?? 0)}px"
+          style:height="{(rows[row + 1] ?? 0) - (rows[row] ?? 0)}px"
+        ></b>
+      {/if}
+    </div>
+  {/if}
   {#if ui.pair && layout}
     <div
       class="divider"
@@ -399,6 +427,21 @@
   }
   canvas.dragging {
     cursor: grabbing;
+  }
+  .grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .grid i,
+  .grid b {
+    position: absolute;
+  }
+  .grid i {
+    background: rgb(0 0 0 / 60%);
+  }
+  .grid b {
+    border: 2px solid #fff;
   }
   .divider {
     position: absolute;

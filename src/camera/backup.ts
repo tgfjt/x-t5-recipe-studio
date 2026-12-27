@@ -1,5 +1,5 @@
 import type { Backup } from "./camera.ts";
-import { SETTING_PROPS, SLOT_COUNT, isCameraName } from "./properties.ts";
+import { OPTIONAL_PROPS, SETTING_PROPS, SLOT_COUNT, isCameraName } from "./properties.ts";
 import type { Slot, SlotValues } from "./properties.ts";
 
 const FORMAT = "test-strip/camera-backup";
@@ -31,7 +31,7 @@ function parseSlot(value: unknown, number: number): Slot {
   const values: SlotValues = {};
   for (const prop of SETTING_PROPS) {
     const word = value.values[prop];
-    if (word === undefined && prop === "kelvin") {
+    if (word === undefined && OPTIONAL_PROPS.has(prop)) {
       continue;
     }
     if (typeof word !== "number" || !Number.isInteger(word) || word < 0 || word > 0xff_ff) {

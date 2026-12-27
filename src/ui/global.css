@@ -54,6 +54,15 @@ h3 {
   font-size: inherit;
 }
 
+p,
+h2,
+h3,
+button,
+li {
+  text-wrap: pretty;
+  word-break: auto-phrase;
+}
+
 button,
 input {
   margin: 0;

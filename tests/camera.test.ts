@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { parseBackupFile, writeBackupFile } from "../src/camera/backup.ts";
-import { Camera, CannotRestoreRange, InterruptedWrite } from "../src/camera/camera.ts";
+import { Camera, CannotRestore, InterruptedWrite } from "../src/camera/camera.ts";
 import type { Backup } from "../src/camera/camera.ts";
 import {
   DR_AUTO,
@@ -10,6 +10,7 @@ import {
   isWritable,
   planWrites,
   toCameraName,
+  unrestorable,
 } from "../src/camera/properties.ts";
 import type { Slot } from "../src/camera/properties.ts";
 import { OP, encodeString, word16 } from "../src/camera/ptp.ts";
@@ -48,7 +49,10 @@ async function write(camera: Camera, slot: Slot, restoring = false) {
 describe("値の変換", () => {
   it("すべての付属レシピが、カメラの数に直して読みもどしても変わらない", () => {
     for (const { settings } of PRESETS) {
-      const { settings: back, unknown } = decodeSettings(encodeSettings(settings), DEFAULTS);
+      const { settings: back, unknown } = decodeSettings(
+        { ...encodeSettings(settings), monoWarm: 0, monoMagenta: 0 },
+        DEFAULTS,
+      );
       expect(unknown).toEqual([]);
       expect(encodeSettings(back)).toEqual(encodeSettings(settings));
     }
@@ -152,7 +156,10 @@ describe("接続", () => {
     const device = new CameraSimulator();
     device.cursor = 5;
     const camera = await Camera.identify(await openTransport(device), pace);
-    expect(await camera.read()).toEqual(sampleSlots());
+    const expected = sampleSlots();
+    // Dレンジ優先の枠の DR は、本当の値の代わりに 0xFFFF で読める
+    expected[5].values.dr = 0xff_ff;
+    expect(await camera.read()).toEqual(expected);
     expect(device.cursor).toBe(5);
     expect(device.writes).toEqual([]);
   });
@@ -194,6 +201,8 @@ describe("書きこみと復元", () => {
         const restored = await write(camera, backup.slots[number - 1], true);
         expect(restored.outcome.ok).toBe(true);
         const [now, was] = [device.slots[number - 1], sampleSlots()[number - 1]];
+        // Dレンジ優先の裏にある DR は読めないので、戻せない
+        if (number === 6) was.values.dr = now.values.dr;
         // 使っていない色温度の 0 は書けない値なので、照合から外す
         if (was.values.kelvin === 0) was.values.kelvin = now.values.kelvin;
         expect(now).toEqual(was);
@@ -203,8 +212,62 @@ describe("書きこみと復元", () => {
 
   it("DR が AUTO の枠は、戻せないので書きかえない", async () => {
     const { device, camera } = await connect();
-    await expect(write(camera, target({}, 7))).rejects.toBeInstanceOf(CannotRestoreRange);
+    const failed = write(camera, target({}, 7));
+    await expect(failed).rejects.toBeInstanceOf(CannotRestore);
+    await expect(failed).rejects.toMatchObject({ props: ["dr"] });
     expect(device.writes).toEqual([]);
+  });
+
+  it("Dレンジ優先の枠は、DR が AUTO と同じ数で読めても書けて、元に戻せる", async () => {
+    const { device, camera } = await connect();
+    const [slot] = (await camera.read()).slice(5);
+    expect(slot.values).toMatchObject({ priority: 2, dr: 0xff_ff });
+    expect(unrestorable(slot.values)).toEqual([]);
+    const { outcome, backup } = await write(camera, target({ dr: "400" }, 6));
+    expect(outcome.ok).toBe(true);
+    const restored = await write(camera, backup.slots[5], true);
+    expect(restored.outcome.ok).toBe(true);
+    // 読めなかった DR だけは、入れたレシピの値になる
+    expect(device.slots[5].values).toEqual({ ...sampleSlots()[5].values, dr: 400 });
+  });
+
+  it("すべてが読みとれない値の枠には、書かない", async () => {
+    const { device, camera } = await connect({ blank: 5 });
+    const slots = await camera.read();
+    expect(Object.values(slots[4].values).every((word) => word === 0xff_ff)).toBe(true);
+    await expect(write(camera, target({}, 5))).rejects.toBeInstanceOf(CannotRestore);
+    // 同じ値の書きもどしも、確かめたことにはならないので始めない
+    await expect(write(camera, slots[4])).rejects.toBeInstanceOf(CannotRestore);
+    expect(device.writes).toEqual([]);
+  });
+
+  it("復元では、戻せない値がある書きかけの枠でも止めず、違いを知らせる", async () => {
+    const { camera } = await connect();
+    const { outcome } = await write(camera, { ...sampleSlots()[6], number: 3 }, true);
+    expect(outcome).toMatchObject({ ok: false, differences: [{ slot: 3, prop: "dr" }] });
+    const again = await write(camera, { ...sampleSlots()[0], number: 7 }, true);
+    expect(again.outcome.ok).toBe(true);
+  });
+
+  it("モノクロームカラーは読んで控えるだけで、書かない", async () => {
+    const { device, camera } = await connect();
+    const slots = await camera.read();
+    expect(decodeSettings(slots[3].values, DEFAULTS).settings).toMatchObject({ monoWarm: 2, monoMagenta: 0 });
+    const { outcome } = await write(camera, target({ sim: "acros", monoWarm: 5, monoMagenta: -3 }, 4));
+    expect(outcome.ok).toBe(true);
+    expect(device.slots[3].values).toMatchObject({ sim: 12, monoWarm: 20, monoMagenta: 0 });
+    expect(() => checkWrite(OP.setProperty, [0xd1_93], word16(0))).toThrow(CameraError);
+  });
+
+  it("書きはじめたあとに読みとれない返事が来ても、途中で止まったと知らせる", async () => {
+    const { camera } = await connect({ garbleAfterWrites: 3 });
+    await expect(write(camera, target({}))).rejects.toMatchObject({ slot: 3, reason: { problem: "protocol" } });
+  });
+
+  it("登録名は最後に変える", async () => {
+    const { device, camera } = await connect({ refuse: "clarity" });
+    await expect(write(camera, target({}))).rejects.toBeInstanceOf(InterruptedWrite);
+    expect(device.slots[2].name).toBe("PORTRAIT");
   });
 
   it("途中で抜けたら、どの枠が書きかけかを知らせる。つなぎなおせば戻せる", async () => {
@@ -255,7 +318,7 @@ describe("カメラでの RAW 現像", () => {
     // 512 で割りきれる長さは、空のパケットまで送って初めて終わる
     const raf = new Uint8Array(1024 * 1024 - 12);
     const result = await developInCamera(camera, raf, { ...DEFAULTS, sim: "acros" }, (stage) => stages.push(stage));
-    expect(result).toEqual(jpeg);
+    expect(result).toEqual({ jpeg, skipped: [] });
     expect(stages).toEqual(["sending", "developing", "receiving"]);
     expect(device.slots).toEqual(sampleSlots());
   });
@@ -266,9 +329,26 @@ describe("カメラでの RAW 現像", () => {
     view.setUint16(0, 29, true);
     view.setInt32(509 + 24, 200, true);
     view.setInt32(509 + 32, 1, true);
-    const range = (dr: "100" | "400") =>
-      new DataView(patchProfile(base, { ...DEFAULTS, dr }).buffer).getInt32(509 + 24, true);
-    expect(range("400")).toBe(200);
-    expect(range("100")).toBe(100);
+    const range = (dr: "100" | "400") => {
+      const { profile, skipped } = patchProfile(base, { ...DEFAULTS, dr });
+      return [new DataView(profile.buffer).getInt32(509 + 24, true), skipped];
+    };
+    expect(range("400")).toEqual([200, ["dr"]]);
+    expect(range("100")).toEqual([100, []]);
+  });
+
+  it("レシピのホワイトバランスとスキンを使わせ、反映できない設定を返す", () => {
+    const base = new Uint8Array(625);
+    const view = new DataView(base.buffer);
+    view.setUint16(0, 29, true);
+    view.setInt32(509 + 11 * 4, 1, true);
+    view.setInt32(509 + 6 * 4, 100, true);
+    view.setInt32(509 + 8 * 4, 1, true);
+    const settings: Settings = { ...DEFAULTS, sim: "acros", wb: "daylight", skin: "strong", monoWarm: 4 };
+    const { profile, skipped } = patchProfile(base, settings);
+    const field = (index: number) => new DataView(profile.buffer).getInt32(509 + index * 4, true);
+    expect([field(11), field(12), field(24)]).toEqual([2, 4, 3]);
+    expect(skipped).toEqual(["monoWarm"]);
+    expect(patchProfile(base, { ...DEFAULTS, priority: "auto" }).skipped).toEqual(["priority"]);
   });
 });

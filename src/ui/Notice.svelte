@@ -43,7 +43,8 @@
 <style>
   .place {
     position: fixed;
-    bottom: 18px;
+    /* レシピの列と目盛りの操作をふさがない高さ */
+    bottom: 204px;
     left: 50%;
     z-index: 10;
     translate: -50% 0;

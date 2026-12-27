@@ -133,11 +133,76 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/menu.png` });
     await page.getByRole("button", { name: "複製" }).click();
     await page.locator(".shelf .name", { hasText: "雨の路地 2" }).waitFor();
+    // メニューの中の矢印は、写真を切りかえない
+    const photoBefore = await page.locator(".caption strong").innerText();
     await menu.click();
+    await page.keyboard.press("ArrowDown");
+    ok((await page.locator(".caption strong").innerText()) === photoBefore, "メニューの矢印で写真が変わった");
     await page.getByRole("button", { name: "削除" }).click();
     await page.getByText("「雨の路地 2」を削除しました").waitFor();
+    ok((await name(page)) === "雨の路地 2", "削除すると名前が消える");
     await page.getByRole("button", { name: "元に戻す" }).click();
     await page.locator(".shelf .name", { hasText: "雨の路地 2" }).waitFor();
+    return page;
+  },
+
+  async 変更の表示(browser) {
+    const page = await open(browser);
+    const drawn = () => page.locator(".panel svg[role=img] path").first().getAttribute("d");
+    const changesFrom = async (before, what) => {
+      await page
+        .waitForFunction(
+          (old) => document.querySelector(".panel svg[role=img] path")?.getAttribute("d") !== old,
+          before,
+          { timeout: 5000 },
+        )
+        .catch(() => ok(false, what));
+    };
+    await page.keyboard.press("2");
+    await pause(page, 400);
+    let before = await drawn();
+    await page.locator(".library .recipe").nth(4).click();
+    await changesFrom(before, "レシピ一覧でヒストグラムが変わらない");
+    await page.keyboard.press("3");
+    before = await drawn();
+    await page.keyboard.press("ArrowDown");
+    await changesFrom(before, "写真一覧でヒストグラムが変わらない");
+    await page.keyboard.press("1");
+    const row = page.locator('.rows [data-key="shadow"]');
+    await row.focus();
+    await page.keyboard.press("ArrowRight");
+    ok((await page.locator(".tags .changed").innerText()) === "変更あり", "変更したことが示されない");
+    await page.keyboard.press("Enter");
+    await page.locator(".labels [role=radio]").first().waitFor();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.dataset.key === "shadow", null, { timeout: 3000 });
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press("c");
+    await page.locator(".sides .right", { hasText: "（変更あり）" }).waitFor();
+    await page.screenshot({ path: `${SHOTS}/edited.png` });
+    const divider = page.getByRole("slider");
+    await divider.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press("ArrowRight");
+    ok((await divider.getAttribute("aria-valuenow")) === "48", "レシピを変えると境目の読みあげがずれる");
+    await page.keyboard.press("c");
+    await page.getByRole("button", { name: "レシピを帯で比べる" }).click();
+    ok((await page.locator(".labels button").count()) === 10, "レシピの帯が出ない");
+    return page;
+  },
+
+  async モノクロームカラー(browser) {
+    const page = await open(browser);
+    await page.locator(".shelf li button", { hasText: "黒い森" }).click();
+    await page.locator('.rows [data-key="tint"]').click();
+    await page.locator(".grid b").waitFor();
+    await pause(page, 900);
+    await page.screenshot({ path: `${SHOTS}/tint.png` });
+    const box = await page.locator(".stage canvas").boundingBox();
+    await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
+    ok((await value(page, "モノクロームカラー")) === "WC +4  MG 0", await value(page, "モノクロームカラー"));
     return page;
   },
 
@@ -284,8 +349,13 @@ const steps = {
     const page = await open(browser);
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("c");
-    await pause(page, 700);
     const divider = page.getByRole("slider");
+    // 境目が中央で止まるのを待つ
+    await page.waitForFunction(() => {
+      const [line, stage] = [document.querySelector("[role=slider]"), document.querySelector(".stage")];
+      const [a, b] = [line, stage].map((item) => item?.getBoundingClientRect());
+      return a && b && Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < 1;
+    });
     const box = await divider.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + 200);
     await page.mouse.down();
@@ -302,15 +372,16 @@ const steps = {
     const percent = async () => Number.parseInt(await page.locator(".zoom output").innerText(), 10);
     const fit = await percent();
     await page.keyboard.press("9");
-    await pause(page, 900);
     await page.locator(".zoom output", { hasText: "100%" }).waitFor();
     await page.keyboard.press("0");
-    await pause(page, 900);
-    ok((await percent()) === fit, "全体に戻らない");
+    await page.locator(".zoom output", { hasText: `${fit}%` }).waitFor();
     const canvas = await page.locator(".stage canvas").boundingBox();
     await page.mouse.click(canvas.x + 400, canvas.y + 300);
-    await pause(page, 900);
-    ok((await percent()) > fit, "クリックで拡大しない");
+    await page.waitForFunction(
+      (old) => Number.parseInt(document.querySelector(".zoom output").textContent, 10) > old * 1.8,
+      fit,
+      { timeout: 10_000 },
+    );
     await page.mouse.move(canvas.x + 400, canvas.y + 300);
     await page.mouse.down();
     await page.mouse.move(canvas.x + 200, canvas.y + 200, { steps: 4 });
@@ -404,6 +475,7 @@ const steps = {
       await plug(page, options);
       await connect.click();
       await page.getByText(text).waitFor({ timeout: 15_000 });
+      ok((await page.getByRole("button", { name: "書く前に戻す" }).count()) === 0, "書けない相手に復元の操作が出る");
       if (options.model) await page.getByRole("button", { name: "接続を終える" }).click();
     }
     await page.evaluate(() => (globalThis.lastDevice = undefined));
@@ -420,7 +492,13 @@ const steps = {
     await page.keyboard.press("ArrowRight");
     await page.getByRole("button", { name: "C2に入れる" }).click();
     await page.getByText("C2への書きこみが途中で止まりました").waitFor({ timeout: 20_000 });
+    await page.getByText("X-T5をつなぐと元に戻せます").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
+    await plug(page, { model: "X-H2" });
+    await connect.click();
+    await page.getByText("X-H2には書きこみません").waitFor();
+    ok((await page.getByRole("button", { name: "書く前に戻す" }).count()) === 0, "対象外の機種に復元の操作が出る");
+    await page.getByRole("button", { name: "接続を終える" }).click();
     ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) !== before, "模擬の中断になっていない");
     await plug(page);
     await connect.click();
@@ -509,7 +587,9 @@ const steps = {
   async 動きを減らす(browser) {
     const page = await open(browser, { reducedMotion: "reduce" });
     await page.keyboard.press("t");
-    await pause(page, 80);
+    await page.locator(".labels [role=radio]").first().waitFor();
+    // 並んだ次のコマで、もう広がりきっている
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const widths = await page
       .locator(".labels button")
       .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().width)));

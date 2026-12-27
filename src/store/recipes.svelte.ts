@@ -101,6 +101,7 @@ class Recipes {
   }
 
   #replace(draft: Draft): void {
+    notices.edited();
     this.draft = draft;
     remember(DRAFT, JSON.stringify(draft));
   }
@@ -160,7 +161,10 @@ class Recipes {
     this.change({ source: recipe.id, name: null, tags: null, settings: { ...recipe.settings } });
     if (leaving !== null) {
       const { t } = i18n;
-      notices.show(t.recipe.left(leaving), { action: { label: t.recipe.undone, run: () => this.undo() } });
+      notices.show(t.recipe.left(leaving), {
+        untilEdit: true,
+        action: { label: t.recipe.undone, run: () => this.undo() },
+      });
     }
   }
 
@@ -171,7 +175,10 @@ class Recipes {
     }
     this.change({ name: null, tags: null, settings: { ...source.settings } });
     const { t } = i18n;
-    notices.show(t.recipe.reverted, { action: { label: t.recipe.undone, run: () => this.undo() } });
+    notices.show(t.recipe.reverted, {
+      untilEdit: true,
+      action: { label: t.recipe.undone, run: () => this.undo() },
+    });
   }
 
   #unique(name: string): string {
@@ -219,19 +226,34 @@ class Recipes {
     this.#mine = [...this.#mine.filter(({ id }) => !ids.has(id)), ...recipes];
   }
 
-  async save(asNew = false): Promise<void> {
+  async save(): Promise<void> {
     const { source, draft } = this;
+    const { t } = i18n;
+    const own = source !== null && !source.builtIn ? $state.snapshot(source) : null;
+    const clash = own !== null && (await this.#changedElsewhere(own));
     const recipe: Recipe =
-      source && !source.builtIn && !asNew
-        ? { ...source, name: this.name, tags: [...this.tags], settings: { ...draft.settings }, updatedAt: Date.now() }
+      own && !clash
+        ? { ...own, name: this.name, tags: [...this.tags], settings: { ...draft.settings }, updatedAt: Date.now() }
         : this.#make(this.name, draft.settings, this.tags);
     if (!(await this.#store([recipe]))) {
       return;
     }
+    if (clash) {
+      await this.refresh();
+    }
     this.#upsert([recipe]);
     // 保存は取り消しの対象にしない。いまの内容の置き場所が変わるだけ
     this.#replace({ source: recipe.id, name: null, tags: null, settings: { ...recipe.settings } });
-    notices.show(i18n.t.recipe.saved(recipe.name));
+    notices.show(clash ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
+  }
+
+  /** ほかのタブが、読んだあとに書きかえたか、消したか */
+  async #changedElsewhere(own: Recipe): Promise<boolean> {
+    if (this.blocked) {
+      return false;
+    }
+    const stored = (await db.all("recipes").catch(() => [])).find(({ id }) => id === own.id);
+    return stored?.updatedAt !== own.updatedAt;
   }
 
   /** カメラから読んだ登録などを、いまの編集に触れずに一覧へ足す */
@@ -251,7 +273,7 @@ class Recipes {
     }
     this.#upsert([recipe]);
     this.change({ source: recipe.id, name: null, tags: null, settings: { ...recipe.settings } });
-    notices.show(i18n.t.recipe.saved(recipe.name));
+    notices.show(i18n.t.recipe.duplicated(recipe.name));
   }
 
   async import(list: RecipeFile["recipes"]): Promise<void> {
@@ -272,6 +294,9 @@ class Recipes {
       return;
     }
     const { draft } = this;
+    // 一覧から消すと、もとの名前を引けなくなる
+    const name = draft.name ?? recipe.name;
+    const tags = [...(draft.tags ?? recipe.tags)];
     try {
       if (!this.blocked) {
         await db.remove("recipes", recipe.id);
@@ -284,7 +309,7 @@ class Recipes {
     this.#mine = this.#mine.filter(({ id }) => id !== recipe.id);
     // 写真に当てている内容はそのまま残し、もとのレシピだけがなくなる
     if (draft.source === recipe.id) {
-      this.#replace({ ...draft, source: null, name: this.name || plain.name, tags: plain.tags });
+      this.#replace({ ...draft, source: null, name, tags });
     }
     const { t } = i18n;
     notices.show(t.recipe.deleted(plain.name), {

@@ -26,6 +26,7 @@ uniform float u_clarity;
 uniform float u_sharpness;
 uniform vec2 u_grainLook;   // 強さ、粒の大きさ（カメラの画素）
 uniform bool u_mono;
+uniform vec3 u_tint;        // モノクロの色みを付ける指数
 uniform bool u_original;    // 画像ファイルの色をそのまま見せる
 out vec4 color;
 
@@ -111,6 +112,8 @@ void main() {
     float blue = smoothstep(0.0, 0.25, c.b - max(c.r, c.g * 0.92)) * smoothstep(0.05, 0.4, chroma);
     c = y + (c - y) * u_saturation;
     c *= 1.0 - u_chrome.x * deep * (1.0 - blue) - u_chrome.y * blue;
+  } else {
+    c = pow(max(c, 0.0), u_tint);
   }
 
   if (u_grainLook.x > 0.0) {

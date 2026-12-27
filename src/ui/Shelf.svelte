@@ -24,7 +24,7 @@
           <span class="print">
             <Thumb entry={photos.current} settings={[on ? recipes.settings : recipe.settings]} />
           </span>
-          <span class="name">{on ? recipes.name : recipe.name}</span>
+          <span class="name">{on ? ui.recipeName : recipe.name}</span>
         </button>
       </li>
     {:else}
