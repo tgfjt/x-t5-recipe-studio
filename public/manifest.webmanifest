@@ -1,0 +1,12 @@
+{
+  "name": "試し焼き",
+  "short_name": "試し焼き",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#767676",
+  "theme_color": "#767676",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

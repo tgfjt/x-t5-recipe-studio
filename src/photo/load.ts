@@ -1,0 +1,136 @@
+import type { FinishedPixels, Pixels, RawPixels } from "./pixels.ts";
+import { PhotoError, readRafHeader } from "./raf.ts";
+import type { Reply, Request } from "./decode.worker.ts";
+
+export { PhotoError, type PhotoProblem } from "./raf.ts";
+
+/** 画面に描く写真の長辺の上限。X-T5 の 40MP は、これより大きい分を縮めて扱う */
+export const LONG_EDGE = 4096;
+export const SMALL_EDGE = 560;
+const MAX_BYTES = 200 * 1024 * 1024;
+const DAYLIGHT = 5300;
+
+export interface LoadedPhoto {
+  pixels: Pixels;
+  small: Pixels;
+  /** 比べる相手になる、カメラが現像した JPEG や読みこんだ画像。サンプルにはない */
+  original: ImageBitmap | null;
+  kelvin: number;
+  model: string | null;
+}
+
+let worker: Worker | undefined;
+let next = 0;
+const waiting = new Map<number, (reply: Reply) => void>();
+
+async function ask(request: Request, transfer: Array<Transferable>): Promise<Extract<Reply, { ok: true }>> {
+  if (!worker) {
+    worker = new Worker(new URL("./decode.worker.ts", import.meta.url), { type: "module" });
+    worker.addEventListener("message", ({ data }: MessageEvent<Reply>) => {
+      waiting.get(data.id)?.(data);
+      waiting.delete(data.id);
+    });
+    worker.addEventListener("error", (event) => {
+      for (const [id, resolve] of waiting) {
+        resolve({ id, ok: false, message: event.message });
+      }
+      waiting.clear();
+      worker?.terminate();
+      worker = undefined;
+    });
+  }
+  const { promise, resolve } = Promise.withResolvers<Reply>();
+  waiting.set(request.id, resolve);
+  worker.postMessage(request, transfer);
+  const reply = await promise;
+  if (!reply.ok) {
+    throw new PhotoError("broken", { cause: reply.message });
+  }
+  return reply;
+}
+
+export async function loadSample(url: string, signal?: AbortSignal): Promise<RawPixels> {
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    throw new Error(`sample: HTTP ${response.status}`);
+  }
+  const bytes = await response.arrayBuffer();
+  const reply = await ask({ id: next++, kind: "sample", bytes }, [bytes]);
+  return reply.pixels;
+}
+
+function isRaf(bytes: Uint8Array): boolean {
+  return new TextDecoder("latin1").decode(bytes.subarray(0, 8)) === "FUJIFILM";
+}
+
+/** 選ばれた RAF か JPEG を読む。写真はブラウザの中だけで扱う */
+export async function loadFile(file: Blob): Promise<LoadedPhoto> {
+  if (file.size > MAX_BYTES) {
+    throw new PhotoError("too-large");
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return isRaf(bytes) ? loadRaf(bytes) : loadPicture(new Blob([bytes], { type: file.type }));
+}
+
+async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
+  const { jpeg, model } = readRafHeader(bytes);
+  const original = await decodePicture(new Blob([jpeg], { type: "image/jpeg" }));
+  const request: Request = {
+    id: next++,
+    kind: "raf",
+    bytes,
+    jpeg: readPixels(original, 240),
+    limit: LONG_EDGE,
+    small: SMALL_EDGE,
+  };
+  const reply = await ask(request, [bytes.buffer]);
+  return {
+    pixels: reply.pixels,
+    small: reply.small ?? reply.pixels,
+    original,
+    kelvin: reply.kelvin ?? DAYLIGHT,
+    model,
+  };
+}
+
+async function decodePicture(file: Blob, limit = LONG_EDGE): Promise<ImageBitmap> {
+  let full: ImageBitmap;
+  try {
+    full = await createImageBitmap(file, { colorSpaceConversion: "default" });
+  } catch (error) {
+    throw new PhotoError("not-supported", { cause: error });
+  }
+  const ratio = limit / Math.max(full.width, full.height);
+  if (ratio >= 1) {
+    return full;
+  }
+  const resized = await createImageBitmap(full, {
+    resizeWidth: Math.round(full.width * ratio),
+    resizeHeight: Math.round(full.height * ratio),
+    resizeQuality: "high",
+  });
+  full.close();
+  return resized;
+}
+
+function readPixels(image: ImageBitmap, edge: number): ImageData {
+  const ratio = edge / Math.max(image.width, image.height);
+  const width = Math.round(image.width * ratio);
+  const height = Math.round(image.height * ratio);
+  const context = new OffscreenCanvas(width, height).getContext("2d");
+  if (!context) {
+    throw new Error("2d canvas unavailable");
+  }
+  context.drawImage(image, 0, 0, width, height);
+  return context.getImageData(0, 0, width, height);
+}
+
+async function loadPicture(file: Blob): Promise<LoadedPhoto> {
+  const image = await decodePicture(file);
+  const small = await decodePicture(file, SMALL_EDGE);
+  return { pixels: finished(image), small: finished(small), original: null, kelvin: DAYLIGHT, model: null };
+}
+
+function finished(image: ImageBitmap): FinishedPixels {
+  return { kind: "finished", width: image.width, height: image.height, image };
+}

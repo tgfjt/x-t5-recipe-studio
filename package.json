@@ -1,0 +1,39 @@
+{
+  "name": "test-strip",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "check": "vp check && svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings",
+    "test": "vp test run",
+    "lint": "vp lint",
+    "format": "vp fmt",
+    "postinstall": "void prepare"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource/biz-udpgothic": "^5.3.0",
+    "libraw-wasm-nothread": "1.6.0-nothread.1",
+    "svelte": "^5.62.0"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.3.0",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@types/w3c-web-usb": "^1.0.10",
+    "axe-core": "^4.14.1",
+    "fake-indexeddb": "^6.0.0",
+    "playwright": "1.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^7.1.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0",
+    "void": "1.20.0"
+  },
+  "engines": {
+    "node": "^24.22.0 || >=26.12.0"
+  }
+}

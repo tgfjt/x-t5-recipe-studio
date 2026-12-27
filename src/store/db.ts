@@ -1,0 +1,139 @@
+import type { Backup } from "../camera/camera.ts";
+import type { RawPixels } from "../photo/pixels.ts";
+import type { Recipe } from "../recipe/recipe.ts";
+
+export interface StoredPhoto {
+  id: string;
+  name: string;
+  addedAt: number;
+  kelvin: number;
+  model: string | null;
+  /** 一覧に出す小さな写真。RAF は現像前の画素、ほかは画像ファイルのまま */
+  small: RawPixels | Blob;
+}
+
+export interface StoredBackup extends Backup {
+  id: string;
+}
+
+/** 書きこみを始めたしるし。照合まで終わったら消す */
+export interface PendingWrite {
+  id: "pending";
+  slot: number;
+  backupId: string;
+}
+
+/** 付属レシピのお気に入り */
+interface Mark {
+  id: string;
+}
+
+/** 書きこみを確かめた機種とファームウェアの組 */
+interface Checked {
+  id: string;
+  at: number;
+}
+
+interface Stores {
+  recipes: Recipe;
+  marks: Mark;
+  photos: StoredPhoto;
+  backups: StoredBackup;
+  pending: PendingWrite;
+  checked: Checked;
+}
+type StoreName = keyof Stores;
+
+const NAMES: ReadonlyArray<StoreName> = ["recipes", "marks", "photos", "backups", "pending", "checked"];
+const VERSION = 1;
+
+let opening: Promise<IDBDatabase> | undefined;
+
+async function open(): Promise<IDBDatabase> {
+  opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("test-strip", VERSION);
+    request.addEventListener("upgradeneeded", () => {
+      for (const name of NAMES) {
+        if (!request.result.objectStoreNames.contains(name)) {
+          request.result.createObjectStore(name, { keyPath: "id" });
+        }
+      }
+    });
+    request.addEventListener("success", () => {
+      const db = request.result;
+      // 別のタブが新しい版で開くときは、道をあける
+      db.addEventListener("versionchange", () => {
+        db.close();
+        opening = undefined;
+      });
+      resolve(db);
+    });
+    request.addEventListener("error", () => reject(request.error ?? new Error("indexedDB")));
+    request.addEventListener("blocked", () => reject(new Error("indexedDB: blocked")));
+  });
+  opening.catch(() => (opening = undefined));
+  return opening;
+}
+
+async function run<T>(
+  name: StoreName,
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => { readonly result: T; readonly error: DOMException | null },
+): Promise<T> {
+  const db = await open();
+  return new Promise<T>((resolve, reject) => {
+    const transaction = db.transaction(name, mode, { durability: "strict" });
+    const request = work(transaction.objectStore(name));
+    // 書きこみは、要求の成功ではなくトランザクションの完了を待つ
+    transaction.addEventListener("complete", () => resolve(request.result));
+    transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("indexedDB: aborted")));
+    transaction.addEventListener("error", () => reject(transaction.error ?? request.error ?? new Error("indexedDB")));
+  });
+}
+
+export const db = {
+  async all<N extends StoreName>(name: N): Promise<Array<Stores[N]>> {
+    return run<Array<Stores[N]>>(name, "readonly", (store) => store.getAll() as IDBRequest<Array<Stores[N]>>);
+  },
+  async put<N extends StoreName>(name: N, value: Stores[N]): Promise<void> {
+    await run(name, "readwrite", (store) => store.put(value));
+  },
+  async putAll<N extends StoreName>(name: N, values: ReadonlyArray<Stores[N]>): Promise<void> {
+    await run(name, "readwrite", (store) => {
+      let last: IDBRequest<IDBValidKey> | IDBRequest<number> = store.count();
+      for (const value of values) {
+        last = store.put(value);
+      }
+      return last;
+    });
+  },
+  async remove(name: StoreName, id: string): Promise<void> {
+    await run(name, "readwrite", (store) => store.delete(id));
+  },
+};
+
+/** 読みこんだ写真のファイルは、大きいので OPFS に置く */
+async function folder(): Promise<FileSystemDirectoryHandle> {
+  const root = await navigator.storage.getDirectory();
+  return root.getDirectoryHandle("photos", { create: true });
+}
+
+export const files = {
+  async put(id: string, file: Blob): Promise<void> {
+    const handle = await (await folder()).getFileHandle(id, { create: true });
+    const writable = await handle.createWritable();
+    try {
+      await writable.write(file);
+      await writable.close();
+    } catch (error) {
+      await writable.abort().catch(() => undefined);
+      throw error;
+    }
+  },
+  async get(id: string): Promise<File> {
+    return (await (await folder()).getFileHandle(id)).getFile();
+  },
+  async remove(id: string): Promise<void> {
+    await (await folder()).removeEntry(id).catch(() => undefined);
+  },
+};

@@ -1,0 +1,238 @@
+import {
+  DR_AUTO,
+  PROP,
+  RAW_CONVERSION_MODE,
+  SETTING_PROPS,
+  SLOT_COUNT,
+  compareSlot,
+  isCameraName,
+  planWrites,
+} from "./properties.ts";
+import type { Difference, SettingProp, Slot, SlotValues } from "./properties.ts";
+import { OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
+import { CameraError } from "./usb.ts";
+import type { Transport } from "./usb.ts";
+
+/** 読み書きの対象にする機種。ほかの機種では名前を表示するだけで、何も書きこまない */
+export const SUPPORTED_MODEL = "X-T5";
+
+export interface CameraInfo {
+  model: string;
+  firmware: string;
+  supported: boolean;
+}
+
+export interface Backup {
+  model: string;
+  firmware: string;
+  takenAt: number;
+  slots: Array<Slot>;
+}
+
+export type Progress = (done: number, total: number) => void;
+
+export type WriteOutcome =
+  | { ok: true; slots: Array<Slot> }
+  /** 書きこみは終わったが、読みもどした値が違う */
+  | { ok: false; slots: Array<Slot>; differences: Array<Difference> };
+
+/** 書きこみの途中で止まった。登録の中身は書きかけかもしれない */
+export class InterruptedWrite extends Error {
+  readonly slot: number;
+  readonly reason: CameraError;
+  constructor(slot: number, reason: CameraError) {
+    super(`C${slot}: ${reason.message}`, { cause: reason });
+    this.slot = slot;
+    this.reason = reason;
+  }
+}
+
+export class CannotRestoreRange extends Error {}
+
+interface Pace {
+  /** 登録を選んでから中身が読めるまで */
+  select: number;
+  /** 続けて書くときの間 */
+  write: number;
+}
+
+const wait = async (ms: number) => {
+  if (ms > 0) {
+    await new Promise<void>((resolve) => void setTimeout(resolve, ms));
+  }
+};
+
+export class Camera {
+  readonly info: CameraInfo;
+  readonly #transport: Transport;
+  readonly #pace: Pace;
+
+  private constructor(transport: Transport, info: CameraInfo, pace: Pace) {
+    this.#transport = transport;
+    this.info = info;
+    this.#pace = pace;
+  }
+
+  static async identify(transport: Transport, pace: Pace = { select: 100, write: 20 }): Promise<Camera> {
+    const { code, data } = await transport.request(OP.deviceInfo);
+    if (code !== OK) {
+      throw new CameraError("refused", "GetDeviceInfo");
+    }
+    const { manufacturer, model, firmware } = parseDeviceInfo(data);
+    if (!/fujifilm/i.test(manufacturer)) {
+      throw new CameraError("not-fujifilm");
+    }
+    const supported = model === SUPPORTED_MODEL;
+    const camera = new Camera(transport, { model, firmware, supported }, pace);
+    if (supported) {
+      await camera.requireMode();
+      transport.allowWrites();
+    }
+    return camera;
+  }
+
+  async #get(prop: number): Promise<Uint8Array> {
+    const { code, data } = await this.#transport.request(OP.getProperty, [prop]);
+    if (code !== OK) {
+      throw new CameraError("refused", `0x${prop.toString(16)} 0x${code.toString(16)}`);
+    }
+    return data;
+  }
+
+  async #set(prop: number, data: Uint8Array): Promise<void> {
+    const { code } = await this.#transport.request(OP.setProperty, [prop], data);
+    if (code !== OK) {
+      throw new CameraError("refused", `0x${prop.toString(16)} 0x${code.toString(16)}`);
+    }
+  }
+
+  async requireMode(): Promise<void> {
+    const { code, data } = await this.#transport.request(OP.getProperty, [PROP.mode]);
+    if (code !== OK || data.length !== 2 || readWord16(data) !== RAW_CONVERSION_MODE) {
+      throw new CameraError("wrong-mode");
+    }
+  }
+
+  async #select(slot: number): Promise<void> {
+    await this.#set(PROP.slot, word16(slot));
+    await wait(this.#pace.select);
+    if (readWord16(await this.#get(PROP.slot)) !== slot) {
+      throw new CameraError("protocol", `C${slot} not selected`);
+    }
+  }
+
+  /** 作業のあと、カメラが選んでいた登録に戻す */
+  async #keepingSelection<T>(work: () => Promise<T>): Promise<T> {
+    if (!this.info.supported) {
+      throw new CameraError("forbidden", this.info.model);
+    }
+    await this.requireMode();
+    const before = readWord16(await this.#get(PROP.slot));
+    const result = await work();
+    if (before >= 1 && before <= SLOT_COUNT) {
+      await this.#select(before);
+    }
+    return result;
+  }
+
+  async #readSlot(number: number): Promise<Slot> {
+    await this.#select(number);
+    const name = decodeString(await this.#get(PROP.name));
+    const values: SlotValues = {};
+    for (const prop of SETTING_PROPS) {
+      const { code, data } = await this.#transport.request(OP.getProperty, [PROP[prop]]);
+      // 色温度などは、使っていないと読めないことがある
+      if (code === OK && data.length === 2) {
+        values[prop] = readWord16(data);
+      } else if (prop !== "kelvin") {
+        throw new CameraError("refused", `${prop} 0x${code.toString(16)}`);
+      }
+    }
+    return { number, name, values };
+  }
+
+  async #readAll(progress?: Progress): Promise<Array<Slot>> {
+    const slots: Array<Slot> = [];
+    for (let number = 1; number <= SLOT_COUNT; number++) {
+      slots.push(await this.#readSlot(number));
+      progress?.(number, SLOT_COUNT);
+    }
+    return slots;
+  }
+
+  async read(progress?: Progress): Promise<Array<Slot>> {
+    return this.#keepingSelection(async () => this.#readAll(progress));
+  }
+
+  /**
+   * 1 つの登録を書きかえる。前もって 7 つすべてを読み、save に渡して保存がすんでから書きはじめる。
+   * 書いたあとは 7 つすべてを読みなおし、書いた値と、ほかの登録が変わっていないことを確かめる。
+   */
+  async write(
+    target: Slot,
+    options: { restoring: boolean; save: (backup: Backup) => Promise<void>; progress?: Progress },
+  ): Promise<WriteOutcome> {
+    const { restoring, save, progress } = options;
+    if (!isCameraName(target.name)) {
+      throw new CameraError("forbidden", "name");
+    }
+    return this.#keepingSelection(async () => {
+      const total = SLOT_COUNT * 2 + 1;
+      const before = await this.#readAll((done) => progress?.(done, total));
+      const current = before[target.number - 1];
+      if (!current) {
+        throw new CameraError("forbidden", `C${target.number}`);
+      }
+      const steps = planWrites(target.values, current.values, restoring);
+      // AUTO だった DR をほかの値にすると、元に戻せない
+      if (current.values.dr === DR_AUTO && steps.some(([prop]) => prop === "dr")) {
+        throw new CannotRestoreRange();
+      }
+      await save({ model: this.info.model, firmware: this.info.firmware, takenAt: Date.now(), slots: before });
+
+      await this.#select(target.number);
+      let started = false;
+      try {
+        const now = await this.#readSlot(target.number);
+        if (compareSlot(current, now).length > 0) {
+          throw new CameraError("protocol", "changed during backup");
+        }
+        started = true;
+        await this.#set(PROP.name, encodeString(target.name));
+        for (const [prop, word] of steps) {
+          await wait(this.#pace.write);
+          await this.#set(PROP[prop], word16(word));
+        }
+        progress?.(SLOT_COUNT + 1, total);
+        const after = await this.#readAll((done) => progress?.(SLOT_COUNT + 1 + done, total));
+        const differences = after.flatMap((slot, i) => {
+          if (slot.number !== target.number) {
+            return compareSlot(before[i] ?? slot, slot);
+          }
+          const written = Object.fromEntries(steps.map(([prop]) => [prop, target.values[prop]])) as SlotValues;
+          return compareSlot({ ...target, values: { ...current.values, ...written } }, slot);
+        });
+        return differences.length === 0 ? { ok: true, slots: after } : { ok: false, slots: after, differences };
+      } catch (error) {
+        if (!started || !(error instanceof CameraError)) {
+          throw error;
+        }
+        throw new InterruptedWrite(target.number, error);
+      }
+    });
+  }
+
+  /** この接続の中で、カメラに RAW を現像させる（raw.ts） */
+  get transport(): Transport {
+    return this.#transport;
+  }
+
+  async close(): Promise<void> {
+    await this.#transport.close();
+  }
+}
+
+/** 書きもどせない値を持つ設定。バックアップから戻すときに知らせる */
+export function unrestorable(values: SlotValues): Array<SettingProp> {
+  return values.dr === DR_AUTO && (values.priority ?? 0) === 0 ? ["dr"] : [];
+}

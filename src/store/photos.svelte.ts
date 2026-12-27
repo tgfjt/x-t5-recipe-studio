@@ -1,0 +1,197 @@
+import { PhotoError, loadFile, loadSample } from "../photo/load.ts";
+import type { LoadedPhoto } from "../photo/load.ts";
+import type { Pixels } from "../photo/pixels.ts";
+import { SAMPLES } from "../photo/samples.ts";
+import type { SampleId } from "../photo/samples.ts";
+import { i18n, remember, remembered } from "../text/i18n.svelte.ts";
+import { db, files } from "./db.ts";
+import type { StoredPhoto } from "./db.ts";
+import { notices } from "./notice.svelte.ts";
+
+export interface PhotoEntry {
+  id: string;
+  kind: "sample" | "raf" | "picture";
+  /** サンプルの名前は言語ごとに text/ から引く */
+  name: string | null;
+  kelvin: number;
+  model: string | null;
+}
+
+const LAST = "test-strip.photo";
+const FULL_KEPT = 3;
+
+const samples: Array<PhotoEntry> = SAMPLES.map(({ id, kelvin }) => ({
+  id,
+  kind: "sample",
+  name: null,
+  kelvin,
+  model: null,
+}));
+
+function entryOf({ id, name, kelvin, model, small }: StoredPhoto): PhotoEntry {
+  return { id, kind: small instanceof Blob ? "picture" : "raf", name, kelvin, model };
+}
+
+class Photos {
+  #mine: Array<PhotoEntry> = $state([]);
+  readonly all: Array<PhotoEntry> = $derived([...this.#mine, ...samples]);
+  #currentId: string = $state(remembered(LAST) ?? SAMPLES[0].id);
+  readonly current: PhotoEntry = $derived(this.all.find(({ id }) => id === this.#currentId) ?? samples[0]);
+  /** 読みこみ中のファイルの種類 */
+  adding: "raf" | "picture" | null = $state(null);
+  readonly #small = new Map<string, Promise<Pixels>>();
+  readonly #full = new Map<string, Promise<LoadedPhoto>>();
+
+  async start(): Promise<void> {
+    const stored = await db.all("photos");
+    stored.sort((a, b) => b.addedAt - a.addedAt);
+    for (const photo of stored) {
+      this.#remember(photo);
+    }
+    this.#mine = stored.map(entryOf);
+  }
+
+  #remember({ id, small }: StoredPhoto): void {
+    this.#small.set(id, small instanceof Blob ? loadFile(small).then(({ pixels }) => pixels) : Promise.resolve(small));
+  }
+
+  nameOf({ id, name }: PhotoEntry): string {
+    return name ?? i18n.t.samples[id as SampleId];
+  }
+
+  select(id: string): void {
+    this.#currentId = id;
+    remember(LAST, id);
+  }
+
+  step(direction: 1 | -1): void {
+    const at = this.all.findIndex(({ id }) => id === this.current.id);
+    const next = this.all[at + direction];
+    if (next) {
+      this.select(next.id);
+    }
+  }
+
+  async small(entry: PhotoEntry): Promise<Pixels> {
+    let loading = this.#small.get(entry.id);
+    if (!loading) {
+      loading = loadSample(`/samples/${entry.id}-s.avif`);
+      this.#small.set(entry.id, loading);
+      loading.catch(() => this.#small.delete(entry.id));
+    }
+    return loading;
+  }
+
+  async full(entry: PhotoEntry): Promise<LoadedPhoto> {
+    let loading = this.#full.get(entry.id);
+    if (loading) {
+      this.#full.delete(entry.id);
+    } else {
+      loading = this.#load(entry);
+    }
+    this.#full.set(entry.id, loading);
+    loading.catch(() => this.#full.delete(entry.id));
+    // RAF は 1 枚で 100MB ほどになるので、近くの数枚だけを残す
+    for (const id of [...this.#full.keys()].slice(0, -FULL_KEPT)) {
+      this.#full.delete(id);
+    }
+    return loading;
+  }
+
+  async #load({ id, kind, kelvin }: PhotoEntry): Promise<LoadedPhoto> {
+    if (kind !== "sample") {
+      return loadFile(await files.get(id));
+    }
+    const pixels = await loadSample(`/samples/${id}.avif`);
+    return { pixels, small: pixels, original: null, kelvin, model: null };
+  }
+
+  async open(list: ReadonlyArray<File>): Promise<void> {
+    for (const file of list) {
+      await this.#open(file);
+    }
+  }
+
+  async #open(file: File): Promise<void> {
+    this.adding = /\.raf$/i.test(file.name) ? "raf" : "picture";
+    try {
+      const loaded = await loadFile(file);
+      const stored: StoredPhoto = {
+        id: crypto.randomUUID(),
+        name: file.name.replace(/\.[^.]+$/, ""),
+        addedAt: Date.now(),
+        kelvin: loaded.kelvin,
+        model: loaded.model,
+        small: loaded.small.kind === "camera" ? loaded.small : await toBlob(loaded.small.image),
+      };
+      this.#small.set(stored.id, Promise.resolve(loaded.small));
+      this.#full.set(stored.id, Promise.resolve(loaded));
+      this.#mine = [entryOf(stored), ...this.#mine];
+      this.select(stored.id);
+      await this.#keep(stored, file);
+    } catch (error) {
+      const { photoProblems } = i18n.t;
+      notices.show(photoProblems[error instanceof PhotoError ? error.problem : "broken"], { kind: "problem" });
+    } finally {
+      this.adding = null;
+    }
+  }
+
+  /** 次に開いたときのために保存する。できなくても、今は使える */
+  async #keep(stored: StoredPhoto, file: Blob): Promise<void> {
+    try {
+      await files.put(stored.id, file);
+      await db.put("photos", stored);
+    } catch {
+      await files.remove(stored.id).catch(() => undefined);
+      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+    }
+  }
+
+  remove(entry: PhotoEntry): void {
+    const before = this.#mine;
+    const at = this.all.findIndex(({ id }) => id === entry.id);
+    const wasCurrent = this.current.id === entry.id;
+    this.#mine = before.filter(({ id }) => id !== entry.id);
+    if (wasCurrent) {
+      this.select((this.all[at] ?? this.all[0]).id);
+    }
+    let kept = false;
+    const { t } = i18n;
+    notices.show(t.photo.removed(this.nameOf(entry)), {
+      action: {
+        label: t.recipe.undone,
+        run: () => {
+          kept = true;
+          this.#mine = before;
+          if (wasCurrent) {
+            this.select(entry.id);
+          }
+        },
+      },
+    });
+    // 取り消せる間は、ファイルを消さない
+    setTimeout(() => {
+      if (kept) {
+        return;
+      }
+      this.#small.delete(entry.id);
+      this.#full.delete(entry.id);
+      void files.remove(entry.id).catch(() => undefined);
+      void db.remove("photos", entry.id).catch(() => undefined);
+    }, 10_000);
+  }
+
+  /** カメラに現像させるための、元の RAF */
+  async rafOf(entry: PhotoEntry): Promise<Uint8Array> {
+    return new Uint8Array(await (await files.get(entry.id)).arrayBuffer());
+  }
+}
+
+async function toBlob(image: ImageBitmap): Promise<Blob> {
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  canvas.getContext("2d")?.drawImage(image, 0, 0);
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+}
+
+export const photos = new Photos();
