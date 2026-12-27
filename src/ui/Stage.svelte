@@ -209,6 +209,13 @@
 
   $effect(() => stage?.hover(hovered));
 
+  $effect(() => {
+    if (stage) {
+      stage.low = !ui.onlyPhoto;
+      stage.wake();
+    }
+  });
+
   let chosen: number | null = null;
   export function choose(index: number): void {
     chosen = index;

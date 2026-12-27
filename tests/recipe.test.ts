@@ -10,6 +10,7 @@ import type { StripKey } from "../src/recipe/strip.ts";
 import { en } from "../src/text/en.ts";
 import { ja } from "../src/text/ja.ts";
 import { filmOf } from "../src/photo/makernote.ts";
+import { readRafHeader } from "../src/photo/raf.ts";
 
 const recipe = (settings: Partial<Settings> = {}, name = "雨の路地"): Recipe => ({
   id: "x",
@@ -186,6 +187,44 @@ describe("カメラの記録", () => {
     expect(filmOf(jpegWith([[0x14_01, 0x6_00]]))).toBe("classic-chrome");
     expect(filmOf(jpegWith([[0x10_03, 0x5_01]]))).toBe("acros-r");
     expect(filmOf(jpegWith([[0x14_01, 0x77_77]]))).toBeNull();
+  });
+  it.each([
+    [0x14_01, 0x0_00, "provia"],
+    [0x14_01, 0x1_20, "astia"],
+    [0x14_01, 0x2_00, "velvia"],
+    [0x14_01, 0x4_00, "velvia"],
+    [0x14_01, 0x5_00, "pro-neg-std"],
+    [0x14_01, 0x5_01, "pro-neg-hi"],
+    [0x14_01, 0x6_00, "classic-chrome"],
+    [0x14_01, 0x7_00, "eterna"],
+    [0x14_01, 0x8_00, "classic-neg"],
+    [0x14_01, 0x9_00, "eterna-bleach-bypass"],
+    [0x14_01, 0xa_00, "nostalgic-neg"],
+    [0x14_01, 0xb_00, "reala-ace"],
+    [0x10_03, 0x3_00, "monochrome"],
+    [0x10_03, 0x3_01, "monochrome-r"],
+    [0x10_03, 0x3_02, "monochrome-ye"],
+    [0x10_03, 0x3_03, "monochrome-g"],
+    [0x10_03, 0x3_10, "sepia"],
+    [0x10_03, 0x5_00, "acros"],
+    [0x10_03, 0x5_01, "acros-r"],
+    [0x10_03, 0x5_02, "acros-ye"],
+    [0x10_03, 0x5_03, "acros-g"],
+  ])("記録の 0x%x が 0x%x なら %s", (tag, value, sim) => {
+    expect(filmOf(jpegWith([[tag, value]]))).toBe(sim);
+  });
+  it("RAF の先頭から、機種名とカメラの JPEG を取りだす", () => {
+    const bytes = new Uint8Array(300);
+    bytes.set(new TextEncoder().encode("FUJIFILMCCD-RAW 0201FF159501X-T5"));
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0x54, 200);
+    view.setUint32(0x58, 40);
+    bytes.set([0xff, 0xd8, 0xff, 0xe1], 200);
+    const { model, jpeg } = readRafHeader(bytes);
+    expect(model).toBe("X-T5");
+    expect([jpeg.byteOffset, jpeg.length]).toEqual([200, 40]);
+    view.setUint32(0x58, 101);
+    expect(() => readRafHeader(bytes)).toThrow("broken");
   });
   it("記録がないファイルや、途中で切れたファイルでは null を返す", () => {
     expect(filmOf(new Uint8Array(3))).toBeNull();

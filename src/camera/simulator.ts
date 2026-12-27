@@ -43,6 +43,12 @@ export interface SimulatorOptions {
   garbleAfterWrites?: number;
   /** 何も登録していない枠として、設定をすべて 0xFFFF で返す登録の番号 */
   blank?: number;
+  /** 書きこみのたびに、別の登録のこの設定も変わってしまう */
+  spill?: { slot: number; prop: SettingProp; word: number };
+  /** 登録を選んだと返事をして、選ばない */
+  stuckSlot?: boolean;
+  /** この回数だけ命令を受けたら、前の番号のまま返事をする */
+  staleReplyAfter?: number;
   jpeg?: Uint8Array<ArrayBuffer>;
 }
 
@@ -69,6 +75,10 @@ const FACTORY: SlotValues = {
   sharpness: 0,
   noise: 0x20_00,
   clarity: 0,
+  imageSize: 7,
+  imageQuality: 4,
+  lensModulation: 1,
+  colorSpace: 1,
 };
 const SAMPLES: ReadonlyArray<[name: string, changes: SlotValues]> = [
   [
@@ -156,6 +166,7 @@ export class CameraSimulator implements UsbDevice {
   #command: { op: number; transaction: number; params: Array<number> } | null = null;
   #incoming: Array<Uint8Array> = [];
   #expected = 0;
+  #receiving = false;
   #outgoing: Array<Uint8Array> = [];
   #unplugged = false;
   #objects = new Map<number, Uint8Array>();
@@ -223,9 +234,7 @@ export class CameraSimulator implements UsbDevice {
     const bytes = ArrayBuffer.isView(data)
       ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
       : new Uint8Array(data).slice();
-    if (bytes.length > 0) {
-      this.#receive(bytes);
-    }
+    this.#receive(bytes);
     return { status: "ok", bytesWritten: bytes.length };
   }
 
@@ -248,12 +257,13 @@ export class CameraSimulator implements UsbDevice {
   }
 
   #receive(bytes: Uint8Array<ArrayBuffer>): void {
-    if (this.#expected > 0) {
+    if (this.#receiving) {
       this.#incoming.push(bytes);
       this.#expected -= bytes.length;
-      if (this.#expected <= 0) {
-        this.#finishData();
-      }
+      this.#tryFinish(bytes.length);
+      return;
+    }
+    if (bytes.length === 0) {
       return;
     }
     const view = new DataView(bytes.buffer);
@@ -272,13 +282,20 @@ export class CameraSimulator implements UsbDevice {
       return;
     }
     this.#incoming = [bytes.subarray(HEADER)];
+    this.#receiving = true;
     this.#expected = view.getUint32(0, true) - bytes.length;
-    if (this.#expected <= 0) {
+    this.#tryFinish(bytes.length);
+  }
+
+  /** パケットがいっぱいのまま終わると、まだ続きがあるものとして、短いパケットか空のパケットを待つ */
+  #tryFinish(last: number): void {
+    if (this.#expected <= 0 && (last === 0 || last % PACKET !== 0)) {
       this.#finishData();
     }
   }
 
   #finishData(): void {
+    this.#receiving = false;
     this.#expected = 0;
     const size = this.#incoming.reduce((sum, part) => sum + part.length, 0);
     const data = new Uint8Array(size);
@@ -294,7 +311,9 @@ export class CameraSimulator implements UsbDevice {
     }
   }
 
-  #respond(transaction: number, code: number, op = 0, data?: Uint8Array): void {
+  #respond(current: number, code: number, op = 0, data?: Uint8Array): void {
+    const { staleReplyAfter = Infinity } = this.#options;
+    const transaction = this.#commands > staleReplyAfter ? current - 1 : current;
     if (data) {
       this.#outgoing.push(container(CONTAINER.data, op, transaction, data));
     }
@@ -378,7 +397,9 @@ export class CameraSimulator implements UsbDevice {
       return OK;
     }
     if (param === PROP.slot) {
-      this.cursor = readWord16(data);
+      if (!this.#options.stuckSlot) {
+        this.cursor = readWord16(data);
+      }
       return OK;
     }
     this.writes.push({ prop: param, slot: this.cursor, data });
@@ -388,6 +409,11 @@ export class CameraSimulator implements UsbDevice {
     const slot = this.slots[this.cursor - 1];
     if (!slot) {
       return GENERAL_ERROR;
+    }
+    const { spill } = this.#options;
+    const other = spill && this.slots[spill.slot - 1];
+    if (other) {
+      other.values[spill.prop] = spill.word;
     }
     if (param === PROP.name) {
       slot.name = decodeString(data);

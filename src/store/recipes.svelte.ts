@@ -10,6 +10,8 @@ import { notices } from "./notice.svelte.ts";
 /** いま写真に当てているレシピ。保存するまで、もとのレシピは変わらない */
 export interface Draft {
   source: string | null;
+  /** 自分のレシピを読みこんだときの更新時刻。保存するときに、ほかのタブの変更とぶつかっていないかを見る */
+  base: number | null;
   /** null のときは、もとのレシピの名前 */
   name: string | null;
   tags: Array<string> | null;
@@ -25,9 +27,10 @@ function firstDraft(): Draft {
   const saved = remembered(DRAFT);
   if (saved) {
     try {
-      const { source, name, tags, settings } = JSON.parse(saved) as Draft;
+      const { source, base, name, tags, settings } = JSON.parse(saved) as Draft;
       return {
         source: typeof source === "string" ? source : null,
+        base: typeof base === "number" ? base : null,
         name: typeof name === "string" ? cleanName(name) : null,
         tags: Array.isArray(tags) ? cleanTags(tags) : null,
         settings: parseSettings(settings, ""),
@@ -36,8 +39,17 @@ function firstDraft(): Draft {
       // 前の版の形なら、はじめから
     }
   }
-  return { source: `${BUILT_IN}standard`, name: null, tags: null, settings: { ...DEFAULTS } };
+  return { source: `${BUILT_IN}standard`, base: null, name: null, tags: null, settings: { ...DEFAULTS } };
 }
+
+/** レシピをそのまま当てた、何も変えていない状態 */
+const open = ({ id, builtIn, updatedAt, settings }: Recipe): Draft => ({
+  source: id,
+  base: builtIn ? null : updatedAt,
+  name: null,
+  tags: null,
+  settings: { ...settings },
+});
 
 class Recipes {
   #mine: Array<Recipe> = $state([]);
@@ -96,14 +108,42 @@ class Recipes {
       return;
     }
     const [mine, marks] = await Promise.all([db.all("recipes"), db.all("marks")]);
+    const { source, changed } = this;
     this.#mine = mine;
     this.#marks = marks.map(({ id }) => id);
+    if (!source || source.builtIn) {
+      return;
+    }
+    const now = mine.find(({ id }) => id === source.id);
+    if (!now) {
+      this.#orphan(source);
+    } else if (!changed && now.updatedAt !== this.draft.base) {
+      // 手を加えていなければ、ほかのタブで保存した内容に合わせる
+      this.#replace(open(now));
+    }
   }
 
   #replace(draft: Draft): void {
     notices.edited();
+    this.#keep(draft);
+  }
+
+  #keep(draft: Draft): void {
     this.draft = draft;
     remember(DRAFT, JSON.stringify(draft));
+  }
+
+  /** 取り消しの履歴も含めて、あるレシピをもとにした編集をすべて書きかえる */
+  #eachFrom(source: string, change: (draft: Draft) => Draft): void {
+    const update = (draft: Draft) => (draft.source === source ? change(draft) : draft);
+    this.#past = this.#past.map(update);
+    this.#future = this.#future.map(update);
+    this.#keep(update(this.draft));
+  }
+
+  /** もとのレシピが一覧からなくなっても、写真に当てている内容と名前は残す。レシピが戻れば、またつながる */
+  #orphan({ id, name, tags }: Recipe): void {
+    this.#eachFrom(id, (draft) => ({ ...draft, name: draft.name ?? name, tags: draft.tags ?? [...tags] }));
   }
 
   /** merge が同じ操作が続く間は、取り消しの 1 回にまとめる */
@@ -158,7 +198,7 @@ class Recipes {
       return;
     }
     const leaving = this.changed ? this.name : null;
-    this.change({ source: recipe.id, name: null, tags: null, settings: { ...recipe.settings } });
+    this.change(open(recipe));
     if (leaving !== null) {
       const { t } = i18n;
       notices.show(t.recipe.left(leaving), {
@@ -173,7 +213,7 @@ class Recipes {
     if (!source) {
       return;
     }
-    this.change({ name: null, tags: null, settings: { ...source.settings } });
+    this.change(open(source));
     const { t } = i18n;
     notices.show(t.recipe.reverted, {
       untilEdit: true,
@@ -229,31 +269,47 @@ class Recipes {
   async save(): Promise<void> {
     const { source, draft } = this;
     const { t } = i18n;
-    const own = source !== null && !source.builtIn ? $state.snapshot(source) : null;
-    const clash = own !== null && (await this.#changedElsewhere(own));
-    const recipe: Recipe =
-      own && !clash
-        ? { ...own, name: this.name, tags: [...this.tags], settings: { ...draft.settings }, updatedAt: Date.now() }
-        : this.#make(this.name, draft.settings, this.tags);
-    if (!(await this.#store([recipe]))) {
-      return;
+    const changes = { name: this.name, tags: [...this.tags], settings: { ...draft.settings } };
+    let recipe: Recipe | null = null;
+    if (source && !source.builtIn) {
+      try {
+        recipe = await this.#overwrite($state.snapshot(source), draft.base, changes);
+      } catch {
+        notices.show(t.library.storageFailed, { kind: "problem" });
+        return;
+      }
     }
-    if (clash) {
-      await this.refresh();
+    const apart = source !== null && !source.builtIn && recipe === null;
+    if (recipe) {
+      // 保存する前の状態へ取り消しても、同じレシピの続きとして保存できるようにする
+      const { id, updatedAt } = recipe;
+      this.#eachFrom(id, (item) => (item.base === draft.base ? { ...item, base: updatedAt } : item));
+    } else {
+      if (apart) {
+        await this.refresh().catch(() => undefined);
+      }
+      recipe = this.#make(changes.name, changes.settings, changes.tags);
+      if (!(await this.#store([recipe]))) {
+        return;
+      }
     }
     this.#upsert([recipe]);
     // 保存は取り消しの対象にしない。いまの内容の置き場所が変わるだけ
-    this.#replace({ source: recipe.id, name: null, tags: null, settings: { ...recipe.settings } });
-    notices.show(clash ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
+    this.#replace(open(recipe));
+    notices.show(apart ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
   }
 
-  /** ほかのタブが、読んだあとに書きかえたか、消したか */
-  async #changedElsewhere(own: Recipe): Promise<boolean> {
-    if (this.blocked) {
-      return false;
-    }
-    const stored = (await db.all("recipes").catch(() => [])).find(({ id }) => id === own.id);
-    return stored?.updatedAt !== own.updatedAt;
+  /** 編集を始めたときから変わっていなければ書きかえる。ほかのタブで変わったか消されていれば null */
+  async #overwrite(
+    own: Recipe,
+    base: number | null,
+    changes: Pick<Recipe, "name" | "tags" | "settings">,
+  ): Promise<Recipe | null> {
+    const change = (stored: Recipe): Recipe | null =>
+      stored.updatedAt === base
+        ? { ...stored, ...changes, updatedAt: Math.max(Date.now(), stored.updatedAt + 1) }
+        : null;
+    return this.blocked ? change(own) : db.amend("recipes", own.id, change);
   }
 
   /** カメラから読んだ登録などを、いまの編集に触れずに一覧へ足す */
@@ -272,7 +328,7 @@ class Recipes {
       return;
     }
     this.#upsert([recipe]);
-    this.change({ source: recipe.id, name: null, tags: null, settings: { ...recipe.settings } });
+    this.change(open(recipe));
     notices.show(i18n.t.recipe.duplicated(recipe.name));
   }
 
@@ -293,10 +349,6 @@ class Recipes {
     if (recipe.builtIn) {
       return;
     }
-    const { draft } = this;
-    // 一覧から消すと、もとの名前を引けなくなる
-    const name = draft.name ?? recipe.name;
-    const tags = [...(draft.tags ?? recipe.tags)];
     try {
       if (!this.blocked) {
         await db.remove("recipes", recipe.id);
@@ -307,22 +359,15 @@ class Recipes {
     }
     const plain = $state.snapshot(recipe);
     this.#mine = this.#mine.filter(({ id }) => id !== recipe.id);
-    // 写真に当てている内容はそのまま残し、もとのレシピだけがなくなる
-    if (draft.source === recipe.id) {
-      this.#replace({ ...draft, source: null, name, tags });
-    }
+    this.#orphan(plain);
     const { t } = i18n;
     notices.show(t.recipe.deleted(plain.name), {
       action: {
         label: t.recipe.undone,
         run: () => {
           void this.#store([plain]).then((stored) => {
-            if (!stored) {
-              return;
-            }
-            this.#upsert([plain]);
-            if (draft.source === plain.id) {
-              this.#replace(draft);
+            if (stored) {
+              this.#upsert([plain]);
             }
           });
         },
@@ -333,9 +378,16 @@ class Recipes {
   async favorite(recipe: Recipe): Promise<void> {
     const on = !recipe.favorite;
     if (!recipe.builtIn) {
-      const next = { ...$state.snapshot(recipe), favorite: on };
-      if (await this.#store([next])) {
-        this.#upsert([next]);
+      try {
+        const change = (stored: Recipe): Recipe => ({ ...stored, favorite: on });
+        const next = this.blocked ? change($state.snapshot(recipe)) : await db.amend("recipes", recipe.id, change);
+        if (next) {
+          this.#mine = this.#mine.map((item) => (item.id === next.id ? { ...item, favorite: on } : item));
+        } else {
+          await this.refresh();
+        }
+      } catch {
+        notices.show(i18n.t.library.storageFailed, { kind: "problem" });
       }
       return;
     }
@@ -350,7 +402,7 @@ class Recipes {
 
   /** 共有のリンクから。まだ保存していない新しいレシピとして開く */
   receive(name: string, settings: Settings, tags: ReadonlyArray<string>): void {
-    this.change({ source: null, name: cleanName(name) || null, tags: [...tags], settings });
+    this.change({ source: null, base: null, name: cleanName(name) || null, tags: [...tags], settings });
     notices.show(i18n.t.recipe.received(this.name));
   }
 }

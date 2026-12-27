@@ -203,6 +203,8 @@
   onvisibilitychange={() => document.visibilityState === "visible" && void recipes.refresh().catch(() => undefined)}
 />
 <svelte:window
+  onkeydowncapture={() => (ui.byKeyboard = true)}
+  onpointerdowncapture={() => (ui.byKeyboard = false)}
   onkeydown={keydown}
   onkeyup={(event) => event.key === " " && (ui.peek = false)}
   onblur={() => (ui.peek = false)}

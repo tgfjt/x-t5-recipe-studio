@@ -162,42 +162,40 @@ class Photos {
   }
 
   remove(entry: PhotoEntry): void {
-    const before = this.#mine;
     const at = this.all.findIndex(({ id }) => id === entry.id);
+    const next = this.all[at + 1];
     const wasCurrent = this.current.id === entry.id;
-    this.#mine = before.filter(({ id }) => id !== entry.id);
+    this.#mine = this.#mine.filter(({ id }) => id !== entry.id);
     if (wasCurrent) {
       this.select((this.all[at] ?? this.all[0]).id);
     }
+    const instead = this.current.id;
     const stored = this.#stored.get(entry.id);
     void db.remove("photos", entry.id).catch(() => undefined);
-    let kept = false;
     const { t } = i18n;
     notices.show(t.photo.removed(this.nameOf(entry)), {
       action: {
         label: t.recipe.undone,
         run: () => {
-          kept = true;
-          this.#mine = before;
+          // 外したあとに読みこんだ写真は残し、もとの位置に入れる
+          const place = this.#mine.findIndex(({ id }) => id === next?.id);
+          this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
           if (stored) {
             void db.put("photos", stored).catch(() => undefined);
           }
-          if (wasCurrent) {
+          if (wasCurrent && this.current.id === instead) {
             this.select(entry.id);
           }
         },
       },
+      // 取り消せる間は、ファイルを消さない
+      settled: () => {
+        this.#small.delete(entry.id);
+        this.#full.delete(entry.id);
+        this.#stored.delete(entry.id);
+        void files.remove(entry.id).catch(() => undefined);
+      },
     });
-    // 取り消せる間は、ファイルを消さない
-    setTimeout(() => {
-      if (kept) {
-        return;
-      }
-      this.#small.delete(entry.id);
-      this.#full.delete(entry.id);
-      this.#stored.delete(entry.id);
-      void files.remove(entry.id).catch(() => undefined);
-    }, 10_000);
   }
 
   /** カメラに現像させるための、元の RAF */

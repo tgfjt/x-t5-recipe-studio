@@ -26,6 +26,11 @@ export const PROP = {
   sharpness: 0xd1_a0,
   noise: 0xd1_a1,
   clarity: 0xd1_a2,
+  /** レシピにはない撮影の設定。登録を書きかえた影響を受けていないかを見るために、読むだけで書かない */
+  imageSize: 0xd1_8e,
+  imageQuality: 0xd1_8f,
+  lensModulation: 0xd1_a3,
+  colorSpace: 0xd1_a4,
   /** カメラ内 RAW 現像の条件と、現像の開始 */
   rawProfile: 0xd1_85,
   rawStart: 0xd1_83,
@@ -52,9 +57,24 @@ export const SETTING_PROPS = Object.keys(PROP).filter(
 );
 
 /** 使っていないときに読めないことがあるもの */
-export const OPTIONAL_PROPS: ReadonlySet<SettingProp> = new Set(["kelvin", "monoWarm", "monoMagenta"]);
+export const OPTIONAL_PROPS: ReadonlySet<SettingProp> = new Set([
+  "kelvin",
+  "monoWarm",
+  "monoMagenta",
+  "imageSize",
+  "imageQuality",
+  "lensModulation",
+  "colorSpace",
+]);
 /** 読むだけの設定 */
-export const READ_ONLY_PROPS: ReadonlySet<SettingProp> = new Set(["monoWarm", "monoMagenta"]);
+export const READ_ONLY_PROPS: ReadonlySet<SettingProp> = new Set([
+  "monoWarm",
+  "monoMagenta",
+  "imageSize",
+  "imageQuality",
+  "lensModulation",
+  "colorSpace",
+]);
 
 const WB_CODES: Partial<Record<WhiteBalance, number>> = {
   auto: 0x00_02,
@@ -91,6 +111,10 @@ export function isWritable(prop: SettingProp, word: number): boolean {
   switch (prop) {
     case "monoWarm":
     case "monoMagenta":
+    case "imageSize":
+    case "imageQuality":
+    case "lensModulation":
+    case "colorSpace":
       return false;
     case "dr":
       return word === 100 || word === 200 || word === 400;
@@ -162,8 +186,8 @@ function keyOf<K extends string>(codes: Partial<Record<K, number>>, word: number
 
 /** カメラの数をレシピに直す。知らない値があれば、その設定の名前を unknown に入れる */
 export function decodeSettings(values: SlotValues, fallback: Readonly<Settings>) {
-  const unknown: Array<SettingProp> = [];
-  const pick = <T>(prop: SettingProp, value: T | undefined, otherwise: T): T => {
+  const unknown: Array<SettingProp & keyof Settings> = [];
+  const pick = <T>(prop: SettingProp & keyof Settings, value: T | undefined, otherwise: T): T => {
     if (value !== undefined) {
       return value;
     }
@@ -248,7 +272,7 @@ export function sameValue(prop: SettingProp, a: number | undefined, b: number | 
   return prop === "grain" && a !== undefined && b !== undefined && off.has(a) && off.has(b);
 }
 
-/** いま働いている値のうち、書きかえると元に戻せないもの。レシピが触れないモノクロームカラーは数えない */
+/** いま働いている値のうち、書きかえると元に戻せないもの。レシピが触れない、読むだけの設定は数えない */
 export function unrestorable(values: SlotValues): Array<SettingProp> {
   return SETTING_PROPS.filter((prop) => {
     const word = values[prop];
@@ -263,9 +287,11 @@ export function unrestorable(values: SlotValues): Array<SettingProp> {
   });
 }
 
+export type SlotProp = SettingProp | "name";
+
 export interface Difference {
   slot: number;
-  prop: SettingProp | "name";
+  prop: SlotProp;
 }
 
 export function compareSlot(expected: Slot, seen: Slot): Array<Difference> {

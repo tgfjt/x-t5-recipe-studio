@@ -65,6 +65,10 @@
           onpointerleave={() => (pointed = null)}
         >
           <Thumb {entry} {settings} columns={hovered >= 0 ? 1 : (strip?.columns ?? 1)} />
+          {#if strip && strip.rows > 1}
+            <em style:background-size="{100 / strip.columns}% {100 / strip.rows}%"></em>
+            {#if strip.current >= 0 && hovered < 0}<b style={place(strip.current, strip)}></b>{/if}
+          {/if}
           {#if strip && pointed?.photo === entry.id}<i style={place(pointed.index, strip)}></i>{/if}
         </button>
         <span>{name}</span>
@@ -98,11 +102,25 @@
     width: 100%;
     aspect-ratio: 4 / 3;
   }
-  i {
+  i,
+  b,
+  em {
     position: absolute;
+    pointer-events: none;
+  }
+  i {
     border: 2px solid #fff;
     outline: 1px solid #000;
-    pointer-events: none;
+  }
+  b {
+    border: 1px solid #fff;
+  }
+  /* 縦にも値が変わることが分かるように、格子の境目を引く */
+  em {
+    inset: 0;
+    background:
+      linear-gradient(90deg, transparent calc(100% - 1px), rgb(0 0 0 / 60%) 0),
+      linear-gradient(transparent calc(100% - 1px), rgb(0 0 0 / 60%) 0);
   }
   button[aria-current="true"] {
     outline: 2px solid #fff;

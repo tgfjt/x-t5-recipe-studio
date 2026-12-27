@@ -126,7 +126,54 @@ export const db = {
   async remove(name: StoreName, id: string): Promise<void> {
     await run(name, "readwrite", (store) => store.delete(id));
   },
+  /**
+   * 今の中身を読み、change が返した中身で置きかえる。読んでから書くまでに、ほかのタブは割りこめない。
+   * change が null を返したときと、もとがなくなっていたときは、何も書かずに null を返す
+   */
+  async amend<N extends StoreName>(
+    name: N,
+    id: string,
+    change: (stored: Stores[N]) => Stores[N] | null,
+  ): Promise<Stores[N] | null> {
+    let next: Stores[N] | null = null;
+    await run(name, "readwrite", (store) => {
+      const reading = store.get(id) as IDBRequest<Stores[N] | undefined>;
+      reading.addEventListener("success", () => {
+        next = reading.result ? change(reading.result) : null;
+        if (next) {
+          store.put(next);
+        }
+      });
+      return reading;
+    });
+    return next;
+  },
+  /**
+   * カメラに書きはじめるしるしを、書く前の内容といっしょに残す。
+   * 前の書きこみが止まったままなら、そのときのしるしを変えずに返す
+   */
+  async begin(backup: StoredBackup, slot: number): Promise<{ backup: StoredBackup; pending: PendingWrite }> {
+    const id = `C${slot}`;
+    const database = await open();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(["backups", "pending"], "readwrite", { durability: "strict" });
+      const marks = transaction.objectStore("pending");
+      const earlier = marks.get(id) as IDBRequest<PendingWrite | undefined>;
+      earlier.addEventListener("success", () => {
+        const { reason } = backup;
+        const stored = reason ? { ...backup, reason: { ...reason, half: earlier.result !== undefined } } : backup;
+        const pending = earlier.result ?? { id, slot, backupId: backup.id };
+        transaction.objectStore("backups").put(stored);
+        marks.put(pending);
+        transaction.addEventListener("complete", () => resolve({ backup: stored, pending }));
+      });
+      transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("indexedDB: aborted")));
+      transaction.addEventListener("error", () => reject(transaction.error ?? new Error("indexedDB")));
+    });
+  },
 };
+
+const JUST_ADDED = 10 * 60_000;
 
 /** 読みこんだ写真のファイルは、大きいので OPFS に置く */
 async function folder(): Promise<FileSystemDirectoryHandle> {
@@ -152,9 +199,13 @@ export const files = {
   /** 一覧から外したあと、消す前に閉じられて残ったファイルを片づける */
   async keepOnly(ids: ReadonlySet<string>): Promise<void> {
     const photos = await folder();
-    for await (const id of photos.keys()) {
-      if (!ids.has(id)) {
-        await photos.removeEntry(id);
+    for await (const [id, handle] of photos.entries()) {
+      // 置いたばかりのファイルは、ほかのタブが一覧に足している途中かもしれない
+      if (!ids.has(id) && handle instanceof FileSystemFileHandle) {
+        const { lastModified } = await handle.getFile();
+        if (Date.now() - lastModified > JUST_ADDED) {
+          await photos.removeEntry(id);
+        }
       }
     }
   },

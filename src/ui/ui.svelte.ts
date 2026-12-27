@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import { matches } from "../recipe/recipe.ts";
 import type { Recipe } from "../recipe/recipe.ts";
 import { gridSteps, isGrid, makeStrip, nudge } from "../recipe/strip.ts";
@@ -48,6 +49,8 @@ class Ui {
   #repeat: boolean | null = $state(null);
   /** はじめて開いたときの一言を出しているか */
   welcome: boolean = $state(false);
+  /** 最後の操作がキーボードだったか。マウスで選んだあとに、フォーカスの枠を出さないために見る */
+  byKeyboard = false;
 
   words: string = $state("");
   filter: LibraryFilter = $state("all");
@@ -157,6 +160,16 @@ class Ui {
     this.#repeat = !this.repeat;
   }
 
+  /** 帯を閉じると、押していたボタンごと消える。キーボードの操作を、帯を開いたボタンへ戻す */
+  #returnFocus(): void {
+    const key = this.stripKey;
+    void tick().then(() => {
+      if (key !== null && this.byKeyboard && document.activeElement === document.body) {
+        document.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+      }
+    });
+  }
+
   openStrip(key: StripKey | "recipes"): void {
     if (this.stripKey === key) {
       this.cancelStrip();
@@ -171,6 +184,7 @@ class Ui {
   }
 
   cancelStrip(): void {
+    this.#returnFocus();
     this.stripKey = null;
     this.leaveWelcome();
   }
@@ -189,6 +203,7 @@ class Ui {
     } else {
       recipes.set(step.settings);
     }
+    this.#returnFocus();
     this.stripKey = null;
     this.leaveWelcome();
   }

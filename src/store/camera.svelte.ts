@@ -2,7 +2,7 @@ import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } fro
 import { Camera, CannotRestore, InterruptedWrite } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
 import { decodeSettings, encodeSettings, toCameraName } from "../camera/properties.ts";
-import type { Difference, SettingProp, Slot } from "../camera/properties.ts";
+import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
 import type { RawStage } from "../camera/raw.ts";
 import { CameraSimulator } from "../camera/simulator.ts";
@@ -25,9 +25,10 @@ export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "
 
 export type Result =
   | { kind: Purpose; slot: number; backupId: string }
-  | { kind: "mismatch"; slot: number; backupId: string; props: Array<Difference["prop"]> }
+  /** others は、書いていないのに変わっていた登録 */
+  | { kind: "mismatch"; slot: number; backupId: string; props: Array<SlotProp>; others: Array<number> }
   | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem }
-  | { kind: "locked"; slot: number; props: ReadonlyArray<SettingProp> };
+  | { kind: "locked"; slot: number; props: ReadonlyArray<SlotProp> };
 
 export interface SlotView extends Slot {
   settings: Settings;
@@ -84,6 +85,11 @@ class CameraStore {
         }
       });
     }
+    await this.#recall();
+  }
+
+  /** 保存してある記録を読む。ほかのタブで書いた分も見えるように、つなぐたびに読みなおす */
+  async #recall(): Promise<void> {
     const [backups, pending, checked] = await Promise.all([db.all("backups"), db.all("pending"), db.all("checked")]);
     this.#kept = backups.toSorted((a, b) => b.takenAt - a.takenAt);
     this.#unfinished = pending;
@@ -124,6 +130,9 @@ class CameraStore {
         this.#device = device as USBDevice;
       }
       this.phase = "connecting";
+      if (!simulated) {
+        await this.#recall().catch(() => undefined);
+      }
       this.#camera = await Camera.identify(await openTransport(device));
       this.info = this.#camera.info;
       if (this.info.supported) {
@@ -156,17 +165,18 @@ class CameraStore {
     const earlier = this.pending.find((item) => item.slot === slot);
     const reason: BackupReason = { kind, slot, name, half: earlier !== undefined };
     const stored: StoredBackup = { ...backup, id: crypto.randomUUID(), reason };
-    const pending: PendingWrite = earlier ?? { id: `C${slot}`, slot, backupId: stored.id };
     if (this.simulated) {
+      const pending: PendingWrite = earlier ?? { id: `C${slot}`, slot, backupId: stored.id };
       this.#rehearsed = [stored, ...this.#rehearsed];
       this.#rehearsedUnfinished = [...this.#rehearsedUnfinished.filter((item) => item !== earlier), pending];
-    } else {
-      // ここで失敗したら、カメラには何も書かない
-      await db.put("backups", stored);
-      await db.put("pending", pending);
-      this.#kept = [stored, ...this.#kept];
-      this.#unfinished = [...this.#unfinished.filter((item) => item !== earlier), pending];
+      return pending.backupId;
     }
+    // 空き容量が減ったときに、ブラウザがバックアップを消さないように頼む。断られても、書きこみは続ける
+    void navigator.storage?.persist?.().catch(() => undefined);
+    // ここで失敗したら、カメラには何も書かない
+    const { backup: kept, pending } = await db.begin(stored, slot);
+    this.#kept = [kept, ...this.#kept];
+    this.#unfinished = [...this.#unfinished.filter((item) => item.slot !== slot), pending];
     return pending.backupId;
   }
 
@@ -210,12 +220,22 @@ class CameraStore {
       this.phase = "ready";
       if (outcome.ok) {
         this.result = { kind: purpose, slot, backupId };
-        await this.#settle(slot);
+        // 書きかけの登録は、確かめたり名前を変えたりしても書きかけのまま
+        if (!wasPending || purpose === "written" || purpose === "restored") {
+          await this.#settle(slot);
+        }
         if (purpose === "checked") {
           await this.#markChecked();
         }
       } else {
-        this.result = { kind: "mismatch", slot, backupId, props: outcome.differences.map(({ prop }) => prop) };
+        const { differences } = outcome;
+        this.result = {
+          kind: "mismatch",
+          slot,
+          backupId,
+          props: differences.filter((item) => item.slot === slot).map(({ prop }) => prop),
+          others: [...new Set(differences.map((item) => item.slot))].filter((number) => number !== slot),
+        };
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
@@ -294,6 +314,49 @@ class CameraStore {
 
   async ignorePending(slot: number): Promise<void> {
     await this.#settle(slot);
+  }
+
+  /** 書きかけの登録を戻すためのものは消さない */
+  isNeeded({ id }: StoredBackup): boolean {
+    return this.pending.some(({ backupId }) => backupId === id);
+  }
+
+  async removeBackup(backup: StoredBackup): Promise<void> {
+    if (this.isNeeded(backup)) {
+      return;
+    }
+    const { t } = i18n;
+    const { simulated } = this;
+    const put = (list: Array<StoredBackup>) => [...list, backup].toSorted((a, b) => b.takenAt - a.takenAt);
+    const drop = (list: Array<StoredBackup>) => list.filter(({ id }) => id !== backup.id);
+    const undo = async () => {
+      if (simulated) {
+        this.#rehearsed = put(this.#rehearsed);
+        return;
+      }
+      await db.put("backups", backup);
+      this.#kept = put(this.#kept);
+    };
+    try {
+      if (simulated) {
+        this.#rehearsed = drop(this.#rehearsed);
+      } else {
+        await db.remove("backups", backup.id);
+        this.#kept = drop(this.#kept);
+      }
+    } catch {
+      notices.show(t.library.storageFailed, { kind: "problem" });
+      return;
+    }
+    if (this.result && "backupId" in this.result && this.result.backupId === backup.id) {
+      this.result = null;
+    }
+    notices.show(t.camera.backupRemoved, {
+      action: {
+        label: t.recipe.undone,
+        run: () => void undo().catch(() => notices.show(t.library.storageFailed, { kind: "problem" })),
+      },
+    });
   }
 
   downloadBackup(backup: StoredBackup): void {

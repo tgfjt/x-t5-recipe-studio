@@ -268,7 +268,7 @@ const steps = {
     await page.getByText("JSONとして読みとれないファイルです").waitFor();
     data.recipes[2].settings.color = 40;
     await load(Buffer.from(JSON.stringify(data)));
-    await page.getByText("X-T5にない値なので").waitFor();
+    await page.getByText("X-\u2060T5にない値なので").waitFor();
     ok((await cards.count()) === 30, "不正なファイルの一部が入った");
     await cards.nth(5).click();
     await pause(page, 900);
@@ -333,6 +333,15 @@ const steps = {
     ok((await page.locator(".rail .photo").count()) === 20, "一覧から外せない");
     await page.getByRole("button", { name: "元に戻す" }).click();
     ok((await page.locator(".rail .photo").count()) === 21, "外したあと戻せない");
+    // 知らせに触れている間は待ち、戻せば写真のファイルも残っている。外したあとに読みこんだ写真も消えない
+    await page.locator(".rail li").first().hover();
+    await page.locator(".rail .remove").first().click();
+    await page.locator(".notice").hover();
+    await pause(page, 10_500);
+    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.reload();
+    await page.locator('.stage canvas[aria-busy="false"]').waitFor();
+    ok((await page.locator(".caption").innerText()).includes("縦の写真"), "戻した写真のファイルが消えた");
     if (process.env.RAF) {
       await load(process.env.RAF);
       await page.locator(".about", { hasText: "ブラウザでの近似" }).waitFor({ timeout: 40_000 });
@@ -492,7 +501,7 @@ const steps = {
     await page.keyboard.press("ArrowRight");
     await page.getByRole("button", { name: "C2に入れる" }).click();
     await page.getByText("C2への書きこみが途中で止まりました").waitFor({ timeout: 20_000 });
-    await page.getByText("X-T5をつなぐと元に戻せます").waitFor();
+    await page.getByText("X-\u2060T5をつなぐと元に戻せます").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
     await plug(page, { model: "X-H2" });
     await connect.click();
@@ -594,6 +603,110 @@ const steps = {
       .locator(".labels button")
       .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().width)));
     ok(new Set(widths).size <= 2, `帯が動いて開く: ${widths}`);
+    return page;
+  },
+
+  async 操作の列の幅(browser) {
+    for (const lang of ["ja-JP", "en-US"]) {
+      const page = await open(browser, { lang, width: 960, height: 700 });
+      const fits = async (what) => {
+        await pause(page, 500);
+        const over = await page.evaluate(() => {
+          const row = document.querySelector(".second");
+          const edge = document.querySelector(".scale").getBoundingClientRect();
+          const boxes = [...row.querySelectorAll("button, p, output")]
+            .filter((item) => item.offsetWidth > 0)
+            .map((item) => [item.textContent.trim(), item.getBoundingClientRect()]);
+          const flat = boxes.filter(([, box]) => box.right > edge.right + 1 || box.height > 34);
+          const hit = boxes.filter(([, box], i) => i > 0 && box.left < boxes[i - 1][1].right - 1);
+          return [...flat, ...hit].map(([text, box]) => `${text} ${Math.round(box.left)}-${Math.round(box.right)}`);
+        });
+        const width = page.viewportSize().width;
+        ok(over.length === 0, `${lang} ${width}px ${what}: ${over.join(" / ")}`);
+        await page.screenshot({ path: `${SHOTS}/narrow-${lang}-${width}-${what}.png` });
+      };
+      for (const width of [960, 1024, 1100, 1280]) {
+        await page.setViewportSize({ width, height: 700 });
+        await fits("写真");
+        await page.keyboard.press("9");
+        await fits("拡大");
+        await page.keyboard.press("0");
+        await page.keyboard.press("c");
+        await fits("比較");
+        await page.keyboard.press("c");
+        for (const key of ["sharpness", "shift", "noise"]) {
+          await page.locator(`.rows [data-key="${key}"]`).click();
+          await fits(key);
+          await page.keyboard.press("Escape");
+        }
+      }
+      if (lang === "en-US") return page;
+      await page.context().close();
+    }
+  },
+
+  async フォーカス(browser) {
+    const page = await open(browser);
+    const focused = () => page.evaluate(() => document.activeElement?.dataset.key ?? document.activeElement?.tagName);
+    const settles = async (key, what) => {
+      await page
+        .waitForFunction((want) => document.activeElement?.dataset.key === want, key, { timeout: 3000 })
+        .catch(async () => ok(false, `${what}: ${await focused()}`));
+    };
+    for (const view of ["1", "3"]) {
+      await page.keyboard.press(view);
+      for (const last of ["Enter", "Escape"]) {
+        await page.keyboard.press("r");
+        await page.locator(".labels [role=radio]").first().waitFor();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "radio");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press(last);
+        await settles("recipes", `${view} ${last}`);
+      }
+    }
+    await page.context().close();
+    const first = await open(browser, { visited: false });
+    await first.locator(".labels [role=radio]").first().waitFor();
+    const box = await first.locator(".stage canvas").boundingBox();
+    await first.mouse.click(box.x + box.width * 0.55, box.y + 200);
+    await pause(first, 600);
+    ok(!(await first.evaluate(() => document.activeElement.matches(":focus-visible"))), "マウスで選んでも枠が出る");
+    return first;
+  },
+
+  async 二つのタブ(browser) {
+    const page = await open(browser);
+    const other = await page.context().newPage();
+    const nudge = async (tab, key) => {
+      await tab.locator(`.rows [data-key="${key}"]`).focus();
+      await tab.keyboard.press("ArrowRight");
+    };
+    const comeBack = (tab) => tab.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByRole("button", { name: "レシピの操作" }).click();
+    await page.getByRole("button", { name: "複製" }).click();
+    await page.getByText("として複製しました").waitFor();
+    await other.goto(URL_);
+    await other.locator('.stage canvas[aria-busy="false"]').waitFor({ timeout: 30_000 });
+    await nudge(page, "shadow");
+    await nudge(other, "highlight");
+    await other.keyboard.press("Control+s");
+    await other.getByText("を保存しました").waitFor();
+    await comeBack(page);
+    await pause(page, 300);
+    ok((await value(page, "シャドウ")) === "+0.5", "戻ったときに編集が消えた");
+    await page.keyboard.press("Control+s");
+    await page.getByText("別のレシピ").waitFor();
+    const saved = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const request = indexedDB.open("test-strip");
+          request.onsuccess = () => {
+            const all = request.result.transaction("recipes").objectStore("recipes").getAll();
+            all.onsuccess = () => resolve(all.result.map(({ settings }) => [settings.highlight, settings.shadow]));
+          };
+        }),
+    );
+    ok(JSON.stringify(saved.toSorted()) === "[[0,0.5],[0.5,0]]", `片方の保存が消えた: ${JSON.stringify(saved)}`);
     return page;
   },
 

@@ -55,6 +55,8 @@ export class Stage {
   readonly #repeat = new Spring(0, 13);
   #width = 1;
   #height = 1;
+  /** 下に目盛りがあるとき */
+  low = true;
   #ratio = 1;
   #frame = 0;
   #last = 0;
@@ -256,7 +258,8 @@ export class Stage {
     this.#zoom.target = Math.min(Math.max(top, 0), Math.max(0, this.#zoom.target + Math.log(factor)));
     const after = Math.exp(this.#zoom.target) * this.#fit();
     this.#x.target += ((x - this.#width / 2) / photo.width) * (1 / before - 1 / after);
-    this.#y.target += ((y - this.#height / 2) / photo.height) * (1 / before - 1 / after);
+    const away = (scale: number) => (y - this.#height / 2 - this.#rest(photo.height * scale)) / (photo.height * scale);
+    this.#y.target += away(before) - away(after);
     this.#clamp();
     if (direct) {
       for (const spring of [this.#zoom, this.#x, this.#y]) {
@@ -329,6 +332,11 @@ export class Stage {
     };
   }
 
+  /** 低い写真は下にそろえ、帯の名前との間をあけない。height は写真の高さ */
+  #rest(height: number): number {
+    return this.low ? Math.max(0, (this.#height - height) / 2) : 0;
+  }
+
   /** free が 1 のときは、写真の端が画面の内側へ来てもよい */
   #place(photo: Photo | null, scale: number, free: number): Rect {
     const width = (photo?.width ?? 0) * scale;
@@ -339,7 +347,7 @@ export class Stage {
     };
     return {
       x: this.#width / 2 - at(this.#x.value, width, this.#width) * width,
-      y: this.#height / 2 - at(this.#y.value, height, this.#height) * height,
+      y: this.#height / 2 + this.#rest(height) - at(this.#y.value, height, this.#height) * height,
       width,
       height,
     };

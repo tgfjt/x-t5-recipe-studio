@@ -11,7 +11,7 @@ import {
   planWrites,
   unrestorable,
 } from "./properties.ts";
-import type { Difference, SettingProp, Slot, SlotValues } from "./properties.ts";
+import type { Difference, SettingProp, Slot, SlotProp, SlotValues } from "./properties.ts";
 import { OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
 import { CameraError } from "./usb.ts";
 import type { Transport } from "./usb.ts";
@@ -52,8 +52,8 @@ export class InterruptedWrite extends Error {
 
 /** 書きかえると元に戻せない値があるので、書かずにやめた */
 export class CannotRestore extends Error {
-  readonly props: ReadonlyArray<SettingProp>;
-  constructor(props: ReadonlyArray<SettingProp>) {
+  readonly props: ReadonlyArray<SlotProp>;
+  constructor(props: ReadonlyArray<SlotProp>) {
     super(props.join(", "));
     this.props = props;
   }
@@ -198,8 +198,9 @@ export class Camera {
       const steps = planWrites(target.values, current.values, restoring);
       // 復元は、書きかけの状態から抜けるためのものなので止めない
       const lost = restoring ? [] : unrestorable(current.values);
-      if (lost.includes("sim") || steps.some(([prop]) => lost.includes(prop))) {
-        throw new CannotRestore(lost);
+      const nameLost = !restoring && !isCameraName(current.name);
+      if (nameLost || lost.includes("sim") || steps.some(([prop]) => lost.includes(prop))) {
+        throw new CannotRestore(nameLost ? ["name", ...lost] : lost);
       }
       await save({ model: this.info.model, firmware: this.info.firmware, takenAt: Date.now(), slots: before });
 

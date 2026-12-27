@@ -6,7 +6,6 @@
   import { NAME_MAX, TAGS_MAX, TAG_MAX } from "../recipe/recipe.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
-  import { tick, untrack } from "svelte";
   import Histogram from "./Histogram.svelte";
   import Icon from "./Icon.svelte";
   import { copyLink, currentRecipe, exportRecipes } from "./library.ts";
@@ -49,22 +48,6 @@
   const canNudge = (key: StripKey): key is Exclude<StripKey, GridKey> => !isGrid(key) && !locked(key);
 
   let rows: HTMLElement;
-  let opened: string | null = null;
-  // 帯を閉じると、押していたボタンごと消える。キーボードの操作を、開いた行へ戻す
-  $effect(() => {
-    const now = ui.stripKey;
-    const last = opened;
-    opened = now;
-    if (now === null && last !== null) {
-      untrack(() => {
-        void tick().then(() => {
-          if (document.activeElement === document.body) {
-            rows.querySelector<HTMLElement>(`[data-key="${last}"]`)?.focus({ preventScroll: true });
-          }
-        });
-      });
-    }
-  });
   function key(event: KeyboardEvent, item: StripKey): void {
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
@@ -369,7 +352,7 @@
     flex: 1;
     flex-direction: column;
     min-height: 60px;
-    padding: 0 22px 3px 14px;
+    padding: 3px 22px 3px 14px;
     margin: 0 -22px 0 -14px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -395,6 +378,11 @@
     justify-content: space-between;
     min-width: 0;
     height: 100%;
+  }
+  /* 一覧の端で切れないように、枠を行の大きさに収める */
+  .open:focus-visible {
+    outline-offset: 0;
+    box-shadow: 0 0 0 3px #000;
   }
   .label {
     white-space: nowrap;

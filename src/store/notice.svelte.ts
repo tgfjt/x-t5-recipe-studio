@@ -5,6 +5,8 @@ export interface Notice {
   action?: { label: string; run: () => void };
   /** 次の編集で意味を失う知らせ。残しておくと「元に戻す」が別の編集を取り消してしまう */
   untilEdit: boolean;
+  /** 「元に戻す」を押さないまま、知らせが消えたとき */
+  settled?: () => void;
 }
 
 /** 画面の下に 1 つだけ出す短い知らせ */
@@ -13,11 +15,19 @@ class Notices {
   #id = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  show(text: string, options: { kind?: Notice["kind"]; action?: Notice["action"]; untilEdit?: boolean } = {}): void {
-    clearTimeout(this.#timer);
-    const { kind = "done", action, untilEdit = false } = options;
-    this.current = { id: ++this.#id, text, kind, action, untilEdit };
+  show(text: string, options: Partial<Pick<Notice, "kind" | "action" | "untilEdit" | "settled">> = {}): void {
+    this.close();
+    const { kind = "done", untilEdit = false, action, settled } = options;
+    this.current = { id: ++this.#id, text, kind, action, untilEdit, settled };
     this.hold(false);
+  }
+
+  /** 知らせの中のボタンを押したとき */
+  act(): void {
+    const { current } = this;
+    clearTimeout(this.#timer);
+    this.current = null;
+    current?.action?.run();
   }
 
   /** ポインターやフォーカスが載っている間は消さない */
@@ -39,8 +49,10 @@ class Notices {
   }
 
   close(): void {
+    const { current } = this;
     clearTimeout(this.#timer);
     this.current = null;
+    current?.settled?.();
   }
 }
 

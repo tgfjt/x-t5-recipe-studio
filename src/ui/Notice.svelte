@@ -19,18 +19,7 @@
       >
         <p>{notice.text}</p>
         {#if notice.action}
-          {const { label, run } = $derived(notice.action)}
-          <button
-            class="act"
-            onclick={() => {
-              // 閉じると notice が消えるので、先に取り出す
-              const go = run;
-              notices.close();
-              go();
-            }}
-          >
-            {label}
-          </button>
+          <button class="act" onclick={() => notices.act()}>{notice.action.label}</button>
         {/if}
         <button class="close" aria-label={i18n.t.common.dismiss} onclick={() => notices.close()}>
           <Icon name="close" />

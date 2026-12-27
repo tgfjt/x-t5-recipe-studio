@@ -109,6 +109,90 @@ describe("値の変換", () => {
   });
 });
 
+/** 公開資料の表を書きうつしたもの。アプリの変換表は使わない */
+const WORDS: ReadonlyArray<[setting: Partial<Settings>, prop: number, word: number]> = [
+  ...(
+    [
+      ["provia", 1],
+      ["velvia", 2],
+      ["astia", 3],
+      ["pro-neg-hi", 4],
+      ["pro-neg-std", 5],
+      ["monochrome", 6],
+      ["monochrome-ye", 7],
+      ["monochrome-r", 8],
+      ["monochrome-g", 9],
+      ["sepia", 10],
+      ["classic-chrome", 11],
+      ["acros", 12],
+      ["acros-ye", 13],
+      ["acros-r", 14],
+      ["acros-g", 15],
+      ["eterna", 16],
+      ["classic-neg", 17],
+      ["eterna-bleach-bypass", 18],
+      ["nostalgic-neg", 19],
+      ["reala-ace", 20],
+    ] as const
+  ).map(([sim, word]): [Partial<Settings>, number, number] => [{ sim }, 0xd1_92, word]),
+  ...(
+    [
+      ["auto", 0x00_02],
+      ["daylight", 0x00_04],
+      ["incandescent", 0x00_06],
+      ["underwater", 0x00_08],
+      ["fluorescent-1", 0x80_01],
+      ["fluorescent-2", 0x80_02],
+      ["fluorescent-3", 0x80_03],
+      ["shade", 0x80_06],
+      ["kelvin", 0x80_07],
+      ["custom-1", 0x80_08],
+      ["custom-2", 0x80_09],
+      ["custom-3", 0x80_0a],
+      ["auto-white", 0x80_20],
+      ["auto-ambience", 0x80_21],
+    ] as const
+  ).map(([wb, word]): [Partial<Settings>, number, number] => [{ wb }, 0xd1_99, word]),
+  ...[0x80_00, 0x70_00, 0x40_00, 0x30_00, 0x20_00, 0x10_00, 0x00_00, 0x60_00, 0x50_00].map(
+    (word, i): [Partial<Settings>, number, number] => [{ noise: i - 4 }, 0xd1_a1, word],
+  ),
+  [{ dr: "100" }, 0xd1_90, 100],
+  [{ dr: "200" }, 0xd1_90, 200],
+  [{ dr: "400" }, 0xd1_90, 400],
+  [{ priority: "off" }, 0xd1_91, 0],
+  [{ priority: "weak" }, 0xd1_91, 1],
+  [{ priority: "strong" }, 0xd1_91, 2],
+  [{ priority: "auto" }, 0xd1_91, 0x80_00],
+  [{ grain: "off" }, 0xd1_95, 1],
+  [{ grain: "weak-small" }, 0xd1_95, 2],
+  [{ grain: "strong-small" }, 0xd1_95, 3],
+  [{ grain: "weak-large" }, 0xd1_95, 4],
+  [{ grain: "strong-large" }, 0xd1_95, 5],
+  [{ chrome: "off" }, 0xd1_96, 1],
+  [{ chrome: "weak" }, 0xd1_96, 2],
+  [{ chrome: "strong" }, 0xd1_96, 3],
+  [{ chromeBlue: "weak" }, 0xd1_97, 2],
+  [{ skin: "strong" }, 0xd1_98, 3],
+  [{ shiftR: -9 }, 0xd1_9a, 0xff_f7],
+  [{ shiftB: 9 }, 0xd1_9b, 9],
+  [{ wb: "kelvin", kelvin: 5600 }, 0xd1_9c, 5600],
+  [{ highlight: -2 }, 0xd1_9d, 0xff_ec],
+  [{ shadow: 3.5 }, 0xd1_9e, 35],
+  [{ color: 4 }, 0xd1_9f, 40],
+  [{ sharpness: -4 }, 0xd1_a0, 0xff_d8],
+  [{ clarity: 5 }, 0xd1_a2, 50],
+];
+
+describe("送る数", () => {
+  it.each(WORDS)("%o は 0x%x に %i", async (setting, prop, word) => {
+    const { device, camera } = await connect();
+    const { outcome } = await write(camera, target(setting));
+    expect(outcome.ok).toBe(true);
+    const sent = device.writes.filter((entry) => entry.prop === prop);
+    expect(sent.map(({ data }) => (data[0] ?? 0) | ((data[1] ?? 0) << 8))).toEqual([word]);
+  });
+});
+
 describe("送ってよい書きこみ", () => {
   it.each([
     ["表にないプロパティ", OP.setProperty, 0xd1_8e, word16(1)],
@@ -299,6 +383,53 @@ describe("書きこみと復元", () => {
   });
 });
 
+describe("書きこみの安全", () => {
+  it("書いていない登録が変わったら、照合で見つける", async () => {
+    const { camera } = await connect({ spill: { slot: 5, prop: "shadow", word: 15 } });
+    const { outcome } = await write(camera, target({}));
+    expect(outcome).toMatchObject({ ok: false, differences: [{ slot: 5, prop: "shadow" }] });
+  });
+
+  it("画質など、書かない設定が変わったら知らせる", async () => {
+    const { device, camera } = await connect({ spill: { slot: 3, prop: "imageQuality", word: 2 } });
+    const { outcome } = await write(camera, target({}));
+    expect(outcome).toMatchObject({ ok: false, differences: [{ slot: 3, prop: "imageQuality" }] });
+    const readOnly = [0xd1_8e, 0xd1_8f, 0xd1_93, 0xd1_94, 0xd1_a3, 0xd1_a4];
+    expect(device.writes.filter(({ prop }) => readOnly.includes(prop))).toEqual([]);
+    for (const prop of readOnly) expect(() => checkWrite(OP.setProperty, [prop], word16(1))).toThrow(CameraError);
+  });
+
+  it("登録を選べていなければ、読むことも書くこともしない", async () => {
+    const { device, camera } = await connect({ stuckSlot: true });
+    expect(await problemOf(camera.read())).toBe("protocol");
+    expect(await problemOf(write(camera, target({})))).toBe("protocol");
+    expect(device.writes).toEqual([]);
+  });
+
+  it("バックアップのあとにカメラの中身が変わっていたら、書かない", async () => {
+    const { device, camera } = await connect();
+    const failed = camera.write(target({}), {
+      restoring: false,
+      save: async () => void (device.slots[2].values.color = 30),
+    });
+    await expect(failed).rejects.toMatchObject({ problem: "protocol" });
+    expect(device.writes).toEqual([]);
+  });
+
+  it("書きもどせない登録名の枠には書かない", async () => {
+    const slots = sampleSlots();
+    slots[0].name = "ÉTÉ";
+    const { device, camera } = await connect({ slots });
+    await expect(write(camera, target({}, 1))).rejects.toMatchObject({ props: ["name"] });
+    expect(device.writes).toEqual([]);
+  });
+
+  it("前の命令への返事を、今の返事と取りちがえない", async () => {
+    const { camera } = await connect({ staleReplyAfter: 12 });
+    expect(await problemOf(camera.read())).toBe("protocol");
+  });
+});
+
 describe("バックアップのファイル", () => {
   it("書きだして読みこむと同じ中身になる", () => {
     const backup: Backup = { model: "X-T5", firmware: "4.32", takenAt: 1_798_000_000_000, slots: sampleSlots() };
@@ -350,5 +481,58 @@ describe("カメラでの RAW 現像", () => {
     expect([field(11), field(12), field(24)]).toEqual([2, 4, 3]);
     expect(skipped).toEqual(["monoWarm"]);
     expect(patchProfile(base, { ...DEFAULTS, priority: "auto" }).skipped).toEqual(["priority"]);
+  });
+
+  it("29 項目の表の、決まった欄にだけ書く", () => {
+    const base = new Uint8Array(625).fill(0x11);
+    const view = new DataView(base.buffer);
+    view.setUint16(0, 29, true);
+    const before = Array.from({ length: 29 }, (_, i) => 1000 + i);
+    before[6] = 400;
+    before[8] = 1;
+    before.forEach((value, i) => view.setInt32(509 + i * 4, value, true));
+    const { profile } = patchProfile(base, {
+      ...DEFAULTS,
+      sim: "classic-neg",
+      dr: "200",
+      grain: "weak-large",
+      chrome: "strong",
+      chromeBlue: "weak",
+      skin: "strong",
+      wb: "kelvin",
+      kelvin: 5200,
+      shiftR: 2,
+      shiftB: -5,
+      highlight: -1.5,
+      shadow: 0.5,
+      color: 3,
+      sharpness: -2,
+      noise: -4,
+      clarity: 4,
+    });
+    const after = new DataView(profile.buffer);
+    const changed: Record<number, number> = {
+      6: 200,
+      7: 0,
+      8: 17,
+      9: 4,
+      10: 3,
+      11: 2,
+      12: 0x80_07,
+      13: 2,
+      14: -5,
+      15: 5200,
+      16: -15,
+      17: 5,
+      18: 30,
+      19: -20,
+      20: 0x80_00,
+      24: 3,
+      25: 2,
+      27: 40,
+    };
+    const fields = before.map((_, i) => after.getInt32(509 + i * 4, true));
+    expect(fields).toEqual(before.map((value, i) => changed[i] ?? value));
+    expect(profile.subarray(0, 509)).toEqual(base.subarray(0, 509));
   });
 });

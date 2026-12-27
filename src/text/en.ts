@@ -142,6 +142,7 @@ export const en: Text = {
     dragHint: "Drag to move to another spot",
     recipes: "Compare recipes in bands",
     step: "Step",
+    axes: { shift: "R across, B up", tint: "WC across, MG up" },
     less: (name) => `Lower ${name}`,
     more: (name) => `Raise ${name}`,
   },
@@ -201,7 +202,8 @@ export const en: Text = {
       "not-recipes": "This file does not contain Test Strip recipes.",
       "newer-version": "This file was exported by a newer version of Test Strip.",
       empty: "This file contains no recipes.",
-      "bad-value": (recipe, key) => `Nothing was imported: ${key} in “${recipe}” has a value the X-T5 does not offer.`,
+      "bad-value": (recipe, key) =>
+        `Nothing was imported: ${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
     },
     storageFailed: "The browser could not save this. Check your free disk space.",
     storageBlocked:
@@ -214,10 +216,10 @@ export const en: Text = {
     close: "Close",
     steps: [
       "On the camera, open NETWORK/USB SETTING → CONNECTION MODE and choose USB RAW CONV./BACKUP RESTORE.",
-      "Connect the X-T5 to this computer with a USB cable and turn it on.",
-      "Press the button below and choose X-T5 from the list.",
+      "Connect the X-\u2060T5 to this computer with a USB cable and turn it on.",
+      "Press the button below and choose X-\u2060T5 from the list.",
     ],
-    connect: "Choose X-T5",
+    connect: "Choose X-\u2060T5",
     simulate: "Try a simulated camera",
     simulated: "Simulated camera",
     simulatedNote: "This camera exists only on screen. Nothing is sent to a real camera.",
@@ -227,7 +229,7 @@ export const en: Text = {
     disconnect: "Disconnect",
     firmware: (version) => `Firmware ${version}`,
     unsupported: (model) => `Nothing is written to the ${model}`,
-    unsupportedBody: "Only the X-T5 is supported. The custom settings on this camera were not touched.",
+    unsupportedBody: "Only the X-\u2060T5 is supported. The custom settings on this camera were not touched.",
     slots: "Custom settings C1–C7",
     noName: "No name",
     now: (slot) => `${slot} now`,
@@ -246,8 +248,8 @@ export const en: Text = {
     hiddenDr: (slot) =>
       `D Range Priority is on in ${slot}, which hides its Dynamic Range from this app. If you write a recipe and then put ${slot} back, Dynamic Range alone keeps the recipe’s value.`,
     tintNotSent: (value) =>
-      `Monochromatic Color is not sent, because writing it has not been confirmed on the X-T5. After writing, set ${value} on the camera.`,
-    customWb: "Custom white balance uses whatever is registered on your X-T5.",
+      `Monochromatic Color is not sent, because writing it has not been confirmed on the X-\u2060T5. After writing, set ${value} on the camera.`,
+    customWb: "Custom white balance uses whatever is registered on your X-\u2060T5.",
     firstTitle: "First, a one-time write check",
     firstBody: (slot) =>
       `This app has not yet written to this camera and firmware. It will write the current contents of ${slot} back unchanged, then read them again to confirm nothing changed.`,
@@ -262,13 +264,18 @@ export const en: Text = {
     restored: (slot) => `${slot} is back to how it was`,
     restore: (slot) => `Put ${slot} back as it was`,
     mismatch: (slot) => `${slot} does not match what was written`,
+    mismatchOthers: "Another custom setting changed",
     mismatchBody: (names) => `Different: ${names}`,
+    mismatchOnCamera: (names) => `This app cannot write ${names}. Set it on the camera.`,
+    mismatchElsewhere: (slots) =>
+      `${slots} changed, although this app did not write there. Use Backups to put it back.`,
     interrupted: (slot) => `Writing to ${slot} stopped partway`,
     interruptedBody: (slot) => `${slot} may be half written. Its earlier contents are saved.`,
     restoreNow: "Use the button below to put them back.",
-    restoreLater: "Connect the X-T5 to put them back.",
+    restoreLater: "Connect the X-\u2060T5 to put them back.",
+    pendingLater: (when) => `Connect the X-\u2060T5 to put back the contents saved on ${when}.`,
     pending: (slot) => `The last write to ${slot} never finished`,
-    pendingBody: (when) => `You can put back the contents saved on ${when}.`,
+    pendingBody: (when) => `If this is the same camera, you can put back the contents saved on ${when}.`,
     ignore: "Leave as is",
     reconnect: "Reconnect",
     backups: "Backups",
@@ -283,14 +290,16 @@ export const en: Text = {
     fromFile: "Opened from a file",
     noBackups: "One is saved automatically before every write.",
     downloadBackup: "Save to file",
+    removeBackup: "Delete",
+    backupRemoved: "Deleted one backup",
     loadBackup: "Open a file",
     badBackup: "This file is not a Test Strip backup.",
-    otherModel: (model) => `This backup belongs to another model (${model}), so it cannot go to the X-T5.`,
+    otherModel: (model) => `This backup belongs to another model (${model}), so it cannot go to the X-\u2060T5.`,
     restoreFrom: (slot) => `Restore ${slot} from this backup`,
     develop: "Develop in camera",
     developHint:
-      "Sends the open RAF to the X-T5, lets the camera develop it, and shows the result next to the approximation.",
-    developNeedsRaf: "Open a RAF taken with an X-T5 to use this.",
+      "Sends the open RAF to the X-\u2060T5, lets the camera develop it, and shows the result next to the approximation.",
+    developNeedsRaf: "Open a RAF taken with an X-\u2060T5 to use this.",
     developStages: {
       sending: "Sending the RAF to the camera",
       developing: "The camera is developing",
@@ -318,6 +327,10 @@ export const en: Text = {
       noise: settings.noise,
       grain: settings.grain,
       skin: settings.skin,
+      imageSize: "Image Size",
+      imageQuality: "Image Quality",
+      lensModulation: "Lens Modulation Optimizer",
+      colorSpace: "Color Space",
     },
     problems: {
       "no-webusb": {
@@ -326,7 +339,7 @@ export const en: Text = {
       },
       cancelled: {
         title: "No camera was chosen",
-        body: "If the X-T5 is missing from the list, check the USB cable and the camera’s connection mode.",
+        body: "If the X-\u2060T5 is missing from the list, check the USB cable and the camera’s connection mode.",
       },
       "in-use": {
         title: "Another app is using the camera",
@@ -336,7 +349,7 @@ export const en: Text = {
         title: "The camera is in a different connection mode",
         body: "On the camera, open NETWORK/USB SETTING → CONNECTION MODE, choose USB RAW CONV./BACKUP RESTORE, then reconnect.",
       },
-      "not-fujifilm": { title: "This is not a FUJIFILM camera", body: "Connect the X-T5 and choose again." },
+      "not-fujifilm": { title: "This is not a FUJIFILM camera", body: "Connect the X-\u2060T5 and choose again." },
       timeout: { title: "The camera stopped answering", body: "Turn the camera off and on, then reconnect." },
       disconnected: {
         title: "The camera was disconnected",
@@ -352,7 +365,7 @@ export const en: Text = {
       },
       forbidden: {
         title: "This operation was stopped",
-        body: "It is not known to be safe on the X-T5, so nothing was sent to the camera.",
+        body: "It is not known to be safe on the X-\u2060T5, so nothing was sent to the camera.",
       },
     },
   },
@@ -361,7 +374,7 @@ export const en: Text = {
     items: [
       {
         name: "Film simulations",
-        body: "Drawn from measurements of an X100VI (firmware 1.32, ISO 125, DR100%). It shares the X-T5’s sensor and processor generation, but these are not X-T5 measurements.",
+        body: "Drawn from measurements of an X100VI (firmware 1.32, ISO 125, DR100%). It shares the X-\u2060T5’s sensor and processor generation, but these are not X-\u2060T5 measurements.",
       },
       {
         name: "Other settings",
@@ -381,7 +394,7 @@ export const en: Text = {
       },
       {
         name: "Seeing the camera’s own result",
-        body: "Connect the X-T5, open a RAF and use Develop in camera. The camera develops the image itself, and you see it next to the browser approximation.",
+        body: "Connect the X-\u2060T5, open a RAF and use Develop in camera. The camera develops the image itself, and you see it next to the browser approximation.",
       },
     ],
     privacy: "Photos and recipes stay in this browser. Nothing is uploaded.",

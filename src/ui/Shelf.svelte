@@ -24,7 +24,10 @@
           <span class="print">
             <Thumb entry={photos.current} settings={[on ? recipes.settings : recipe.settings]} />
           </span>
-          <span class="name">{on ? ui.recipeName : recipe.name}</span>
+          <span class="name">
+            <span>{on ? recipes.name : recipe.name}</span>
+            {#if on && recipes.changed}<b>{t.recipe.changed}</b>{/if}
+          </span>
         </button>
       </li>
     {:else}
@@ -59,12 +62,18 @@
     height: 66px;
   }
   .name {
-    display: block;
+    display: flex;
+    gap: 5px;
     margin-top: 6px;
-    overflow: hidden;
     font-size: 12px;
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .name b {
+    flex: none;
   }
   button[aria-current="true"] .print {
     outline: 2px solid #fff;

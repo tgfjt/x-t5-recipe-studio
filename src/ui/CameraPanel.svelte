@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CAMERA_NAME_MAX, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
+  import { CAMERA_NAME_MAX, READ_ONLY_PROPS, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
   import { camera, suggestCameraName } from "../store/camera.svelte.ts";
   import type { SlotView } from "../store/camera.svelte.ts";
   import { isInactive } from "../recipe/settings.ts";
@@ -18,8 +18,9 @@
   const text = $derived(t.camera);
   const { phase, info, slot, result, problem, progress } = $derived(camera);
   const c = (number: number) => `C${number}`;
+  const separator = $derived(i18n.lang === "ja" ? "、" : ", ");
   const props = (names: ReadonlyArray<keyof typeof text.props>) =>
-    names.map((name) => text.props[name]).join(i18n.lang === "ja" ? "、" : ", ");
+    names.map((name) => text.props[name]).join(separator);
 
   let typed: string | null = $state(null);
   const suggested = $derived(
@@ -60,6 +61,8 @@
         ? text.writing(c(camera.target ?? 0))
         : text.verifying,
   );
+  /** 一覧の下のほうで操作していても、結果が見えるようにする */
+  const show = (message: HTMLElement) => message.scrollIntoView({ block: "nearest" });
   let showBackups = $state(false);
 </script>
 
@@ -85,7 +88,7 @@
 
   <div class="body">
     {#if problem}
-      <div class="message" role="alert">
+      <div class="message" role="alert" {@attach show}>
         <h3>{text.problems[problem].title}</h3>
         <p>{text.problems[problem].body}</p>
       </div>
@@ -93,7 +96,7 @@
 
     {#if result}
       {const at = $derived(c(result.slot))}
-      <div class="message" role="alert">
+      <div class="message" role="alert" {@attach show}>
         {#if result.kind === "written"}
           <h3>{text.written(at)}</h3>
           <p>{text.writtenBody}</p>
@@ -106,8 +109,11 @@
         {:else if result.kind === "checked"}
           <h3>{text.firstDone}</h3>
         {:else if result.kind === "mismatch"}
-          <h3>{text.mismatch(at)}</h3>
-          <p>{text.mismatchBody(props(result.props))}</p>
+          {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
+          <h3>{result.props.length > 0 ? text.mismatch(at) : text.mismatchOthers}</h3>
+          {#if result.props.length > 0}<p>{text.mismatchBody(props(result.props))}</p>{/if}
+          {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
+          {#if result.others.length > 0}<p>{text.mismatchElsewhere(result.others.map(c).join(separator))}</p>{/if}
         {:else if result.kind === "interrupted"}
           <h3>{text.interrupted(at)}</h3>
           <p>{text.problems[result.problem].title}{i18n.lang === "ja" ? "。" : ". "}{text.interruptedBody(at)}</p>
@@ -132,8 +138,9 @@
       {const saved = $derived(camera.backups.find(({ id }) => id === backupId))}
       <div class="message" role="alert">
         <h3>{text.pending(c(number))}</h3>
-        {#if saved}<p>{text.pendingBody(i18n.date(saved.takenAt))}</p>{/if}
-        {#if saved && !canRestore}<p>{text.restoreLater}</p>{/if}
+        {#if saved}
+          <p>{(canRestore ? text.pendingBody : text.pendingLater)(i18n.date(saved.takenAt))}</p>
+        {/if}
         {#if saved && canRestore}
           <button class="line" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
             {text.restore(c(number))}
@@ -279,6 +286,11 @@
                 {/if}
               </p>
               <button class="line" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
+              {#if !camera.isNeeded(backup)}
+                <button class="line" disabled={camera.busy} onclick={() => camera.removeBackup(backup)}>
+                  {text.removeBackup}
+                </button>
+              {/if}
               {#if slot && phase === "ready" && camera.isChecked}
                 <button class="line" onclick={() => camera.restore(slot.number, backup.id)}>
                   {text.restoreFrom(c(slot.number))}

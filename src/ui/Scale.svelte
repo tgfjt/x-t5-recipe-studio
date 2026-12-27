@@ -24,6 +24,8 @@
 
   /** 入りきらないときに使う、11px の字幅の割合 */
   const SMALL = 0.89;
+  /** 縦の目盛りの名前に要る幅 */
+  const ROW_LABEL = 56;
 
   let labels: HTMLElement | undefined = $state();
   let rows: HTMLElement | undefined = $state();
@@ -46,7 +48,11 @@
         (rows.children[i] as HTMLElement).style.transform =
           `translateY(${(top + bottom) / 2 - next.frame.y - next.frame.height}px)`;
       }
-      rows.style.left = `${next.frame.x + next.frame.width + 6}px`;
+      // 写真の右に入らないときは、写真の右端に重ねる
+      const edge = next.frame.x + next.frame.width;
+      const over = edge + ROW_LABEL > room;
+      rows.classList.toggle("over", over);
+      rows.style.left = `${over ? edge : edge + 6}px`;
     }
   }
 
@@ -141,6 +147,12 @@
   const kind = $derived(photo.kind === "picture" ? t.photo.fromJpeg : t.photo.approximate);
 </script>
 
+{#snippet about(spare = false)}
+  <button class={["about", { spare }]} onclick={() => (ui.dialog = "about")} aria-label="{kind} — {t.photo.about}">
+    {kind}
+  </button>
+{/snippet}
+
 <div class="scale" bind:clientWidth={room}>
   <div class="first">
     {#if strip && strip.steps.length > 0}
@@ -201,10 +213,14 @@
         </span>
       </div>
     {:else}
-      <p class="caption" style:padding-left="{layout?.frame.x ?? 0}px">
+      <div class="caption" style:padding="9px {inset}px 0 {layout?.frame.x ?? 0}px">
         <strong>{photos.nameOf(photo)}</strong>
         {#if photo.kind === "sample"}<span>{t.photo.credit}</span>{/if}
-      </p>
+        {#if loading}
+          <span class="loading" role="status">{photo.kind === "raf" ? t.photo.loadingRaf : t.photo.loading}</span>
+        {/if}
+        {#if layout}{@render about()}{/if}
+      </div>
     {/if}
   </div>
 
@@ -215,6 +231,7 @@
       <p class="title">{strip.title}</p>
       <p class="pointed">{strip.steps[active]?.label ?? ""}</p>
       {#if isGrid(strip.key)}
+        {#if !layout}<p class="note">{t.strip.axes[strip.key]}</p>{/if}
         {const { key } = $derived(strip)}
         <div class="segments" role="group" aria-label={t.strip.step}>
           {#each gridSteps(key as GridKey) as step, i (step)}
@@ -229,31 +246,33 @@
           {t.strip.repeat}
         </button>
       {/if}
-      {#if ui.repeat && layout}<p class="note">{t.strip.dragHint}</p>{/if}
-      {#if strip.hidden}<p class="note">{t.strip.notPreviewed}</p>{/if}
+      {#if ui.repeat && layout}<p class="note spare">{t.strip.dragHint}</p>{/if}
+      {#if strip.hidden}<p class="note whole">{t.strip.notPreviewed}</p>{/if}
       <button class="line" onclick={() => ui.cancelStrip()}>{t.strip.cancel}</button>
+      {#if !strip.hidden && !ui.repeat}{@render about(true)}{/if}
     {:else if !layout}
-      <button class="line" onclick={() => ui.openStrip("recipes")}>{t.strip.recipes}</button>
+      <button class="line" data-key="recipes" onclick={() => ui.openStrip("recipes")}>{t.strip.recipes}</button>
     {:else}
       {#if camera.slot === null || ui.panel === "recipe"}
         <button class="switch" role="switch" aria-checked={ui.compare} onclick={() => (ui.compare = !ui.compare)}>
           {t.photo.compare}
         </button>
       {/if}
-      <button class="line" data-key="recipes" onclick={() => ui.openStrip("recipes")}>{t.strip.recipes}</button>
-      <button class="about" onclick={() => (ui.dialog = "about")} aria-label="{kind} — {t.photo.about}">{kind}</button>
-      {#if loading}
-        <span class="loading" role="status">{photo.kind === "raf" ? t.photo.loadingRaf : t.photo.loading}</span>
-      {/if}
+      <button class={["line", { spare: ui.pair !== null }]} data-key="recipes" onclick={() => ui.openStrip("recipes")}>
+        {t.strip.recipes}
+      </button>
+      {#if ui.pair}{@render about()}{/if}
     {/if}
     {#if zoom && layout && !ui.welcome && (!strip || ui.repeat || zoomed)}
-      <div class="zoom" role="group" aria-label={t.photo.zoom}>
+      <div class={["zoom", { zoomed }]} role="group" aria-label={t.photo.zoom}>
         <button class="step" aria-label={t.photo.zoomOut} disabled={!zoomed} onclick={zoom.out}>−</button>
         <output>{Math.round(layout.scale * 100)}%</output>
         <button class="step" aria-label={t.photo.zoomIn} onclick={zoom.in}>+</button>
-        <button class="line" disabled={!zoomed} onclick={zoom.fit}>{t.photo.fit}</button>
+        <button class={["line fit", { spare: strip !== null }]} disabled={!zoomed} onclick={zoom.fit}>
+          {t.photo.fit}
+        </button>
         {#if !strip}
-          <button class="line" onclick={() => (ui.onlyPhoto = true)}>{t.photo.onlyPhoto}</button>
+          <button class="line only" onclick={() => (ui.onlyPhoto = true)}>{t.photo.onlyPhoto}</button>
         {/if}
       </div>
     {/if}
@@ -275,6 +294,11 @@
     align-items: center;
     gap: 16px;
     height: 32px;
+    white-space: nowrap;
+    container-type: inline-size;
+  }
+  .second > * {
+    flex: none;
   }
   .labels button {
     position: absolute;
@@ -396,6 +420,11 @@
     white-space: nowrap;
     margin-top: -8px;
   }
+  .rows:global(.over) span {
+    right: 0;
+    padding: 0 5px;
+    background: var(--gray);
+  }
   .rows .on {
     color: #fff;
   }
@@ -403,13 +432,19 @@
     display: flex;
     align-items: baseline;
     gap: 14px;
-    padding-top: 9px;
     white-space: nowrap;
+  }
+  .caption > * {
+    flex: none;
   }
   .caption strong {
     font-size: 14px;
   }
-  .caption span {
+  .caption .about {
+    margin-left: auto;
+  }
+  .caption span:not(.loading) {
+    flex: 0 1 auto;
     overflow: hidden;
     font-size: 12px;
     text-overflow: ellipsis;
@@ -432,21 +467,31 @@
     font-weight: 700;
     white-space: nowrap;
   }
-  .pointed {
+  .second .pointed {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     color: #fff;
     text-overflow: ellipsis;
     white-space: pre;
   }
-  .welcome {
-    overflow: hidden;
+  .second .welcome {
+    flex: 0 1 auto;
     color: #fff;
     font-size: 14px;
-    text-overflow: ellipsis;
+    line-height: 1.25;
+    white-space: normal;
   }
-  .note {
+  .second .note {
+    flex: 0 100 auto;
+    overflow: hidden;
     font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .second .whole {
+    line-height: 1.25;
+    white-space: normal;
   }
   .about {
     font-size: 12px;
@@ -474,5 +519,13 @@
   }
   .zoom .line {
     margin-left: 8px;
+  }
+  /* 狭いときは、今の状態で使わないボタンをしまう */
+  @container (max-width: 700px) {
+    .zoom:not(.zoomed) .fit,
+    .zoom.zoomed .only,
+    .spare {
+      display: none;
+    }
   }
 </style>

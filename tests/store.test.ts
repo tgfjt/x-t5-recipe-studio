@@ -4,7 +4,7 @@ import { db } from "../src/store/db.ts";
 import { notices } from "../src/store/notice.svelte.ts";
 import { recipes } from "../src/store/recipes.svelte.ts";
 import { DEFAULTS } from "../src/recipe/settings.ts";
-import { CameraSimulator } from "../src/camera/simulator.ts";
+import { CameraSimulator, sampleSlots } from "../src/camera/simulator.ts";
 import type { SimulatorOptions } from "../src/camera/simulator.ts";
 import { camera } from "../src/store/camera.svelte.ts";
 
@@ -50,6 +50,69 @@ describe("レシピの管理", () => {
     expect(await db.all("recipes")).toHaveLength(2);
     expect(mine().map(({ name }) => name)).toContain("別のタブ");
     expect(recipes.settings.shadow).toBe(2);
+  });
+
+  it("ほかのタブの保存を読みなおしたあとでも、編集を始めた時点と違えば上書きしない", async () => {
+    await recipes.duplicate();
+    const [first] = await db.all("recipes");
+    if (!first) throw new Error("保存されていない");
+    recipes.set({ ...recipes.settings, shadow: 1 });
+    const theirs = { ...first, settings: { ...first.settings, highlight: 1 }, updatedAt: first.updatedAt + 1 };
+    await db.put("recipes", theirs);
+    await recipes.refresh();
+    expect(recipes.settings).toMatchObject({ shadow: 1, highlight: 0 });
+    await recipes.save();
+    const stored = await db.all("recipes");
+    expect(stored).toHaveLength(2);
+    expect(stored).toContainEqual(theirs);
+  });
+
+  it("手を加えていないレシピは、ほかのタブで保存した内容に合わせる", async () => {
+    await recipes.duplicate();
+    const [first] = await db.all("recipes");
+    if (!first) throw new Error("保存されていない");
+    await db.put("recipes", {
+      ...first,
+      settings: { ...first.settings, highlight: 1 },
+      updatedAt: first.updatedAt + 1,
+    });
+    await recipes.refresh();
+    expect(recipes.settings.highlight).toBe(1);
+    expect(recipes.changed).toBe(false);
+  });
+
+  it("保存したあとに取り消して、また保存しても、同じレシピに入る", async () => {
+    await recipes.duplicate();
+    recipes.set({ ...recipes.settings, shadow: 1 });
+    await recipes.save();
+    recipes.undo();
+    expect(recipes.settings.shadow).toBe(0);
+    await recipes.save();
+    expect(await db.all("recipes")).toHaveLength(1);
+  });
+
+  it("お気に入りは、ほかのタブで変えた設定に触れない", async () => {
+    await recipes.duplicate();
+    const [item] = mine();
+    const [first] = await db.all("recipes");
+    if (!item || !first) throw new Error("保存されていない");
+    const settings = { ...first.settings, highlight: 1 };
+    await db.put("recipes", { ...first, settings, updatedAt: first.updatedAt + 1 });
+    await recipes.favorite(item);
+    expect((await db.all("recipes"))[0]).toMatchObject({ settings, favorite: true });
+  });
+
+  it("削除したあとの編集は、削除を取り消しても残る", async () => {
+    await recipes.duplicate();
+    const [item] = mine();
+    if (!item) throw new Error("保存されていない");
+    recipes.set({ ...recipes.settings, color: 1 });
+    await recipes.remove(item);
+    recipes.set({ ...recipes.settings, color: 3 });
+    notices.current?.action?.run();
+    await vi.waitFor(() => expect(mine()).toHaveLength(1));
+    expect(recipes.settings.color).toBe(3);
+    expect(recipes.source?.id).toBe(item.id);
   });
 
   it("次の編集をしたら、前の編集を戻す知らせは消える", () => {
@@ -143,7 +206,7 @@ describe("カメラへの転送", () => {
   it("バックアップを保存できなければ、カメラに何も書かない", async () => {
     const device = plug({ firmware: "4.32" });
     await camera.connect(false);
-    vi.spyOn(db, "put").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
+    vi.spyOn(db, "begin").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
     await camera.put(2, "TEST", { ...DEFAULTS, color: 3 });
     expect(device.writes.filter(({ data }) => data.length > 0 && camera.slots.length > 0)).toHaveLength(0);
     expect(camera.phase).toBe("ready");
@@ -218,6 +281,71 @@ describe("カメラへの転送", () => {
     expect(camera.result).toMatchObject({ kind: "locked", props: ["dr"] });
     expect(camera.pending).toEqual([]);
     expect(device.writes).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("あとからほかのタブで途中で止まっても、つなげば案内し、戻す先を上書きしない", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32" });
+    const before = structuredClone(first.slots);
+    const slots = sampleSlots();
+    slots[2].values.color = 30;
+    // もう 1 つのタブが、開いたあとに残した記録
+    const theirs = { id: "theirs", model: "X-T5", firmware: "4.32", takenAt: 1, slots: before };
+    await db.begin({ ...theirs, reason: { kind: "written", slot: 3, name: "X", half: false } }, 3);
+    const device = plug({ firmware: "4.32", slots });
+    await camera.connect(false);
+    expect(camera.pending).toMatchObject([{ slot: 3, backupId: "theirs" }]);
+    const half = camera.slots[2];
+    if (!half) throw new Error("読めていない");
+    await camera.check(half);
+    expect(camera.result?.kind).toBe("checked");
+    expect(await db.all("pending")).toMatchObject([{ slot: 3, backupId: "theirs" }]);
+    await camera.restore(3, "theirs");
+    expect(device.slots[2]).toEqual(before[2]);
+    expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("書く前にやめたときは、しるしを残さない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    const begin = db.begin.bind(db);
+    vi.spyOn(db, "begin").mockImplementationOnce(async (...args) => {
+      device.slots[1].values.color = 30;
+      return begin(...args);
+    });
+    await camera.put(2, "TEST", DEFAULTS);
+    expect(camera.problem ?? camera.result?.kind).toBe("protocol");
+    expect(device.writes).toEqual([]);
+    expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("ほかの機種のバックアップは、書きもどさない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await db.put("backups", { id: "x-h2", model: "X-H2", firmware: "5.20", takenAt: 2, slots: sampleSlots() });
+    await camera.connect(false);
+    expect(camera.isChecked).toBe(true);
+    await camera.restore(2, "x-h2");
+    expect(device.writes).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("バックアップは削除でき、取り消せる。書きかけを戻すためのものは消せない", { timeout: 20_000 }, async () => {
+    plug({ firmware: "4.32", refuse: "clarity" });
+    await camera.connect(false);
+    await camera.put(3, "HALF", half);
+    const needed = camera.backups.find(({ id }) => id === camera.pending[0]?.backupId);
+    const other = camera.backups.find(({ id }) => id !== needed?.id);
+    if (!needed || !other) throw new Error("バックアップがない");
+    const count = camera.backups.length;
+    await camera.removeBackup(needed);
+    expect(camera.backups).toHaveLength(count);
+    await camera.removeBackup(other);
+    expect(await db.all("backups")).toHaveLength(count - 1);
+    notices.act();
+    await vi.waitFor(async () => expect(await db.all("backups")).toHaveLength(count));
+    await camera.ignorePending(3);
     await camera.disconnect();
   });
 });

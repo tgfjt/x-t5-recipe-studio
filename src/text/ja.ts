@@ -1,8 +1,9 @@
-import type { SettingProp } from "../camera/properties.ts";
+import type { SlotProp } from "../camera/properties.ts";
 import type { CameraProblem } from "../camera/usb.ts";
 import type { PhotoProblem } from "../photo/load.ts";
 import type { DynamicRange, Filter, Grain, Level, Priority, Settings, Sim, WhiteBalance } from "../recipe/settings.ts";
 
+// X-T5 の途中で行が変わらないように、ハイフンのあとに改行しない印（U+2060）を入れている
 const sims: Record<Sim, string> = {
   provia: "PROVIA/スタンダード",
   velvia: "Velvia/ビビッド",
@@ -102,7 +103,7 @@ const problems: Record<CameraProblem, { title: string; body: string }> = {
   },
   cancelled: {
     title: "カメラは選ばれませんでした",
-    body: "一覧にX-T5が出ないときは、USBケーブルと接続モードを確かめてください。",
+    body: "一覧にX-\u2060T5が出ないときは、USBケーブルと接続モードを確かめてください。",
   },
   "in-use": {
     title: "ほかのアプリがカメラを使っています",
@@ -112,7 +113,7 @@ const problems: Record<CameraProblem, { title: string; body: string }> = {
     title: "カメラの接続モードが違います",
     body: "カメラの「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選び、つなぎなおしてください。",
   },
-  "not-fujifilm": { title: "FUJIFILMのカメラではありません", body: "X-T5をつないで、もう一度選んでください。" },
+  "not-fujifilm": { title: "FUJIFILMのカメラではありません", body: "X-\u2060T5をつないで、もう一度選んでください。" },
   timeout: {
     title: "カメラの返事が止まりました",
     body: "カメラの電源を入れなおしてから、つなぎなおしてください。",
@@ -131,7 +132,7 @@ const problems: Record<CameraProblem, { title: string; body: string }> = {
   },
   forbidden: {
     title: "この操作は止めました",
-    body: "X-T5で確かめられていない書きこみなので、カメラには送っていません。",
+    body: "X-\u2060T5で確かめられていない書きこみなので、カメラには送っていません。",
   },
 };
 
@@ -200,6 +201,7 @@ export const ja = {
     dragHint: "ドラッグで場所を変えられます",
     recipes: "レシピを帯で比べる",
     step: "間隔",
+    axes: { shift: "横がR、縦がB", tint: "横がWC、縦がMG" },
     less: (name: string) => `${name}を1段下げる`,
     more: (name: string) => `${name}を1段上げる`,
   },
@@ -259,7 +261,8 @@ export const ja = {
       "not-recipes": "試し焼きのレシピではないファイルです。",
       "newer-version": "新しい版の試し焼きで書き出されたファイルです。",
       empty: "ファイルにレシピが入っていません。",
-      "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}がX-T5にない値なので、読みこみをやめました。`,
+      "bad-value": (recipe: string, key: string) =>
+        `「${recipe}」の${key}がX-\u2060T5にない値なので、読みこみをやめました。`,
     },
     storageFailed: "ブラウザに保存できませんでした。空き容量を確かめてください。",
     storageBlocked:
@@ -272,10 +275,10 @@ export const ja = {
     close: "閉じる",
     steps: [
       "カメラの「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
-      "X-T5をUSBケーブルでパソコンにつなぎ、電源を入れます。",
-      "下のボタンを押し、出てきた一覧からX-T5を選びます。",
+      "X-\u2060T5をUSBケーブルでパソコンにつなぎ、電源を入れます。",
+      "下のボタンを押し、出てきた一覧からX-\u2060T5を選びます。",
     ],
-    connect: "X-T5を選ぶ",
+    connect: "X-\u2060T5を選ぶ",
     simulate: "模擬カメラで試す",
     simulated: "模擬カメラ",
     simulatedNote: "画面の中だけの模擬カメラです。実機には何も送りません。",
@@ -285,7 +288,7 @@ export const ja = {
     disconnect: "接続を終える",
     firmware: (version: string) => `ファームウェア ${version}`,
     unsupported: (model: string) => `${model}には書きこみません`,
-    unsupportedBody: "読み書きの対象はX-T5だけです。この機種の登録には触れていません。",
+    unsupportedBody: "読み書きの対象はX-\u2060T5だけです。この機種の登録には触れていません。",
     slots: "カスタム登録 C1〜C7",
     noName: "名前なし",
     now: (slot: string) => `今の${slot}`,
@@ -304,8 +307,8 @@ export const ja = {
     hiddenDr: (slot: string) =>
       `今の${slot}はDレンジ優先が有効で、その間はダイナミックレンジを読めません。レシピを入れたあと元に戻しても、ダイナミックレンジだけは入れたレシピの値になります。`,
     tintNotSent: (value: string) =>
-      `モノクロームカラーは、X-T5で書きこみを確かめられていないので送りません。入れたあと、カメラで${value}に設定してください。`,
-    customWb: "カスタムホワイトバランスは、X-T5に登録されている値がそのまま使われます。",
+      `モノクロームカラーは、X-\u2060T5で書きこみを確かめられていないので送りません。入れたあと、カメラで${value}に設定してください。`,
+    customWb: "カスタムホワイトバランスは、X-\u2060T5に登録されている値がそのまま使われます。",
     firstTitle: "最初に1回、書きこみを確かめます",
     firstBody: (slot: string) =>
       `このカメラとファームウェアの組み合わせには、まだ書きこんでいません。${slot}の今の内容を同じ値のまま書きもどし、読みなおして変わらないことを確かめます。`,
@@ -320,14 +323,19 @@ export const ja = {
     restored: (slot: string) => `${slot}を元に戻しました`,
     restore: (slot: string) => `${slot}を書く前に戻す`,
     mismatch: (slot: string) => `${slot}に、書いた値と違うところがあります`,
+    mismatchOthers: "ほかの登録が変わっています",
     mismatchBody: (names: string) => `違っていた項目: ${names}`,
+    mismatchOnCamera: (names: string) => `${names}は、このアプリからは書けません。カメラで設定してください。`,
+    mismatchElsewhere: (slots: string) =>
+      `書いていない${slots}の中身が変わっています。「バックアップ」から、書く前の内容に戻せます。`,
     interrupted: (slot: string) => `${slot}への書きこみが途中で止まりました`,
     interruptedBody: (slot: string) =>
       `${slot}の中身は、書きかけの状態かもしれません。書く前の内容は保存してあります。`,
     restoreNow: "下のボタンで元に戻せます。",
-    restoreLater: "X-T5をつなぐと元に戻せます。",
+    restoreLater: "X-\u2060T5をつなぐと元に戻せます。",
+    pendingLater: (when: string) => `X-\u2060T5をつなぐと、${when}に保存した内容へ戻せます。`,
     pending: (slot: string) => `${slot}への前回の書きこみが、途中で止まったままです`,
-    pendingBody: (when: string) => `${when}に保存した内容へ戻せます。`,
+    pendingBody: (when: string) => `書いたときと同じカメラなら、${when}に保存した内容へ戻せます。`,
     ignore: "このままにする",
     reconnect: "つなぎなおす",
     backups: "バックアップ",
@@ -342,13 +350,15 @@ export const ja = {
     fromFile: "ファイルから読みこみ",
     noBackups: "書きこむときに、自動で保存します。",
     downloadBackup: "ファイルに保存",
+    removeBackup: "削除",
+    backupRemoved: "バックアップを1つ削除しました",
     loadBackup: "ファイルから読みこむ",
     badBackup: "試し焼きのバックアップではないファイルです。",
-    otherModel: (model: string) => `${model}のバックアップなので、X-T5には戻せません。`,
+    otherModel: (model: string) => `${model}のバックアップなので、X-\u2060T5には戻せません。`,
     restoreFrom: (slot: string) => `${slot}をこの内容に戻す`,
     develop: "カメラで現像",
-    developHint: "表示中のRAFをX-T5へ送り、カメラ自身に現像させて、ブラウザの近似と見比べます。",
-    developNeedsRaf: "X-T5で撮ったRAFを開くと使えます。",
+    developHint: "表示中のRAFをX-\u2060T5へ送り、カメラ自身に現像させて、ブラウザの近似と見比べます。",
+    developNeedsRaf: "X-\u2060T5で撮ったRAFを開くと使えます。",
     developStages: {
       sending: "RAFをカメラへ送っています",
       developing: "カメラが現像しています",
@@ -376,7 +386,11 @@ export const ja = {
       noise: settings.noise,
       grain: settings.grain,
       skin: settings.skin,
-    } satisfies Record<SettingProp | "name", string>,
+      imageSize: "画像サイズ",
+      imageQuality: "画質モード",
+      lensModulation: "点像復元処理",
+      colorSpace: "色空間",
+    } satisfies Record<SlotProp, string>,
     problems,
   },
   about: {
@@ -384,7 +398,7 @@ export const ja = {
     items: [
       {
         name: "フィルムシミュレーション",
-        body: "X100VI（ファームウェア1.32、ISO125、DR100%）の実測値で描いています。X-T5と同じ世代のセンサーと画像処理エンジンですが、X-T5を測った値ではありません。",
+        body: "X100VI（ファームウェア1.32、ISO125、DR100%）の実測値で描いています。X-\u2060T5と同じ世代のセンサーと画像処理エンジンですが、X-\u2060T5を測った値ではありません。",
       },
       {
         name: "そのほかの設定",
@@ -404,7 +418,7 @@ export const ja = {
       },
       {
         name: "カメラと同じ結果を見る",
-        body: "X-T5をつないでRAFを開き、「カメラで現像」を使います。カメラ自身が現像した画像が届き、ブラウザでの近似と並べて見られます。",
+        body: "X-\u2060T5をつないでRAFを開き、「カメラで現像」を使います。カメラ自身が現像した画像が届き、ブラウザでの近似と並べて見られます。",
       },
     ],
     privacy: "写真とレシピはこのブラウザの中だけで扱い、どこにも送信しません。",
