@@ -164,6 +164,11 @@ const steps = {
     await shiftR.focus();
     await page.keyboard.press("Home");
     ok((await value(page, "shift")).startsWith("R −9"), "WBシフトをキーで動かせない");
+    // 矢印の向きと点の動く向きがそろい、フォーカスもその軸へ移る
+    await page.keyboard.press("ArrowUp");
+    ok(await page.evaluate(() => document.activeElement.ariaLabel === "WBシフト B"), "上の矢印で縦の軸に移らない");
+    ok((await value(page, "shift")).startsWith("R −9"), "上の矢印で横の値が動く");
+    await page.keyboard.press("ArrowDown");
     // キーボードだけで、値を並べて選ぶ
     await page.locator('[data-key="shadow"]').focus();
     await page.keyboard.press("Enter");
@@ -682,7 +687,10 @@ const steps = {
     // 撮影時のWBシフトもそろえる
     for (const [at, steps] of shiftOf(await readFile(process.env.RAF)).entries()) {
       await range(page, "shift").nth(at).focus();
-      for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "ArrowRight" : "ArrowLeft");
+      for (let i = 0; i < Math.abs(steps); i++)
+        await page.keyboard.press(
+          (at === 0 ? ["ArrowLeft", "ArrowRight"] : ["ArrowDown", "ArrowUp"])[Number(steps > 0)],
+        );
     }
     console.log(`  ${await value(page, "shift")}`);
     await stageReady(page);
@@ -987,6 +995,22 @@ const steps = {
       }),
       "戻せない知らせが見えない",
     );
+    // バックアップから戻した知らせは、見出しから見える。ボタンは、その復元を取り消すものだと分かる
+    const saves = page.locator(".backups li", { hasText: "登録する前" }).last();
+    await saves.getByRole("combobox", { name: "戻す登録先" }).selectOption("2");
+    await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
+    const restored = page.locator(".message h3", { hasText: "C2をバックアップの設定に戻しました" });
+    await restored.waitFor({ timeout: 20_000 });
+    await pause(page, 700);
+    ok(
+      await restored.evaluate((item) => {
+        const { left, top, height } = item.getBoundingClientRect();
+        return item.contains(document.elementFromPoint(left + 40, top + height / 2));
+      }),
+      "戻した知らせの見出しが隠れる",
+    );
+    await page.screenshot({ path: `${SHOTS}/camera-restored.png` });
+    await page.getByRole("button", { name: "C2の復元を取り消す" }).waitFor();
     return page;
   },
 

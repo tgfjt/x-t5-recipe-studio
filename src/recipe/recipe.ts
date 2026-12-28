@@ -141,12 +141,17 @@ export function writeRecipeFile(recipes: ReadonlyArray<Recipe>): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
-/** 一覧の検索。語を空白で区切ると、すべての語を含むものだけを残す */
-export function matches(names: ReadonlyArray<string>, words: string): boolean {
-  const haystack = names.join(" ").normalize("NFKC").toLowerCase();
-  return words
+/** 検索では、全角と半角、大文字と小文字、ひらがなとカタカナを区別しない */
+const fold = (text: string): string =>
+  text
     .normalize("NFKC")
     .toLowerCase()
+    .replaceAll(/[\u3041-\u3096]/g, (kana) => String.fromCodePoint((kana.codePointAt(0) ?? 0) + 0x60));
+
+/** 一覧の検索。語を空白で区切ると、すべての語を含むものだけを残す */
+export function matches(names: ReadonlyArray<string>, words: string): boolean {
+  const haystack = fold(names.join(" "));
+  return fold(words)
     .split(/[\s#]+/)
     .every((word) => haystack.includes(word));
 }

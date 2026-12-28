@@ -312,7 +312,7 @@ export const ja = {
     take: (slot: string) => `${slot}の設定を新しいレシピとして保存`,
     taken: (name: string) => `「${name}」を新しいレシピとして保存しました`,
     unknownValues: (names: string) =>
-      `${names}は、このアプリが対応していない値です。プレビューとレシピでは、標準の値に置き換えられます。`,
+      `カメラの${names}に、このアプリが対応していない値が設定されています。プレビューとレシピでは、標準の値に置き換えられます。`,
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
     drLocked: (slot: string) =>
@@ -321,7 +321,7 @@ export const ja = {
       `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラで${slot}を登録し直してから、接続し直してください。`,
     cannotPut: (slot: string) => `${slot}に登録できません`,
     unwritableValues: (names: string) =>
-      `バックアップの${names}は、このアプリでは登録できない値です。カメラで設定してください。`,
+      `バックアップの${names}には、このアプリで登録できない値が入っています。カメラで設定してください。`,
     notRestored: (slot: string) => `${slot}をバックアップの設定に戻せません`,
     unwritableName: (name: string) =>
       `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変更されていません。`,
@@ -361,6 +361,10 @@ export const ja = {
     },
     restored: (slot: string) => `${slot}をバックアップの設定に戻しました`,
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
+    undoRestore: (slot: string) => `${slot}の復元を取り消す`,
+    decideFirst: (slot: string) =>
+      `${slot}への前回の登録が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「元に戻さずに続ける」を選択してください。`,
+    untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
     mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}の設定も変わりました`,
@@ -408,7 +412,7 @@ export const ja = {
       checked: (slot: string) => `${slot}の登録テストの前`,
       renamed: (slot: string, name: string) => `${slot}の登録名を「${name}」に変更する前`,
     },
-    half: (slot: string) => `${slot}は一部の設定だけが変わった状態です`,
+    half: (slot: string) => `${slot}への登録が正しく終わらなかった後の設定です`,
     fromFile: "ファイルから読み込み",
     noBackups: "カメラに登録する前に、自動で保存されます。",
     downloadBackup: "ファイルに保存",
@@ -565,7 +569,7 @@ export const ja = {
     snow: "晴れた雪原",
     neon: "夜のネオン",
     square: "曇り空の旧市街",
-    forest: "針葉樹の林道",
+    forest: "森の中の山道",
     pizza: "焼きたてのピザ",
     dog: "白い犬",
     shore: "波の荒い海岸",

@@ -16,6 +16,21 @@
   const max = $derived(RANGES[x].max);
   const place = (value: number) => 50 + (value / max) * 50;
 
+  /** 操作中の軸。矢印は向きで軸が決まるので、点は押した向きに動く */
+  let active: NumericKey | null = $state(null);
+  let inputs: Partial<Record<NumericKey, HTMLInputElement>> = $state({});
+  function steer(event: KeyboardEvent): void {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[event.key];
+    if (!step || event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    const key = event.key === "ArrowLeft" || event.key === "ArrowRight" ? x : y;
+    const { min, max: most } = RANGES[key];
+    recipes.set({ ...settings, [key]: Math.min(most, Math.max(min, settings[key] + step)) }, key);
+    inputs[key]?.focus();
+  }
+
   let area: HTMLElement;
   function pick(event: PointerEvent): void {
     const box = area.getBoundingClientRect();
@@ -45,11 +60,15 @@
   >
     <i style:left="{place(settings[x])}%" style:top="{100 - place(settings[y])}%"></i>
   </div>
-  <span class="x" aria-hidden="true">{names[0]}</span>
-  <span class="y" aria-hidden="true">{names[1]}</span>
+  <span class={["x", { active: active === x }]} aria-hidden="true">{names[0]}</span>
+  <span class={["y", { active: active === y }]} aria-hidden="true">{names[1]}</span>
   {#each [x, y] as key (key)}
     <input
       class="visually-hidden"
+      bind:this={inputs[key]}
+      onfocus={() => (active = key)}
+      onblur={() => (active = null)}
+      onkeydown={steer}
       type="range"
       min={RANGES[key].min}
       max={RANGES[key].max}
@@ -99,6 +118,13 @@
     color: var(--quiet);
     font-size: 11px;
     line-height: 16px;
+  }
+  /* キーボードで操作している軸 */
+  .pad:has(input:focus-visible) .active {
+    color: var(--ink);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   /* 横の軸の名前は右の端、縦の軸の名前は上の端。どちらも＋の側 */
   .x {

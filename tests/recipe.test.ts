@@ -83,6 +83,7 @@ describe("検索", () => {
     expect(matches(names, "alley")).toBe(true);
     expect(matches(names, "velvia 雨")).toBe(true);
     expect(matches(names, "velvia 晴")).toBe(false);
+    expect(matches(["クラシッククローム"], "くらしっく")).toBe(true);
   });
 });
 

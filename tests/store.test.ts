@@ -463,6 +463,61 @@ describe("カメラへの転送", () => {
     await camera.disconnect();
   });
 
+  it("中断したままの枠には、戻すか戻さないかを選ぶまで書けない", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });
+    await camera.connect(false);
+    await camera.put(3, "HALF", half, "テスト");
+    const original = camera.pending[0]?.backupId ?? "";
+    // 中断のあとに、カメラで登録し直した
+    const { slots } = first;
+    slots[2].name = "MY NEW ONE";
+    slots[2].values.color = 30;
+    const now = structuredClone(slots);
+    await db.put("backups", { id: "older", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() });
+    const device = plug({ firmware: "4.32", slots });
+    await camera.connect(false);
+    await camera.put(3, "AGAIN", DEFAULTS, "テスト");
+    await camera.rename(camera.slots[2], "RENAMED");
+    await camera.restore(3, "older");
+    expect(device.writes).toEqual([]);
+    expect(camera.pending).toMatchObject([{ slot: 3, backupId: original }]);
+    // 戻さずに続ければ、「変更前」は登録し直した内容になる
+    await camera.ignorePending(3);
+    await camera.put(3, "AGAIN", DEFAULTS, "テスト");
+    expect(camera.result?.kind).toBe("written");
+    if (camera.result?.kind === "written") await camera.restore(3, camera.result.backupId);
+    expect(device.slots).toEqual(now);
+    await camera.disconnect();
+  });
+
+  it("登録名を元に戻すときは、名前だけを書く", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    const before = structuredClone(device.slots);
+    await camera.connect(false);
+    await camera.rename(camera.slots[2], "RENAMED");
+    expect(device.slots[2].name).toBe("RENAMED");
+    const count = device.writes.length;
+    if (camera.result?.kind === "renamed") await camera.restore(3, camera.result.backupId);
+    expect(device.writes).toHaveLength(count + 1);
+    expect(device.slots).toEqual(before);
+    expect(camera.result).toMatchObject({ kind: "restored", undone: "name" });
+    await camera.disconnect();
+  });
+
+  it("書きはじめる前に抜けたら、カメラの設定が変わっていないと分かる", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    const begin = db.begin.bind(db);
+    vi.spyOn(db, "begin").mockImplementationOnce(async (...args) => {
+      device.unplug();
+      return begin(...args);
+    });
+    await camera.put(2, "TEST", DEFAULTS, "テスト");
+    expect(device.writes).toEqual([]);
+    expect(camera.untouched).toBe(2);
+    expect(camera.pending).toEqual([]);
+  });
+
   it("書けない枠だったときは、書きかけの印を残さない", { timeout: 20_000 }, async () => {
     const device = plug({ firmware: "4.32" });
     await camera.connect(false);

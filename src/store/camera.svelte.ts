@@ -99,6 +99,8 @@ class CameraStore {
   readonly pending: Array<PendingWrite> = $derived(this.#isElsewhere && !this.simulated ? [] : this.#marks);
   #checked: Array<string> = $state([]);
   readonly isChecked: boolean = $derived(this.info !== null && this.#checked.includes(this.#identity()));
+  /** 書きはじめる前に接続が切れた登録先 */
+  untouched: number | null = $state(null);
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
 
   #camera: Camera | null = null;
@@ -279,6 +281,8 @@ class CameraStore {
     const name = recipe || (typeof target === "number" ? "" : target.name);
     this.job = { kind: purpose, slot, recipe };
     this.result = null;
+    this.untouched = null;
+    this.untouched = null;
     this.problem = null;
     this.progress = { done: 0, total: 15 };
     const wasPending = this.pending.some((item) => item.slot === slot);
@@ -344,9 +348,11 @@ class CameraStore {
         this.phase = "ready";
       } else if (error instanceof CameraError && error.problem !== "refused") {
         this.#drop(error.problem);
+        this.untouched = slot;
       } else {
         this.phase = "ready";
         this.problem = error instanceof CameraError ? error.problem : null;
+        this.untouched = slot;
       }
     } finally {
       release();
@@ -390,14 +396,14 @@ class CameraStore {
   /** recipe は、画面に出すレシピの名前 */
   async put(number: number, name: string, settings: Settings, recipe: string): Promise<void> {
     // ダイナミックレンジの AUTO は書けない。黙って抜かずに止める
-    if (!this.isChecked || (settings.dr === "auto" && settings.priority === "off")) {
+    if (!this.isChecked || this.isUnfinished(number) || (settings.dr === "auto" && settings.priority === "off")) {
       return;
     }
     await this.#write({ number, name, values: encodeSettings(settings) }, "written", { recipe });
   }
 
   async rename(slot: Slot, name: string): Promise<void> {
-    if (!this.isChecked) {
+    if (!this.isChecked || this.isUnfinished(slot.number)) {
       return;
     }
     await this.#write({ number: slot.number, name, values: {} }, "renamed");
@@ -412,14 +418,15 @@ class CameraStore {
     if (
       saved &&
       backup?.model === this.info?.model &&
-      (own || (this.isChecked && unrestorable(saved.values).length === 0))
+      (own || (this.isChecked && !this.isUnfinished(number) && unrestorable(saved.values).length === 0))
     ) {
       if (!isCameraName(saved.name)) {
         this.result = { kind: "unwritable", slot: number, name: saved.name };
         return;
       }
       const isRename = this.result?.kind === "renamed" && own;
-      await this.#write(saved, "restored", { undone: isRename ? "name" : own ? "all" : null });
+      const target = isRename ? { number, name: saved.name, values: {} } : saved;
+      await this.#write(target, "restored", { undone: isRename ? "name" : own ? "all" : null });
     }
   }
 
@@ -445,7 +452,18 @@ class CameraStore {
     return (this.backups.find(({ id }) => id === backupId)?.takenAt ?? 0) < this.#connectedAt;
   }
 
+  /**
+   * 途中で止まったままの枠。元に戻すか、戻さずに続けるかを選ぶまで、新しい内容は書かせない。
+   * 書いてしまうと、「変更前」が中断の前なのか、今回の登録の前なのか決まらなくなる
+   */
+  isUnfinished(slot: number): boolean {
+    return this.pending.some((item) => item.slot === slot);
+  }
+
   async ignorePending(slot: number): Promise<void> {
+    if (this.result?.slot === slot) {
+      this.result = null;
+    }
     await this.#settle(slot);
   }
 

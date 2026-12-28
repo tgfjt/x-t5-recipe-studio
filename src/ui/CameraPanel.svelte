@@ -114,7 +114,7 @@
 
 <section class="panel" aria-label={text.title} bind:this={panel}>
   <header>
-    <h2>{info ? info.model : text.title}</h2>
+    <h2>{info ? (camera.simulated ? text.simulated : info.model) : text.title}</h2>
     <button class="icon" aria-label={text.close} title={text.close} onclick={() => ui.openCamera()}>
       <Icon name="close" />
     </button>
@@ -122,7 +122,7 @@
 
   {#if info}
     <div class="about">
-      <span>{camera.simulated ? text.simulated : text.firmware(info.firmware)}</span>
+      <span>{camera.simulated ? info.model : text.firmware(info.firmware)}</span>
       <button class="plain" disabled={camera.busy} onclick={() => camera.disconnect()}>{text.disconnect}</button>
       {#if camera.simulated}<p class="hint">{text.simulatedNote}</p>{/if}
     </div>
@@ -138,6 +138,7 @@
     {#if problem}
       <div class="message" role="alert" tabindex="-1" {@attach show}>
         <h3><Icon name="warning" />{text.problems[problem].title}</h3>
+        {#if camera.untouched !== null}<p>{text.untouched(c(camera.untouched))}</p>{/if}
         <p>{text.problems[problem].body}</p>
       </div>
     {/if}
@@ -200,6 +201,7 @@
                 >
                   {text.restore(c(item.slot))}
                 </button>
+                <button class="plain" onclick={() => camera.ignorePending(item.slot)}>{text.ignore}</button>
               {/each}
             {/if}
           {:else if result.kind === "interrupted"}
@@ -235,8 +237,17 @@
               disabled={camera.busy}
               onclick={() => camera.restore(number, backupId)}
             >
-              {(result.kind === "renamed" ? text.restoreName : text.restore)(at)}
+              {(result.kind === "renamed"
+                ? text.restoreName
+                : result.kind === "restored"
+                  ? text.undoRestore
+                  : text.restore)(at)}
             </button>
+            {#if camera.isUnfinished(number)}
+              <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>
+                {text.ignore}
+              </button>
+            {/if}
           {/if}
         </div>
       {/key}
@@ -358,6 +369,7 @@
                   <p class={["hint", { bad: !nameOk }]} id="name-hint">
                     {nameOk ? text.nameHint : badCharacters ? text.nameBad(badCharacters) : text.nameEmpty}
                   </p>
+                  {#if camera.isUnfinished(item.number)}<p class="hint bad">{text.decideFirst(c(item.number))}</p>{/if}
                   {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
                   {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
                   {#if tintDiffers(item)}
@@ -369,14 +381,20 @@
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
                   <button
                     class={strength}
-                    disabled={!nameOk || !sendable || lost.length > 0}
+                    disabled={!nameOk || !sendable || lost.length > 0 || camera.isUnfinished(item.number)}
                     onclick={() => camera.put(item.number, name.trim(), recipes.settings, recipes.name)}
                   >
                     {text.put(c(item.number))}
                   </button>
                   <button
                     class="plain"
-                    disabled={!nameOk || name.trim() === item.name || lost.includes("name") || lost.includes("sim")}
+                    disabled={
+                      !nameOk ||
+                      name.trim() === item.name ||
+                      lost.includes("name") ||
+                      lost.includes("sim") ||
+                      camera.isUnfinished(item.number)
+                    }
                     onclick={() => camera.rename(item, name.trim())}
                   >
                     {text.rename(c(item.number))}
@@ -462,11 +480,12 @@
                 <button
                   class="plain"
                   aria-describedby="taken-{backup.id}"
-                  disabled={!canRestore || !camera.isChecked || unwritable.length > 0}
+                  disabled={!canRestore || !camera.isChecked || unwritable.length > 0 || camera.isUnfinished(at)}
                   onclick={() => camera.restore(at, backup.id)}
                 >
                   {text.restoreFrom(c(at))}
                 </button>
+                {#if canRestore && camera.isUnfinished(at)}<p>{text.decideFirst(c(at))}</p>{/if}
                 {#if unwritable.length > 0}<p>{text.unwritableValues(props(unwritable))}</p>{/if}
               </div>
             </li>
@@ -522,6 +541,8 @@
     font-weight: 600;
   }
   .message {
+    /* 上に固定した「登録するレシピ」の下に隠れない位置で止める */
+    scroll-margin-top: 72px;
     display: grid;
     gap: 6px;
     justify-items: start;
@@ -749,9 +770,9 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  /* 25文字までの登録名を、途中で切らずに見せる */
   .back select {
-    flex: 1;
-    min-width: 120px;
+    width: 100%;
     height: 34px;
   }
   .backups li p span {
