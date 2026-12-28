@@ -987,6 +987,63 @@ const steps = {
     return page;
   },
 
+  async 階調(browser) {
+    // 暗い所から白飛びの上まで続く帯を描き、どの設定でも明るさが戻ったり、急に飛んだりしないかを確かめる
+    const page = await open(browser);
+    const seen = await page.evaluate(async () => {
+      const { Developer } = await import("/src/engine/developer.ts");
+      const { loadFilm } = await import("/src/engine/film.ts");
+      const { lookOf } = await import("/src/engine/look.ts");
+      const { toHalf } = await import("/src/photo/pixels.ts");
+      const { DEFAULTS } = await import("/src/recipe/settings.ts");
+      const [width, height] = [1024, 8];
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [width, height];
+      const developer = new Developer(canvas, await loadFilm());
+      const whole = { x: 0, y: 0, width, height };
+      const copy = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+      const result = [];
+      for (const [label, tint] of [
+        ["灰色", [1, 1, 1]],
+        ["橙色", [1, 0.55, 0.3]],
+        ["青", [0.4, 0.6, 1]],
+      ]) {
+        const data = new Uint16Array(width * height * 4);
+        for (let i = 0; i < width * height; i++) {
+          const light = ((i % width) / (width - 1)) ** 2.2 * 4;
+          data.set([...tint.map((part) => toHalf(part * light)), toHalf(1)], i * 4);
+        }
+        const photo = developer.add({ kind: "camera", width, height, data });
+        for (const change of [{}, { dr: "200" }, { dr: "400" }, { priority: "strong" }, { highlight: 4, shadow: 4 }]) {
+          developer.draw(photo, [{ clip: whole, photo: whole, look: lookOf({ ...DEFAULTS, ...change }, 5300) }]);
+          copy.drawImage(canvas, 0, 0);
+          const { data: drawn } = copy.getImageData(0, 0, width, height);
+          const lumas = Array.from({ length: width }, (_, x) => {
+            let sum = 0;
+            for (let y = 0; y < height; y++) {
+              const at = (y * width + x) * 4;
+              sum += 0.21 * drawn[at] + 0.72 * drawn[at + 1] + 0.07 * drawn[at + 2];
+            }
+            return sum / height;
+          });
+          const steps = lumas.slice(1).map((luma, i) => luma - lumas[i]);
+          result.push({
+            label: `${label} ${JSON.stringify(change)}`,
+            back: -Math.min(...steps),
+            jump: Math.max(...steps),
+            range: lumas.at(-1) - lumas[0],
+          });
+        }
+        developer.remove(photo);
+      }
+      return result;
+    });
+    if (process.env.VERBOSE) console.log(seen);
+    const wrong = seen.filter(({ back, jump, range }) => back > 1.5 || jump > 3 || range < 150);
+    ok(wrong.length === 0, `階調が途切れる: ${JSON.stringify(wrong)}`);
+    return page;
+  },
+
   async 比較と拡大(browser) {
     const page = await open(browser);
     await page.keyboard.press("ArrowRight");
@@ -1017,11 +1074,19 @@ const steps = {
     await page.locator(".zoom .percent", { hasText: "100%" }).waitFor();
     await page.keyboard.press("0");
     await page.locator(".zoom .percent", { hasText: `${fit}%` }).waitFor();
+    // 遅い環境でも、動きが止まってから読む
+    const settled = async () => {
+      const seen = [await percent()];
+      while (seen.length < 4 || new Set(seen.slice(-4)).size > 1) {
+        await pause(page, 150);
+        seen.push(await percent());
+      }
+      return seen.at(-1);
+    };
     // 1段ずつ拡大しても、100%をとばさない
     for (let percentNow = fit; percentNow < 100;) {
       await page.keyboard.press("+");
-      await pause(page, 700);
-      percentNow = await percent();
+      percentNow = await settled();
       ok(percentNow <= 100, `拡大が100%で止まらない: ${percentNow}%`);
     }
     await page.keyboard.press("0");
@@ -1144,6 +1209,26 @@ const steps = {
     await page.locator(".slots li > button").nth(2).click();
     await page.getByRole("button", { name: "C3の設定を新しいレシピとして保存" }).click();
     await page.getByText("「PORTRAIT」を新しいレシピとして保存しました").waitFor();
+    // 登録名だけの変更は、レシピの名前ではなく、今の登録名から始める
+    await page.getByRole("button", { name: "C3の登録名だけを変更" }).click();
+    const renaming = page.getByLabel("C3の新しい登録名");
+    ok((await renaming.inputValue()) === "PORTRAIT", "今の登録名から始まらない");
+    await renaming.fill("PORTRAIT B");
+    await page.getByRole("button", { name: "登録名を変更", exact: true }).click();
+    await page.getByText("C3の登録名を変更しました").waitFor({ timeout: 20_000 });
+    ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT B", "登録名だけを変えられない");
+    await page.getByRole("button", { name: "C3の登録名を元に戻す" }).click();
+    await page.getByText("C3の登録名を元に戻しました").waitFor({ timeout: 20_000 });
+    // ダイナミックレンジがAUTOなら、その場で変えて登録に進める
+    await page.keyboard.press("2");
+    await page.getByRole("button", { name: "閉じる", exact: true }).click();
+    await page.locator(".row:has(#label-dr) select").selectOption("auto");
+    await cameraTab(page).click();
+    await page.locator(".slots li > button").nth(2).click();
+    ok(await page.getByRole("button", { name: "C3に登録" }).isDisabled(), "AUTOのまま登録できる");
+    await page.screenshot({ path: `${SHOTS}/camera-dr.png` });
+    await page.getByRole("button", { name: "ダイナミックレンジを200%に変更" }).click();
+    ok(await page.getByRole("button", { name: "C3に登録" }).isEnabled(), "値を変えても登録できない");
     // カメラの画面を開いたままでも、レシピを選べば設定が、新規作成なら名前の欄が出る
     await page.keyboard.press("1");
     await page.locator(".recipes .recipe").nth(3).click();
@@ -1342,7 +1427,7 @@ const steps = {
         OffscreenCanvas.prototype.getContext = original;
       },
     });
-    await page.getByText("WebGL 2を使用できないため").waitFor();
+    await page.getByText("写真を表示できません").waitFor();
     await page.screenshot({ path: `${SHOTS}/no-webgl.png` });
     page.errors = [];
     return page;

@@ -84,7 +84,7 @@ const settings: Record<keyof Settings | "filter" | "shift" | "tint", string> = {
 const problems: Record<CameraProblem, { title: string; body: string }> = {
   "no-webusb": {
     title: "このブラウザではカメラに接続できません",
-    body: "WebUSBに対応した、パソコン版のChromeかEdgeで開いてください。レシピの編集とプレビューは、このブラウザでも使えます。",
+    body: "パソコン版のChromeかEdgeで開いてください。レシピの編集とプレビューは、このブラウザでも使えます。",
   },
   cancelled: {
     title: "カメラが選択されていません",
@@ -319,12 +319,17 @@ export const ja = {
     nameEmpty: "登録名を入力してください",
     put: (slot: string) => `${slot}に登録`,
     rename: (slot: string) => `${slot}の登録名だけを変更`,
+    newName: (slot: string) => `${slot}の新しい登録名`,
+    renameDo: "登録名を変更",
+    putCaution: (slot: string) =>
+      `カメラで${slot}に設定を保存したことがない場合は、先にカメラで保存してください。登録すると画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
     take: (slot: string) => `${slot}の設定を新しいレシピとして保存`,
     taken: (name: string) => `「${name}」を新しいレシピとして保存しました`,
     unknownValues: (names: string) =>
       `カメラの${names}に、このアプリが対応していない値が設定されています。プレビューとレシピでは、標準の値に置き換えられます。`,
     drAuto:
-      "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
+      "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを、次のどれかに変更してください。",
+    drTo: (value: string) => `ダイナミックレンジを${value}に変更`,
     tooOld: (sim: string) =>
       `${sim}の登録には、カメラのファームウェア4.00以降が必要です。ファームウェアを更新するか、別のフィルムシミュレーションを選択してください。`,
     drLocked: (slot: string) =>
@@ -535,7 +540,7 @@ export const ja = {
       },
       {
         name: "RAF",
-        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。ホワイトバランスがAUTOのときは、撮影時の設定に関係なく、カメラがRAFに記録したAUTOの値で表示されます。",
+        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。ホワイトバランスがAUTOのときは、カメラがRAFに記録したAUTOの値で表示されます。その値が記録されていないRAFは、撮影時のホワイトバランスで表示されます。",
       },
       {
         name: "JPEGなどの画像ファイル",
@@ -574,7 +579,7 @@ export const ja = {
   },
   common: { close: "閉じる", dismiss: "メッセージを閉じる", starting: "準備中" },
   fatal: {
-    webgl: "WebGL 2を使用できないため、写真を表示できません",
+    webgl: "写真を表示できません",
     webglBody:
       "Chromeの設定の「システム」で「グラフィック アクセラレーションが使用可能な場合は使用する」をオンにして、このページを開き直してください。",
     film: "色のデータを読み込めませんでした",

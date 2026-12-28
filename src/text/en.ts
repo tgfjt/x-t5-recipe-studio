@@ -262,12 +262,17 @@ export const en: Text = {
     nameEmpty: "Enter a name",
     put: (slot) => `Write to ${slot}`,
     rename: (slot) => `Change only the name of ${slot}`,
+    newName: (slot) => `New name for ${slot}`,
+    renameDo: "Change name",
+    putCaution: (slot) =>
+      `If you have never saved settings to ${slot} on the camera, save them there first. Writing may change its Image Quality, and this app cannot restore it.`,
     take: (slot) => `Save ${slot} as a new recipe`,
     taken: (name) => `Saved “${name}” as a new recipe`,
     unknownValues: (names) =>
       `${names}: this app does not support the value on the camera. The preview and the recipe use the default instead.`,
     drAuto:
-      "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Choose 100%, 200% or 400% in the recipe.",
+      "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Change it to one of these values.",
+    drTo: (value) => `Change Dynamic Range to ${value}`,
     tooOld: (sim) =>
       `${sim} requires camera firmware 4.00 or later. Update the firmware or choose another film simulation.`,
     drLocked: (slot) =>
@@ -459,7 +464,7 @@ export const en: Text = {
     problems: {
       "no-webusb": {
         title: "This browser cannot connect to a camera",
-        body: "Open this page in desktop Chrome or Edge, which support WebUSB. Editing and previewing recipes works here as it is.",
+        body: "Open this page in Chrome or Edge on a computer. Editing and previewing recipes works here as it is.",
       },
       cancelled: {
         title: "No camera was chosen",
@@ -510,7 +515,7 @@ export const en: Text = {
       },
       {
         name: "RAF files",
-        body: "Developed from the sensor data, with midtone brightness matched to the camera JPEG inside the file. Highlights and shadows can differ from the JPEG. With White Balance set to AUTO, the AUTO value the camera recorded in the RAF is used, whatever the setting was when shooting.",
+        body: "Developed from the sensor data, with midtone brightness matched to the camera JPEG inside the file. Highlights and shadows can differ from the JPEG. With White Balance set to AUTO, the AUTO value the camera recorded in the RAF is used. If the RAF has no such value, the white balance it was shot with is used.",
       },
       {
         name: "JPEG and other image files",
@@ -549,7 +554,7 @@ export const en: Text = {
   },
   common: { close: "Close", dismiss: "Dismiss message", starting: "Getting ready" },
   fatal: {
-    webgl: "WebGL 2 is unavailable, so photos cannot be shown",
+    webgl: "Photos cannot be shown",
     webglBody:
       "In Chrome’s settings, open System, turn on “Use graphics acceleration when available”, and reopen this page.",
     film: "The color data could not be loaded",

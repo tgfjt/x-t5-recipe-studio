@@ -117,6 +117,7 @@
     padding: 0 24px;
   }
   .tools h2 {
+    flex: none;
     font-size: 15px;
   }
   .end {

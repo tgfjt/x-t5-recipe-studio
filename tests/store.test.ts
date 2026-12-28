@@ -56,6 +56,17 @@ describe("レシピの管理", () => {
     expect(new Set(recipes.all.map(({ name }) => name)).size).toBe(recipes.all.length);
   });
 
+  it("名前が重なって番号が付いたレシピも、もう一度読み込んで増やさない", async () => {
+    await recipes.duplicate();
+    const [first] = mine();
+    if (!first) throw new Error("保存されていない");
+    const file = parseRecipeFile(writeRecipeFile([{ ...first, settings: { ...first.settings, shadow: 2 } }]));
+    expect((await recipes.import(file))?.added).toHaveLength(1);
+    expect(mine()).toHaveLength(2);
+    expect(await recipes.import(file)).toMatchObject({ added: [], same: 1 });
+    expect(mine()).toHaveLength(2);
+  });
+
   it("ほかのタブで変わったレシピは上書きせず、別のレシピとして保存する", async () => {
     await recipes.duplicate();
     const [first] = await db.all("recipes");

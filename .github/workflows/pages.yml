@@ -26,6 +26,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: pnpm run test
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run walk
       - run: pnpm run build
         env:
           SITE_BASE: /x-t5-recipe-studio/

@@ -47,12 +47,10 @@
     min-height: 46px;
     padding: 6px 24px;
     font-weight: 500;
-    margin-bottom: 14px;
     background: var(--paper);
     border-block: 2px solid var(--ink);
   }
   p + p {
-    margin-top: -14px;
     border-top: 0;
   }
   progress {

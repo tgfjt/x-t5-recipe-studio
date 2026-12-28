@@ -73,6 +73,9 @@ const open = ({ id, builtIn, updatedAt, settings }: Recipe): Draft => ({
 export const presetOf = ({ id }: Recipe): (typeof PRESETS)[number] | undefined =>
   PRESETS.find((preset) => id === BUILT_IN + preset.id);
 
+/** 重なりを避けるために付いた番号を除いた名前 */
+const withoutNumber = (name: string) => name.replace(/ \d+$/, "");
+
 class Recipes {
   #mine: Array<Recipe> = $state([]);
   #marks: Array<string> = $state([]);
@@ -503,7 +506,7 @@ class Recipes {
     this.#announce(recipe, i18n.t.recipe.duplicated(recipe.name));
   }
 
-  /** 名前、タグ、設定が同じレシピ。付属レシピは、別の言語で書き出したものも同じとみなす */
+  /** 名前、タグ、設定が同じレシピ。名前が重なって番号が付いたものも同じとみなす。付属レシピは、別の言語で書き出したものも同じとみなす */
   #same({ name, tags, settings }: RecipeFile["recipes"][number]): Recipe | undefined {
     return this.all.find((recipe) => {
       if (!sameSettings(recipe.settings, settings)) {
@@ -512,7 +515,7 @@ class Recipes {
       const preset = presetOf(recipe);
       return preset
         ? Object.values(TEXTS).some(({ presets }) => presets[preset.id] === name)
-        : recipe.name === name && recipe.tags.join("\n") === localTags(tags).join("\n");
+        : withoutNumber(recipe.name) === withoutNumber(name) && recipe.tags.join("\n") === localTags(tags).join("\n");
     });
   }
 

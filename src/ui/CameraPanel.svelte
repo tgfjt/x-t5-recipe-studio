@@ -21,6 +21,9 @@
   /** カスタム登録で意味が確かめられている、画質モードの値 */
   const IMAGE_QUALITY: Record<number, string> = { 4: "FINE+RAW", 5: "NORMAL+RAW" };
 
+  /** カメラに登録できるダイナミックレンジ */
+  const DR_CHOICES = ["100", "200", "400"] as const;
+
   const t = $derived(i18n.t);
   const text = $derived(t.camera);
   const { phase, info, slot, result, problem, progress } = $derived(camera);
@@ -67,7 +70,19 @@
   const strength = $derived(camera.needsRestore ? "plain" : "primary");
   const canRestore = $derived(info?.supported === true && phase === "ready");
   /** 登録名に使えない文字 */
-  const badCharacters = $derived([...new Set(name)].filter((character) => !isCameraName(character)).join(" "));
+  const badIn = (text: string) => [...new Set(text)].filter((character) => !isCameraName(character)).join(" ");
+  const badCharacters = $derived(badIn(name));
+  /** 登録名だけを変えるときの、新しい名前。レシピの名前ではなく、今の登録名から始める */
+  let renaming: string | null = $state(null);
+  $effect(() => {
+    void camera.selected;
+    void camera.phase;
+    renaming = null;
+  });
+  function startRenaming(now: string): void {
+    renaming = now;
+    void tick().then(() => panel.querySelector<HTMLInputElement>(".renaming input")?.select());
+  }
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
   const told = $derived(
     result?.kind === "mismatch" ? [result.slot, ...result.others] : result?.kind === "interrupted" ? [result.slot] : [],
@@ -413,7 +428,20 @@
               {const held = $derived(camera.untestable(item))}
               <div class="put">
                 {#if item.unknown.length > 0}<p class="hint">{text.unknownValues(props(item.unknown))}</p>{/if}
-                {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
+                {#if !sendable}
+                  <p class="hint bad">{text.drAuto}</p>
+                  <div class="ranges">
+                    {#each DR_CHOICES as dr (dr)}
+                      <button
+                        class="plain"
+                        aria-label={text.drTo(t.ranges[dr])}
+                        onclick={() => recipes.set({ ...recipes.settings, dr })}
+                      >
+                        {t.ranges[dr]}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
                 {#if !camera.isChecked}
                   <h3>{text.firstTitle}</h3>
                   {#if held.length > 0}
@@ -453,6 +481,7 @@
                     <p class="hint">{text.hiddenDr(c(item.number))}</p>
                   {/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
+                  <p class="hint">{text.putCaution(c(item.number))}</p>
                   <button
                     class={strength}
                     disabled={!nameOk || !sendable || tooOld || lost.length > 0 || camera.isUnfinished(item.number)}
@@ -460,19 +489,43 @@
                   >
                     {text.put(c(item.number))}
                   </button>
-                  <button
-                    class="plain"
-                    disabled={
-                      !nameOk ||
-                      name.trim() === item.name ||
-                      lost.includes("name") ||
-                      lost.includes("sim") ||
-                      camera.isUnfinished(item.number)
-                    }
-                    onclick={() => camera.rename(item, name.trim())}
-                  >
-                    {text.rename(c(item.number))}
-                  </button>
+                  {#if renaming === null}
+                    <button
+                      class="plain rename"
+                      disabled={held.includes("name") || held.includes("sim") || camera.isUnfinished(item.number)}
+                      onclick={() => startRenaming(item.name)}
+                    >
+                      {text.rename(c(item.number))}
+                    </button>
+                  {:else}
+                    {const next = $derived(renaming.trim())}
+                    {const isValid = $derived(isCameraName(next) && next !== "")}
+                    {const bad = $derived(badIn(renaming))}
+                    <form
+                      class="renaming"
+                      onsubmit={(event) => {
+                        event.preventDefault();
+                        if (isValid && next !== item.name) void camera.rename(item, next);
+                      }}
+                    >
+                      <label>
+                        <span>{text.newName(c(item.number))}</span>
+                        <input
+                          bind:value={renaming}
+                          maxlength={CAMERA_NAME_MAX}
+                          spellcheck="false"
+                          autocomplete="off"
+                          aria-invalid={!isValid}
+                          aria-describedby="rename-hint"
+                          onkeydown={(event) => isSave(event) || event.key === "Escape" || event.stopPropagation()}
+                        />
+                      </label>
+                      <p class={["hint", { bad: !isValid }]} id="rename-hint">
+                        {isValid ? text.nameHint : bad ? text.nameBad(bad) : text.nameEmpty}
+                      </p>
+                      <button class="plain" disabled={!isValid || next === item.name}>{text.renameDo}</button>
+                    </form>
+                  {/if}
                 {/if}
                 <button class="plain" onclick={() => camera.take(item)}>{text.take(c(item.number))}</button>
               </div>
@@ -802,6 +855,16 @@
     color: var(--ink);
     font-size: 13px;
     font-weight: 500;
+  }
+  .ranges {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .renaming {
+    display: grid;
+    gap: 8px;
+    padding-top: 8px;
   }
   .put {
     display: grid;
