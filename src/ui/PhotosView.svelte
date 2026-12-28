@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { photos } from "../store/photos.svelte.ts";
+  import type { PhotoEntry } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import { PHOTO_TYPES, chooseFiles } from "./files.ts";
@@ -11,6 +13,17 @@
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
+  let list: HTMLUListElement;
+  /** 押したボタンが消えるので、キーボードの位置を、同じ場所に来た写真へ移す */
+  async function remove(entry: PhotoEntry): Promise<void> {
+    const at = photos.all.indexOf(entry);
+    photos.remove(entry);
+    await tick();
+    if (document.activeElement === document.body) {
+      const left = list.querySelectorAll<HTMLElement>(".photo");
+      left[Math.min(at, left.length - 1)]?.focus();
+    }
+  }
 </script>
 
 <section class="photos" aria-label={t.views.photos}>
@@ -26,7 +39,7 @@
     </button>
   </div>
   <div class="scroll" {@attach ui.keepPlace("photos", () => photos.current.id)}>
-    <ul>
+    <ul bind:this={list}>
       {#each photos.all as entry (entry.id)}
         {const name = $derived(photos.nameOf(entry))}
         <li style:--ratio={ratioOf(entry)}>
@@ -47,7 +60,7 @@
               class="icon remove"
               aria-label="{t.photo.remove}: {name}"
               title={t.photo.remove}
-              onclick={() => photos.remove(entry)}
+              onclick={() => remove(entry)}
             >
               <Icon name="close" />
             </button>

@@ -321,7 +321,7 @@ const steps = {
     await page.keyboard.press("Escape");
     // カメラに書かない値は、登録したあとに、カメラで設定する値として残る
     await cameraTab(page).click();
-    await page.getByRole("button", { name: "練習用のカメラで試す" }).click();
+    await page.getByRole("button", { name: "練習用カメラで試す" }).click();
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
     await page.getByRole("button", { name: "C2に登録" }).click({ timeout: 20_000 });
@@ -520,7 +520,7 @@ const steps = {
     await stageReady(page);
     // 画面の練習用カメラでは現像できない。押せない理由が出る
     await cameraTab(page).click();
-    await page.getByRole("button", { name: "練習用のカメラで試す" }).click();
+    await page.getByRole("button", { name: "練習用カメラで試す" }).click();
     await page.getByText("練習用カメラでは使えません").waitFor({ timeout: 15_000 });
     ok(await page.getByRole("button", { name: "カメラで現像", exact: true }).isDisabled(), "練習用カメラで現像できる");
     await page.getByRole("button", { name: "接続を解除" }).click();
@@ -720,8 +720,10 @@ const steps = {
     const mine = page.locator(".photos li:has(.remove)");
     await mine.waitFor();
     // 読み込んでから長くたった写真を外し、取り消せる間に、別のタブを開く
-    await page.locator(".photos .remove").click();
+    await page.locator(".photos .remove").focus();
+    await page.keyboard.press("Enter");
     await mine.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.matches(".photos .photo"));
     const context = page.context();
     await context.addInitScript(() => {
       const { now } = Date;
@@ -1061,7 +1063,7 @@ const steps = {
     const page = await open(browser);
     await cameraTab(page).click();
     await page.screenshot({ path: `${SHOTS}/camera-idle.png` });
-    await page.getByRole("button", { name: "練習用のカメラで試す" }).click();
+    await page.getByRole("button", { name: "練習用カメラで試す" }).click();
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     await page.locator(".slots li > button").nth(2).click();
     ok(await page.locator(".side", { hasText: "今のC3" }).isVisible(), "今の登録と比較できない");
@@ -1411,6 +1413,20 @@ const steps = {
         .catch(async () =>
           ok(false, `${what}: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200))}`),
         );
+    // 保存や取り消しで押したボタンが使えなくなっても、キーボードの位置は残る
+    await range(page, "color").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.locator("footer .plain").focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("を保存しました").first().waitFor();
+    await at("footer .plain", "保存したあと");
+    await range(page, "color").focus();
+    await page.keyboard.press("ArrowRight");
+    const undo = page.locator("footer .icon").first();
+    await undo.focus();
+    for (let i = 0; i < 5 && !(await undo.isDisabled()); i++) await page.keyboard.press("Enter");
+    ok(await undo.isDisabled(), "取り消しきったあとも、取り消せる表示のまま");
+    await at("footer .icon", "取り消したあと");
     for (const last of ["Enter", "Escape"]) {
       for (const key of ["sim", "grain"]) {
         await page.locator(`[data-key="${key}"]`).focus();

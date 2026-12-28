@@ -79,7 +79,7 @@ button {
   border: 0;
   cursor: pointer;
 }
-button:disabled {
+button:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
 }
 
@@ -110,14 +110,14 @@ button.primary {
   color: #fff;
   background: var(--ink);
 }
-button.primary:not(:disabled):hover {
+button.primary:not(:disabled, [aria-disabled="true"]):hover {
   background: #444;
 }
 /* そのほかの操作 */
 button.plain {
   background: var(--fill);
 }
-button.plain:not(:disabled):hover {
+button.plain:not(:disabled, [aria-disabled="true"]):hover {
   background: #dcdcdc;
 }
 /* 入っている切り替え */
@@ -127,7 +127,7 @@ button.plain[aria-pressed="true"]:hover {
   background: var(--ink);
 }
 button.primary:disabled,
-button.plain:disabled {
+button.plain:is(:disabled, [aria-disabled="true"]) {
   color: #767676;
   background: #efefef;
 }
@@ -140,10 +140,10 @@ button.icon {
   height: 32px;
   border-radius: var(--round);
 }
-button.icon:not(:disabled):hover {
+button.icon:not(:disabled, [aria-disabled="true"]):hover {
   background: var(--fill);
 }
-button.icon:disabled {
+button.icon:is(:disabled, [aria-disabled="true"]) {
   color: #a8a8a8;
 }
 
@@ -255,7 +255,7 @@ input[type="search"]::-webkit-search-cancel-button {
   max-width: 240px;
   padding: 6px 12px;
 }
-.actions button:disabled {
+.actions button:is(:disabled, [aria-disabled="true"]) {
   color: #767676;
 }
 .actions button:not(:disabled):hover {

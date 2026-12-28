@@ -6,6 +6,7 @@ import {
   decodeSettings,
   encodeSettings,
   canBeCameraName,
+  READ_ONLY_PROPS,
   isCameraName,
   toCameraName,
   unrestorable,
@@ -38,7 +39,16 @@ export type Result =
   /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけを戻した。null は、選んだバックアップの内容に変えた */
   | { kind: "restored"; slot: number; backupId: string; undone: "all" | "name" | null }
   /** others は、書いていないのに変わっていた登録 */
-  | { kind: "mismatch"; slot: number; backupId: string; during: Purpose; props: Array<SlotProp>; others: Array<number> }
+  | {
+      kind: "mismatch";
+      slot: number;
+      backupId: string;
+      during: Purpose;
+      props: Array<SlotProp>;
+      others: Array<number>;
+      /** 変わったのに、このアプリでは元に戻せない設定 */
+      stuck: Array<{ slot: number; props: Array<SlotProp> }>;
+    }
   | {
       kind: "interrupted";
       slot: number;
@@ -62,6 +72,10 @@ export interface SlotView extends Slot {
 const WRITING = "test-strip.writing";
 
 type Purpose = BackupReason["kind"];
+
+/** 同じカメラから同じ時刻に読み取ったバックアップ */
+const sameBackup = (a: StoredBackup, b: StoredBackup) =>
+  a.takenAt === b.takenAt && JSON.stringify(a.slots) === JSON.stringify(b.slots);
 
 class CameraStore {
   phase: Phase = $state("idle");
@@ -160,6 +174,7 @@ class CameraStore {
 
   async disconnect(): Promise<void> {
     this.result = null;
+    this.untouched = null;
     this.#drop(null);
   }
 
@@ -169,6 +184,7 @@ class CameraStore {
     }
     this.#drop(null);
     this.result = null;
+    this.untouched = null;
     this.simulated = simulated;
     if (!simulated && !this.available) {
       this.problem = "no-webusb";
@@ -353,9 +369,20 @@ class CameraStore {
       } else {
         const { differences } = outcome;
         const props = differences.filter((item) => item.slot === slot).map(({ prop }) => prop);
-        const others = [...new Set(differences.map((item) => item.slot))].filter((number) => number !== slot);
-        this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others };
-        await this.#markMismatch(slot, backupId, purpose, props.length > 0, { slots: others, taken });
+        const slotsOf = (list: typeof differences) => [...new Set(list.map((item) => item.slot))];
+        const others = slotsOf(differences).filter((number) => number !== slot);
+        const isStuck = ({ prop }: { prop: SlotProp }) => prop !== "name" && READ_ONLY_PROPS.has(prop);
+        const stuck = slotsOf(differences.filter(isStuck)).map((number) => ({
+          slot: number,
+          props: differences.filter((item) => item.slot === number && isStuck(item)).map(({ prop }) => prop),
+        }));
+        this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others, stuck };
+        // 戻す操作を残すのは、このアプリで戻せる設定が変わった登録だけ
+        const wrong = slotsOf(differences.filter((item) => !isStuck(item)));
+        await this.#markMismatch(slot, backupId, purpose, wrong.includes(slot), {
+          slots: wrong.filter((number) => number !== slot),
+          taken,
+        });
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
@@ -569,6 +596,9 @@ class CameraStore {
     const put = (list: Array<StoredBackup>) => [...list, backup].toSorted((a, b) => b.takenAt - a.takenAt);
     const drop = (list: Array<StoredBackup>) => list.filter(({ id }) => id !== backup.id);
     const undo = async () => {
+      if (this.backups.some((item) => sameBackup(item, backup))) {
+        return;
+      }
       if (simulated) {
         this.#rehearsed = put(this.#rehearsed);
         return;
@@ -623,12 +653,17 @@ class CameraStore {
         notices.show(t.camera.otherModel(backup.model), { kind: "problem" });
         return;
       }
-      if (this.simulated) {
-        this.#rehearsed = [backup, ...this.#rehearsed];
+      if (this.backups.some((item) => sameBackup(item, backup))) {
+        notices.show(t.camera.backupKnown);
         return;
       }
-      await db.put("backups", backup);
-      this.#kept = [backup, ...this.#kept];
+      if (this.simulated) {
+        this.#rehearsed = [backup, ...this.#rehearsed];
+      } else {
+        await db.put("backups", backup);
+        this.#kept = [backup, ...this.#kept];
+      }
+      notices.show(t.camera.backupLoaded);
     } catch (error) {
       const text = error instanceof BackupFileError ? t.camera.badBackup(file.name) : t.library.storageFailed;
       notices.show(text, { kind: "problem" });
@@ -655,6 +690,7 @@ class CameraStore {
       return;
     }
     this.phase = "developing";
+    this.untouched = null;
     this.problem = null;
     this.result = null;
     const raf = await photos.rafOf(photo).catch(() => null);
@@ -674,7 +710,10 @@ class CameraStore {
       this.developed = { photo: photo.id, recipe, settings, image, skipped };
     } catch (error) {
       const problem = error instanceof CameraError ? error.problem : "protocol";
-      if (problem === "refused" || problem === "forbidden") {
+      if (problem === "forbidden") {
+        this.phase = "ready";
+        notices.show(i18n.t.camera.developForbidden, { kind: "problem" });
+      } else if (problem === "refused") {
         this.phase = "ready";
         this.problem = problem;
       } else {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { CAMERA_NAME_MAX, READ_ONLY_PROPS, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
+  import { CAMERA_NAME_MAX, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
   import type { SlotProp } from "../camera/properties.ts";
   import { camera, suggestCameraName } from "../store/camera.svelte.ts";
   import type { Result, SlotView } from "../store/camera.svelte.ts";
@@ -160,7 +160,9 @@
               {result.props.length > 0
                 ? result.during === "restored"
                   ? text.mismatchRestored(at)
-                  : text.mismatch(at)
+                  : result.during === "checked"
+                    ? text.checkFailed(at)
+                    : text.mismatch(at)
                 : text.mismatchOthers(at, slotNames(result.others))}
             {:else if result.kind === "interrupted"}
               {text.interrupted[result.during](at)}
@@ -184,15 +186,16 @@
               {result.undone !== "name" && camera.hidesDr(result.slot) ? text.restoredExceptDr : text.restoredBody}
             </p>
           {:else if result.kind === "mismatch"}
-            {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
             {const source = $derived(camera.backups.find(({ id }) => id === result.backupId))}
             {const auto = $derived(
               result.props.includes("dr") && source && camera.unwritableIn(source, result.slot).includes("dr"),
             )}
             {#if result.props.length > 0}
-              <p>{(result.during === "restored" ? text.leftBody : text.mismatchBody)(props(result.props))}</p>
+              <p>{text.mismatchBody[result.during === "renamed" ? "written" : result.during](props(result.props))}</p>
             {/if}
-            {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
+            {#each result.stuck as item (item.slot)}
+              <p>{text.mismatchOnCamera(c(item.slot), props(item.props))}</p>
+            {/each}
             {#if auto}<p>{text.drWasAuto}</p>{/if}
             {#if result.props.length === 0}
               <p>{text.matched(at)}</p>
@@ -241,6 +244,7 @@
             canRestore &&
             "backupId" in result &&
             result.kind !== "checked" &&
+            !(result.kind === "mismatch" && !camera.isUnfinished(result.slot) && result.stuck.length > 0) &&
             !(result.kind === "restored" && result.undone)
           }
             {const { slot: number, backupId } = $derived(result)}
@@ -310,7 +314,7 @@
     {#if phase === "idle"}
       {#if camera.available}
         <ol class="steps">
-          {#each text.steps as step, i (i)}<li>{step}</li>{/each}
+          {#each problem === "wrong-mode" ? text.steps.slice(1) : text.steps as step (step)}<li>{step}</li>{/each}
         </ol>
         <p class="caution"><Icon name="warning" />{text.unverified}</p>
         {#if isWindows}

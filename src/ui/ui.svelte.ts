@@ -299,6 +299,9 @@ class Ui {
     if (cause === "other") {
       return pendingTitles.other(`C${slot}`, reason ? `C${reason.slot}` : null);
     }
+    if (cause && kind === "checked") {
+      return i18n.t.camera.checkFailed(`C${slot}`);
+    }
     if (cause && kind === "restored") {
       return i18n.t.camera.mismatchRestored(`C${slot}`);
     }

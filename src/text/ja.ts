@@ -232,6 +232,7 @@ export const ja = {
     favorite: "お気に入り",
     tags: "タグ",
     addTag: "タグを追加",
+    tagName: "タグ名",
     removeTag: (tag: string) => `タグ「${tag}」を削除`,
     menu: "レシピの操作",
     undo: "取り消す",
@@ -294,7 +295,7 @@ export const ja = {
       "下のボタンを押し、表示された一覧からX-\u2060T5を選びます。",
     ],
     connect: "X-\u2060T5を選択",
-    simulate: "練習用のカメラで試す",
+    simulate: "練習用カメラで試す",
     simulated: "練習用カメラ",
     simulatedNote: "練習用カメラです。登録しても、実際のカメラの設定は変わりません。",
     waiting: "ブラウザの一覧でカメラを選択してください",
@@ -323,7 +324,7 @@ export const ja = {
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
     drLocked: (slot: string) =>
-      `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更し、接続し直してください。`,
+      `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更して${slot}に保存し、接続し直してください。`,
     locked: (slot: string, names: string) =>
       `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラでこの設定を別の値に変更して${slot}に保存し、接続し直してください。`,
     cannotPut: (slot: string) => `${slot}に登録できません`,
@@ -384,11 +385,16 @@ export const ja = {
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
     mismatchRestored: (slot: string) => `${slot}に、変更前に戻らなかった設定があります`,
-    leftBody: (names: string) => `戻らなかった設定: ${names}`,
     mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}の設定も変わりました`,
     matched: (slot: string) => `${slot}の設定は、書き込んだ内容と一致しています。`,
-    mismatchBody: (names: string) => `一致しなかった設定: ${names}`,
-    mismatchOnCamera: (names: string) => `${names}は、このアプリでは変更できません。カメラで設定してください。`,
+    checkFailed: (slot: string) => `${slot}の登録テストに失敗しました`,
+    mismatchBody: {
+      written: (names: string) => `書き込んだ内容と一致しない設定: ${names}`,
+      checked: (names: string) => `テストの前後で変わった設定: ${names}`,
+      restored: (names: string) => `戻らなかった設定: ${names}`,
+    },
+    mismatchOnCamera: (slot: string, names: string) =>
+      `${slot}の${names}は、このアプリでは元に戻せません。カメラで${slot}の${names}を確認し、元の値に設定してください。`,
     mismatchElsewhere: (slots: string) => `この書き込みで、${slots}の設定も変わりました。`,
     interrupted: {
       written: (slot: string) => `${slot}への登録が中断されました`,
@@ -447,6 +453,8 @@ export const ja = {
     loadBackup: "ファイルから読み込む",
     badBackup: (file: string) =>
       `「${file}」を読み込めません。X-\u2060T5 Recipe Studioで保存したバックアップを選択してください。`,
+    backupLoaded: "バックアップを読み込みました",
+    backupKnown: "このバックアップは、すでに一覧にあります",
     backupInUse: "このバックアップは、カメラの設定を元に戻すために必要なため、削除できません。",
     otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
     simulatedBackup: "練習用カメラのバックアップです。練習用カメラに接続しているときだけ読み込めます。",
@@ -459,6 +467,8 @@ export const ja = {
     developHint:
       "表示中のRAFをX-\u2060T5で現像し、近似プレビューと並べて比較できます。RAFはUSBでX-\u2060T5に送信されます。",
     developNeedsRaf: "X-\u2060T5で撮影したRAFを読み込むと使えます。",
+    developForbidden:
+      "カメラで現像できません。X-\u2060T5での動作が未確認の設定が含まれているため、現像は中止されました。カメラの設定は変更されていません。",
     developNeedsCamera: "練習用カメラでは使えません。X-\u2060T5を接続すると使えます。",
     developUnreadable: "カメラで現像した画像を表示できません。もう一度「カメラで現像」を押してください。",
     developStages: {

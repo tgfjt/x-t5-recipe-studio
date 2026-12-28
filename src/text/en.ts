@@ -171,6 +171,7 @@ export const en: Text = {
     favorite: "Favorite",
     tags: "Tags",
     addTag: "Add tag",
+    tagName: "Tag name",
     removeTag: (tag) => `Remove tag “${tag}”`,
     menu: "Recipe actions",
     undo: "Undo",
@@ -227,7 +228,7 @@ export const en: Text = {
     title: "Camera",
     open: "Connect camera",
     register: "Write to camera",
-    recipe: "Recipe to write",
+    recipe: "Selected recipe",
     opened: (model) => `${model} connected`,
     openedShort: "Connected",
     close: "Close",
@@ -237,7 +238,7 @@ export const en: Text = {
       "Press the button below and choose X-\u2060T5 from the list.",
     ],
     connect: "Choose X-\u2060T5",
-    simulate: "Try with a practice camera",
+    simulate: "Try the practice camera",
     simulated: "Practice camera",
     simulatedNote: "This is a practice camera. Writing to it does not change a real camera.",
     waiting: "Choose the camera in the browser’s list",
@@ -266,7 +267,7 @@ export const en: Text = {
     drAuto:
       "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Choose 100%, 200% or 400% in the recipe.",
     drLocked: (slot) =>
-      `Dynamic Range in ${slot} is AUTO, so its original settings could not be restored after writing. Set it to 100%, 200% or 400% on the camera, then reconnect.`,
+      `Dynamic Range in ${slot} is AUTO, so its original settings could not be restored after writing. Set it to 100%, 200% or 400% on the camera, save it to ${slot}, then reconnect.`,
     locked: (slot, names) =>
       `${slot} holds values this app cannot write back (${names}), so its original settings could not be restored after writing. On the camera, choose another value, save it to ${slot}, then reconnect.`,
     cannotPut: (slot) => `Cannot write to ${slot}`,
@@ -323,11 +324,16 @@ export const en: Text = {
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
     mismatchRestored: (slot) => `Some settings of ${slot} were not restored`,
-    leftBody: (names) => `Not restored: ${names}`,
     mismatchOthers: (slot, others) => `Writing to ${slot} also changed ${others}`,
     matched: (slot) => `${slot} matches what was written.`,
-    mismatchBody: (names) => `Different: ${names}`,
-    mismatchOnCamera: (names) => `This app cannot write ${names}. Set it on the camera.`,
+    checkFailed: (slot) => `The write test on ${slot} failed`,
+    mismatchBody: {
+      written: (names) => `Different from what was written: ${names}`,
+      checked: (names) => `Changed during the test: ${names}`,
+      restored: (names) => `Not restored: ${names}`,
+    },
+    mismatchOnCamera: (slot, names) =>
+      `This app cannot restore ${names} in ${slot}. Check ${slot} on the camera and set the original value.`,
     mismatchElsewhere: (slots) => `This write also changed ${slots}.`,
     interrupted: {
       written: (slot) => `Writing to ${slot} was interrupted`,
@@ -386,6 +392,8 @@ export const en: Text = {
     backupRemoved: "Deleted one backup",
     loadBackup: "Open a file",
     badBackup: (file) => `“${file}” could not be opened. Choose a backup saved from X-\u2060T5 Recipe Studio.`,
+    backupLoaded: "Backup added",
+    backupKnown: "This backup is already in the list",
     backupInUse: "This backup cannot be deleted because it is needed to restore the camera’s settings.",
     otherModel: (model) => `This backup is from another model (${model}) and cannot be used with the X-\u2060T5.`,
     simulatedBackup:
@@ -399,6 +407,8 @@ export const en: Text = {
     developHint:
       "Sends the open RAF to the X-\u2060T5, lets the camera develop it, and shows the result next to the approximate preview.",
     developNeedsRaf: "Open a RAF taken with an X-\u2060T5 to use this.",
+    developForbidden:
+      "The camera cannot develop this. It includes a setting not confirmed to work on the X-\u2060T5, so developing was canceled. The camera’s settings have not changed.",
     developNeedsCamera: "Not available with the practice camera. Connect the X-\u2060T5 to use this.",
     developUnreadable: "The image developed by the camera could not be shown. Choose Develop in camera again.",
     developStages: {
@@ -511,7 +521,7 @@ export const en: Text = {
     title: "Keyboard shortcuts",
     items: {
       views: "Recipes / Edit / Photos",
-      photo: "Previous / next photo",
+      photo: "Previous / next photo (in Edit)",
       recipe: "Previous / next recipe",
       sims: "Compare film simulations side by side",
       compare: "Compare with the original",

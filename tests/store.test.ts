@@ -540,6 +540,41 @@ describe("カメラへの転送", () => {
     },
   );
 
+  it("このアプリで戻せない設定だけが変わったら、戻す操作を勧めない", { timeout: 20_000 }, async () => {
+    plug({ firmware: "4.32", spill: { slot: 1, prop: "imageQuality", word: 2 } });
+    await camera.connect(false);
+    await camera.put(1, "TEST", half, "テスト");
+    expect(camera.result).toMatchObject({ kind: "mismatch", stuck: [{ slot: 1, props: ["imageQuality"] }] });
+    expect(camera.pending).toHaveLength(0);
+    await camera.disconnect();
+  });
+
+  it("書きはじめる前に止まった知らせは、次の接続に残らない", async () => {
+    camera.untouched = 2;
+    plug({ firmware: "4.32" });
+    await camera.connect(false);
+    expect(camera.untouched).toBeNull();
+    await camera.disconnect();
+  });
+
+  it("同じバックアップを2回読み込んでも、1つだけ残る", async () => {
+    const plain = { model: "X-T5", firmware: "4.32", takenAt: 77, slots: sampleSlots() };
+    const file = () => new File([writeBackupFile(plain)], "backup.json");
+    await camera.loadBackup(file());
+    const count = camera.backups.length;
+    expect(notices.current?.text).toBe(i18n.t.camera.backupLoaded);
+    await camera.loadBackup(file());
+    expect(camera.backups).toHaveLength(count);
+    expect(notices.current?.text).toBe(i18n.t.camera.backupKnown);
+    // 削除したあとに読み込み直してから、削除を取り消しても増えない
+    const [loaded] = camera.backups.filter(({ takenAt }) => takenAt === 77);
+    await camera.removeBackup(loaded);
+    const undo = notices.current?.action;
+    await camera.loadBackup(file());
+    undo?.run();
+    await vi.waitFor(() => expect(camera.backups).toHaveLength(count));
+  });
+
   it("削除の知らせが消えたあとも、次の編集までは戻せる", async () => {
     await recipes.add("消すもの", DEFAULTS, [], (name) => name);
     const [recipe] = mine();
@@ -555,7 +590,7 @@ describe("カメラへの転送", () => {
   });
 
   it("練習用カメラのバックアップは、実際のカメラには読み込めない", { timeout: 20_000 }, async () => {
-    const plain = { model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    const plain = { model: "X-T5", firmware: "4.32", takenAt: 78, slots: sampleSlots() };
     const file = (simulated: boolean) => new File([writeBackupFile(plain, simulated)], "backup.json");
     plug({ firmware: "4.32" });
     await camera.connect(false);

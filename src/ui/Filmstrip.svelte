@@ -88,6 +88,7 @@
     color: var(--quiet);
     font-size: 12px;
     line-height: 16px;
+    text-wrap: balance;
     -webkit-box-orient: vertical;
     line-clamp: 2;
     -webkit-line-clamp: 2;

@@ -111,7 +111,7 @@
   }
   .pad:has(input:focus-visible) .area {
     outline: 2px solid var(--ink);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
   span {
     position: absolute;
@@ -123,8 +123,6 @@
   .pad:has(input:focus-visible) .active {
     color: var(--ink);
     font-weight: 700;
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
   /* 横の軸の名前は右の端、縦の軸の名前は上の端。どちらも＋の側 */
   .x {

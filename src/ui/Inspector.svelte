@@ -202,6 +202,7 @@
           <input
             bind:this={tagInput}
             aria-label={t.recipe.addTag}
+            placeholder={t.recipe.tagName}
             maxlength={TAG_MAX}
             onblur={(event) => finishTag(event.currentTarget.value)}
             onkeydown={(event) => {
@@ -335,12 +336,13 @@
     {/each}
   </div>
 
+  <!-- 押したあとに使えなくなっても、キーボードの位置を失わないように、disabled にしない -->
   <footer>
     <button
       class="icon"
       aria-label={t.recipe.undo}
       title="{t.recipe.undo}  {KEY_NAMES.undo}"
-      disabled={!recipes.canUndo}
+      aria-disabled={!recipes.canUndo}
       onclick={() => recipes.undo()}
     >
       <Icon name="undo" />
@@ -349,12 +351,17 @@
       class="icon"
       aria-label={t.recipe.redo}
       title="{t.recipe.redo}  {KEY_NAMES.redo}"
-      disabled={!recipes.canRedo}
+      aria-disabled={!recipes.canRedo}
       onclick={() => recipes.redo()}
     >
       <Icon name="redo" />
     </button>
-    <button class="plain" title={KEY_NAMES.save} disabled={!recipes.changed && !typing} onclick={() => recipes.save()}>
+    <button
+      class="plain"
+      title={KEY_NAMES.save}
+      aria-disabled={!recipes.changed && !typing}
+      onclick={() => recipes.changed && recipes.save()}
+    >
       {t.recipe.save}
     </button>
     <button class="primary register" onclick={() => ui.openCamera()}>{t.camera.register}</button>
