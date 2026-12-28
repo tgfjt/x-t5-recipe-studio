@@ -236,6 +236,16 @@ class Ui {
   }
 
   /** 並べた比較を閉じると、押したボタンが消える。キーボードの操作を、開いたボタンへ戻す */
+  /** 狭い画面では、写真と設定が縦に並ぶ。開いたものが画面の外にあれば、そこまで送る。focus には、開いたものの見出しを渡す */
+  #reveal(selector: string, focus?: string): void {
+    void tick().then(() => {
+      if (matchMedia("(width < 960px)").matches) {
+        document.querySelector(selector)?.scrollIntoView({ block: "start" });
+        document.querySelector<HTMLElement>(focus ?? "")?.focus({ preventScroll: true });
+      }
+    });
+  }
+
   #returnFocus(key: RowKey): void {
     void tick().then(() => {
       if (document.activeElement === document.body) {
@@ -253,6 +263,7 @@ class Ui {
     this.panel = "recipe";
     this.compare = false;
     this.choosing = key;
+    this.#reveal(".edit .tools");
   }
 
   endChoosing(): void {
@@ -301,6 +312,7 @@ class Ui {
     this.show("edit");
     this.panel = "camera";
     this.compare = false;
+    this.#reveal(".edit > .panel", ".edit > .panel h2");
   }
 
   /** 写真だけの表示では、残るボタンは 1 つなので、フォーカスをそこへ移す。戻ったら、開いたボタンに戻す */
@@ -335,6 +347,7 @@ class Ui {
     this.compare = false;
     if (!isOpen) {
       this.#opener = document.activeElement?.matches(".register") ? ".register" : ".camera";
+      this.#reveal(".edit > .panel", ".edit > .panel h2");
       return;
     }
     void tick().then(() => {

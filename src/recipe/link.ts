@@ -37,7 +37,7 @@ export function fromHash(hash: string): SharedRecipe | null {
     return {
       name: typeof name === "string" ? cleanName(name) : "",
       tags: Array.isArray(tags) ? cleanTags(tags.filter((tag) => typeof tag === "string")) : [],
-      settings: parseSettings(changes, ""),
+      settings: parseSettings(changes, "", true),
     };
   } catch {
     return null;

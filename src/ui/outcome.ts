@@ -203,7 +203,15 @@ export function outcomeOf(result: Result, now: Situation, t: Text): Outcome {
       return {
         isDone: true,
         title,
-        state: [result.undone !== "name" && now.hidesDr ? text.restoredExceptDr : text.restoredBody],
+        state: [
+          result.undone === "name"
+            ? text.renamedBody
+            : now.hidesDr
+              ? text.restoredExceptDr
+              : result.undone === "restore"
+                ? text.unrestoredBody
+                : text.restoredBody,
+        ],
         next: [],
       };
     case "checked":

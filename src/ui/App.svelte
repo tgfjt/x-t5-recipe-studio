@@ -277,7 +277,9 @@
           aria-pressed={ui.view === "edit" && ui.panel === "camera"}
           onclick={() => ui.openCamera()}
         >
-          {#if camera.info}
+          {#if camera.phase === "connecting" || camera.phase === "reading"}
+            {t.camera.connecting}
+          {:else if camera.info}
             <span class="wide">{t.camera.opened(camera.simulated ? t.camera.simulated : camera.info.model)}</span>
             <span class="narrow">{t.camera.openedShort}</span>
           {:else}

@@ -561,28 +561,37 @@ class CameraStore {
     await this.#write({ number: slot.number, name, values: {} }, "renamed");
   }
 
+  /**
+   * 元に戻すボタンが、何の前に戻すか。画面の文と書き込む内容の両方を、これで決める。
+   * name は登録名の変更だけ、restore はバックアップから戻した操作、all は登録の内容すべて。null は、選んだバックアップの内容に変える
+   */
+  undoing(number: number, backupId: string): Undone | null {
+    // 途中で止まった登録は、直前の操作が何でも、すべての設定を戻す
+    if (this.pending.some((item) => item.slot === number && item.backupId === backupId)) {
+      return "all";
+    }
+    const { result } = this;
+    if (!result || !("backupId" in result) || result.slot !== number || result.backupId !== backupId) {
+      return null;
+    }
+    return result.kind === "renamed" ? "name" : result.kind === "restored" ? "restore" : "all";
+  }
+
   async restore(number: number, backupId: string): Promise<void> {
     const backup = this.backups.find(({ id }) => id === backupId);
     const saved = backup?.slots.find((slot) => slot.number === number);
-    const own =
-      this.pending.some((item) => item.slot === number && item.backupId === backupId) ||
-      (this.result?.slot === number && "backupId" in this.result && backupId === this.result.backupId);
+    const undone = this.undoing(number, backupId);
     if (
       saved &&
       backup?.model === this.info?.model &&
-      (own || (this.isChecked && !this.isUnfinished(number) && unrestorable(saved.values).length === 0))
+      (undone || (this.isChecked && !this.isUnfinished(number) && unrestorable(saved.values).length === 0))
     ) {
       if (!isCameraName(saved.name)) {
         this.result = { kind: "unwritable", slot: number, name: saved.name, backupId };
         return;
       }
-      const isRename = this.result?.kind === "renamed" && own;
-      const isUndoingRestore = this.result?.kind === "restored" && own;
-      const target = isRename ? { number, name: saved.name, values: {} } : saved;
-      await this.#write(target, "restored", {
-        undone: isRename ? "name" : isUndoingRestore ? "restore" : own ? "all" : null,
-        goal: own ? backup : undefined,
-      });
+      const target = undone === "name" ? { number, name: saved.name, values: {} } : saved;
+      await this.#write(target, "restored", { undone, goal: undone ? backup : undefined });
     }
   }
 

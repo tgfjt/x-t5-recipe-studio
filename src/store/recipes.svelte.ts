@@ -43,7 +43,7 @@ function readDraft({ source, base, name, tags, settings }: Draft): Draft {
     base: typeof base === "number" ? base : null,
     name: typeof name === "string" ? cleanName(name) : null,
     tags: Array.isArray(tags) ? cleanTags(tags) : null,
-    settings: parseSettings(settings, ""),
+    settings: parseSettings(settings, "", true),
   };
 }
 
@@ -763,7 +763,7 @@ class Recipes {
     const before = [...this.tags];
     const { source, draft } = this;
     void this.tag(before.filter((item) => item !== tag));
-    const text = () => i18n.t.recipe.tagRemoved(tag);
+    const text = () => i18n.t.recipe.tagRemoved(localTags([tag])[0] ?? tag);
     const label = () => i18n.t.recipe.undone;
     // 保存していない編集のタグは、編集の取り消しで戻る
     if (this.draft !== draft && this.draft.tags !== null) {
@@ -795,6 +795,12 @@ class Recipes {
 
   /** 共有のリンクから。まだ保存していない新しいレシピとして開く */
   receive(name: string, settings: Settings, tags: ReadonlyArray<string>): void {
+    const same = this.#same({ name: cleanName(name), tags: [...tags], settings, favorite: false });
+    if (same && !this.editsOf(same)) {
+      this.select(same);
+      notices.show(() => i18n.t.recipe.alreadyListed(this.all.find(({ id }) => id === same.id)?.name ?? same.name));
+      return;
+    }
     this.change({ source: newSource(), base: null, name: cleanName(name) || null, tags: [...tags], settings });
     const shown = this.name;
     notices.show(() => i18n.t.recipe.received(shown));

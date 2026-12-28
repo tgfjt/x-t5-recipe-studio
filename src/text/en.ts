@@ -1,3 +1,4 @@
+import { isRaf } from "./ja.ts";
 import type { Text } from "./ja.ts";
 
 const settings: Text["settings"] = {
@@ -81,7 +82,7 @@ const failures: Text["failures"] = {
   badLink: {
     title: "The recipe in the link could not be opened",
     state: NOT_ADDED,
-    next: "Check that the link was not cut off.",
+    next: "Check that the link was not cut off. If it is complete, ask the sender to copy it again.",
   },
   photoNotRemoved: {
     title: "The photo could not be removed from the list",
@@ -136,6 +137,11 @@ const failures: Text["failures"] = {
   noSettings: (file, recipe) => ({
     title: `“${file}” cannot be imported`,
     state: `“${recipe}” has no recipe settings. ${NOT_ADDED}`,
+    next: "Export the recipe from this app again, then choose that file. If someone sent you the file, ask them to export it again.",
+  }),
+  missingValue: (file, recipe, key) => ({
+    title: `“${file}” cannot be imported`,
+    state: `“${recipe}” has no setting for ${key}. ${NOT_ADDED}`,
     next: "Export the recipe from this app again, then choose that file. If someone sent you the file, ask them to export it again.",
   }),
   badValue: (file, recipe, key) => ({
@@ -297,7 +303,7 @@ export const en: Text = {
     broken: (file) => ({
       title: `“${file}” cannot be imported`,
       state: "The file is damaged or uses unsupported compression, so the photo was not added to the list.",
-      next: "Copy the file again from the camera or memory card, then import it again. If that does not work, import a JPEG of the same photo.",
+      next: `Copy the file again from the camera or memory card, then import it again.${isRaf(file) ? " If that does not work, import a JPEG of the same photo." : ""}`,
     }),
     "too-large": (file) => ({
       title: `“${file}” cannot be imported`,
@@ -346,6 +352,7 @@ export const en: Text = {
       `“${name}” cannot be saved in this browser, so it will be lost when you close this page. To keep it, export it to a file.`,
     share: "Copy link",
     shared: "Copied the link to the recipe",
+    alreadyListed: (name) => `“${name}” is already in the list`,
     received: (name) => `Opened “${name}” from the link`,
     favorite: "Favorite",
     tags: "Tags",
@@ -428,8 +435,7 @@ export const en: Text = {
     saved: (slot) => `${slot} in the backup`,
     nameLabel: "Name on the camera",
     nameHint: "Up to 25 unaccented letters, digits and symbols",
-    nameBad: (characters) =>
-      `These characters cannot be used: ${characters}  Use unaccented letters, digits and symbols.`,
+    nameBad: (characters) => `“${characters}” cannot be used. Use unaccented letters, digits and symbols.`,
     nameEmpty: "Enter a name",
     put: (slot) => `Write to ${slot}`,
     rename: (slot) => `Rename ${slot}`,
@@ -491,6 +497,7 @@ export const en: Text = {
     written: (slot, recipe) => `Wrote “${recipe}” to ${slot}`,
     writtenBody:
       "The settings read back from the camera match what was written. The other six custom settings have not changed.",
+    unrestoredBody: "The settings read back from the camera match those from before the restore.",
     restoredBody: "The settings read back from the camera match the backup.",
     restoredExceptDr:
       "The settings read back from the camera match the backup. Dynamic Range cannot be read while D Range Priority is on, so it may differ from the value when the backup was made. Check it on the camera.",

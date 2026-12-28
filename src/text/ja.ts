@@ -132,6 +132,9 @@ export interface Failure {
   next: string;
 }
 
+/** RAFには、代わりに使えるJPEGがあることが多い */
+export const isRaf = (file: string): boolean => /\.raf$/i.test(file);
+
 const photoProblems: Record<PhotoProblem, (file: string) => Failure> = {
   "not-supported": (file) => ({
     title: `「${file}」を読み込めません`,
@@ -141,7 +144,7 @@ const photoProblems: Record<PhotoProblem, (file: string) => Failure> = {
   broken: (file) => ({
     title: `「${file}」を読み込めません`,
     state: "ファイルが壊れているか、対応していない圧縮形式のため、写真の一覧に追加されていません。",
-    next: "カメラかメモリーカードからファイルをコピーし直して、もう一度読み込んでください。それでも読み込めない場合は、同じ写真のJPEGを読み込んでください。",
+    next: `カメラかメモリーカードからファイルをコピーし直して、もう一度読み込んでください。${isRaf(file) ? "それでも読み込めない場合は、同じ写真のJPEGを読み込んでください。" : ""}`,
   }),
   "too-large": (file) => ({
     title: `「${file}」を読み込めません`,
@@ -206,7 +209,7 @@ const failures = {
   badLink: {
     title: "リンクのレシピを開けませんでした",
     state: NOT_ADDED,
-    next: "リンクが途中で切れていないか確認してください。",
+    next: "リンクが途中で切れていないか確認してください。切れていない場合は、送った人にリンクをコピーし直してもらってください。",
   },
   photoNotRemoved: {
     title: "写真を一覧から外せませんでした",
@@ -261,6 +264,11 @@ const failures = {
   noSettings: (file: string, recipe: string): Failure => ({
     title: `「${file}」を読み込めません`,
     state: `「${recipe}」にレシピの設定が入っていません。${NOT_ADDED}`,
+    next: "このアプリでレシピを書き出し直し、そのファイルを選択してください。ほかの人のファイルの場合は、書き出し直してもらってください。",
+  }),
+  missingValue: (file: string, recipe: string, key: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `「${recipe}」に${key}の設定がありません。${NOT_ADDED}`,
     next: "このアプリでレシピを書き出し直し、そのファイルを選択してください。ほかの人のファイルの場合は、書き出し直してもらってください。",
   }),
   badValue: (file: string, recipe: string, key: string): Failure => ({
@@ -419,6 +427,7 @@ export const ja = {
       `「${name}」はブラウザに保存できないため、このページを閉じると失われます。残したい場合はファイルに書き出してください。`,
     share: "リンクをコピー",
     shared: "レシピのリンクをコピーしました",
+    alreadyListed: (name: string) => `「${name}」は、すでに一覧にあります`,
     received: (name: string) => `リンクのレシピ「${name}」を開きました`,
     favorite: "お気に入り",
     tags: "タグ",
@@ -497,8 +506,7 @@ export const ja = {
     saved: (slot: string) => `バックアップの${slot}`,
     nameLabel: "カメラでの登録名",
     nameHint: "半角の英数字と記号で25文字まで",
-    nameBad: (characters: string) =>
-      `使えない文字が含まれています: ${characters}　半角の英数字と記号で入力してください。`,
+    nameBad: (characters: string) => `「${characters}」は使えません。半角の英数字と記号で入力してください。`,
     nameEmpty: "登録名を入力してください",
     put: (slot: string) => `${slot}に登録`,
     rename: (slot: string) => `${slot}の登録名だけを変更`,
@@ -563,6 +571,7 @@ export const ja = {
     written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録しました`,
     writtenBody:
       "カメラから読み取った設定は、登録した内容と一致しています。ほかの6つのカスタム登録は変わっていません。",
+    unrestoredBody: "カメラから読み取った設定は、戻す操作の前の設定と一致しています。",
     restoredBody: "カメラから読み取った設定は、バックアップの内容と一致しています。",
     restoredExceptDr:
       "カメラから読み取った設定は、バックアップの内容と一致しています。ダイナミックレンジは、Dレンジ優先が有効な間は読み取れません。バックアップしたときの値と違う可能性があるため、カメラで確認してください。",

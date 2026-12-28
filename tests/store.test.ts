@@ -975,6 +975,50 @@ describe("カメラへの転送", () => {
     await camera.disconnect();
   });
 
+  it("途中で止まった登録は、直前にほかの登録をどう変えていても、すべての設定を戻す", { timeout: 20_000 }, async () => {
+    for (const last of ["renamed", "restored"] as const) {
+      for (const store of ["pending", "backups"] as const) {
+        for (const { id } of await db.all(store)) await db.remove(store, id);
+      }
+      plug({ firmware: "4.32" });
+      await camera.connect(false);
+      await camera.check(1);
+      await camera.put(1, "FIRST", DEFAULTS, "テスト");
+      const saved = camera.result && "backupId" in camera.result ? camera.result.backupId : "";
+      await camera.disconnect();
+      const cut = plug({ firmware: "4.32", unplugAfterWrites: 6 });
+      const before = structuredClone(cut.slots);
+      await camera.connect(false);
+      await camera.put(2, "SECOND", { ...DEFAULTS, sim: "classic-neg" }, "テスト");
+      expect(camera.result).toMatchObject({ kind: "interrupted", slot: 2 });
+      await camera.disconnect();
+      const device = plug({ firmware: "4.32", slots: cut.slots });
+      await camera.connect(false);
+      const first = camera.slots[0];
+      if (!first) throw new Error("読めていない");
+      await (last === "renamed" ? camera.rename(first, "NEW NAME") : camera.restore(1, saved));
+      expect(camera.result).toMatchObject({ kind: last, slot: 1 });
+      const [waiting] = camera.pending;
+      expect(camera.undoing(2, waiting?.backupId ?? "")).toBe("all");
+      await camera.restore(2, waiting?.backupId ?? "");
+      expect(camera.result).toMatchObject({ kind: "restored", slot: 2, undone: "all" });
+      expect(device.slots[1]).toEqual(before[1]);
+      expect(camera.pending).toEqual([]);
+      await camera.disconnect();
+    }
+  });
+
+  it("途中で止まったまま次の書き込みを始めても、戻す先のバックアップは変わらない", async () => {
+    const backup = (id: string) => ({ id, model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() });
+    const reason = { kind: "written", slot: 5, name: "X", half: false } as const;
+    await db.begin({ ...backup("最初"), reason }, 5);
+    const { pending, backup: stored } = await db.begin({ ...backup("あと"), reason }, 5);
+    expect(pending.backupId).toBe("最初");
+    expect(stored.reason?.half).toBe(true);
+    expect(await db.all("pending")).toMatchObject([{ slot: 5, backupId: "最初" }]);
+    await db.remove("pending", "C5");
+  });
+
   it("照合で違いが出たことを、中断と区別して覚える", { timeout: 20_000 }, async () => {
     plug({ firmware: "4.32", ignore: "clarity" });
     await camera.connect(false);

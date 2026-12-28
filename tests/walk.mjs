@@ -1379,7 +1379,7 @@ const steps = {
     const input = page.locator(".put input");
     await input.fill("雨");
     ok(await page.getByRole("button", { name: "C3に登録" }).isDisabled(), "日本語の登録名を止めない");
-    await page.getByText("使えない文字が含まれています: 雨").waitFor();
+    await page.getByText("「雨」は使えません").waitFor();
     await input.fill("WEST SUN");
     await page.getByRole("button", { name: "C3に登録" }).click();
     await page.locator(".status").waitFor();
@@ -1873,6 +1873,55 @@ const steps = {
       if (reducedMotion === "no-preference") return page;
       await page.context().close();
     }
+  },
+
+  async 狭い画面(browser) {
+    // 1280pxの画面を200%に拡大したときと、低いウインドウ
+    for (const size of [
+      { width: 640, height: 400 },
+      { width: 900, height: 700 },
+    ]) {
+      const page = await open(browser);
+      await page.setViewportSize(size);
+      const inSight = (selector) =>
+        page.waitForFunction((target) => {
+          const box = document.querySelector(target)?.getBoundingClientRect();
+          return box && box.top >= 0 && box.top < innerHeight - 20;
+        }, selector);
+      await page
+        .locator("canvas.photo, .stage canvas")
+        .first()
+        .hover({ position: { x: 200, y: 100 } });
+      await page.mouse.wheel(0, 400);
+      await page.waitForFunction(() => scrollY > 0);
+      // 開いた比較と、閉じたあとの設定の行が見える
+      const compare = page.locator('[data-key="color"]');
+      await compare.click();
+      await inSight(".tools .end");
+      await page.locator(".tools .end").click();
+      await inSight('[data-key="color"]');
+      await page.evaluate(() => scrollTo(0, 0));
+      await cameraTab(page).click();
+      await inSight(".panel h2");
+      ok(await page.locator(".panel h2:focus").count(), "カメラの画面へフォーカスが移らない");
+      await page.screenshot({ path: `${SHOTS}/narrow-camera-${size.width}.png` });
+      await page.locator(".panel header .icon").click();
+      await inSight("main > header .camera");
+      await page.context().close();
+    }
+    const page = await open(browser, { view: "2" });
+    await page.emulateMedia({ forcedColors: "active" });
+    const color = (selector) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((item) => getComputedStyle(item).color);
+    ok(
+      (await color('footer [aria-disabled="true"]')) !== (await color("main > header .camera")),
+      "押せないと分からない",
+    );
+    await page.screenshot({ path: `${SHOTS}/forced-colors.png` });
+    return page;
   },
 
   async 幅と高さ(browser) {

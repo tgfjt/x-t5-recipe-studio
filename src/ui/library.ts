@@ -18,6 +18,8 @@ function explain(file: File, { problem }: RecipeFileError): Failure {
   switch (problem.kind) {
     case "bad-value":
       return failures.badValue(file.name, problem.recipe, names[problem.key] ?? problem.key);
+    case "missing-value":
+      return failures.missingValue(file.name, problem.recipe, names[problem.key] ?? problem.key);
     case "no-settings":
       return failures.noSettings(file.name, problem.recipe);
     case "newer-version":

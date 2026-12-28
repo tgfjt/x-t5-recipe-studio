@@ -115,12 +115,9 @@
   });
   /** 元に戻すか、そのままにするかを選ぶまでは、知らせを閉じられない */
   const isClosable = $derived(!result || !("backupId" in result) || !camera.isUnfinished(result.slot));
-  const restoreText = (number: number) => {
-    const at = c(number);
-    if (result?.slot === number && result.kind === "renamed") {
-      return text.restoreName(at);
-    }
-    return (result?.slot === number && result.kind === "restored" ? text.undoRestore : text.restore)(at);
+  const restoreText = (number: number, backupId: string) => {
+    const undone = camera.undoing(number, backupId);
+    return (undone === "name" ? text.restoreName : undone === "restore" ? text.undoRestore : text.restore)(c(number));
   };
 
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
@@ -162,7 +159,10 @@
     if (files.length > 0) {
       const before = new Set(camera.backups.map(({ id }) => id));
       await openFiles(files, "backup");
-      openBackup(camera.backups.find(({ id }) => !before.has(id)) ?? null);
+      const added = camera.backups.find(({ id }) => !before.has(id));
+      if (added) {
+        openBackup(added);
+      }
     }
   }
   async function removeBackup(backup: StoredBackup): Promise<void> {
@@ -244,7 +244,7 @@
 
 <section class="panel" aria-label={text.title} bind:this={panel}>
   <header>
-    <h2>{info ? (camera.simulated ? text.simulated : info.model) : text.title}</h2>
+    <h2 tabindex="-1">{info ? (camera.simulated ? text.simulated : info.model) : text.title}</h2>
     <button class="icon" aria-label={text.close} title={text.close} onclick={() => ui.openCamera()}>
       <Icon name="close" />
     </button>
@@ -294,7 +294,7 @@
                 disabled={camera.busy}
                 onclick={() => camera.restore(item.slot, item.backupId)}
               >
-                {restoreText(item.slot)}
+                {restoreText(item.slot, item.backupId)}
               </button>
               {#if cannotRestore && item.slot === result?.slot}
                 <button class="plain" onclick={() => camera.takeFrom(item.backupId, item.slot)}>
