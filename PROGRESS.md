@@ -10,6 +10,7 @@
 
 ## 次にすること
 
+- 審査の続き。結果は [REVIEWS.md](REVIEWS.md) にあります。
 - X-T5の実機での確認（NEEDS_HUMAN.md）。
 
 ## 動かし方
