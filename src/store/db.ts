@@ -35,8 +35,10 @@ export interface PendingWrite {
   /** C1〜C7 */
   id: string;
   slot: number;
-  /** 書きはじめる前の、最後に完全だった内容。書きかけのまま何度やりなおしても変えない */
+  /** 「変更前の設定」。書きかけのまま何度やりなおしても変えない */
   backupId: string;
+  /** 途中で止まった操作 */
+  kind?: BackupReason["kind"];
   /** 途中で止まったのではなく、照合で違いが出た。other は、登録していないのに変わっていた枠 */
   cause?: "mismatch" | "other";
 }
@@ -182,9 +184,14 @@ export const db = {
   },
   /**
    * カメラに書きはじめるしるしを、書く前の内容といっしょに残す。
-   * 前の書きこみが止まったままなら、そのときのしるしを変えずに返す
+   * 前の書きこみが止まったままなら、そのときのしるしを変えずに返す。
+   * goal は、いま戻そうとしている内容。途中で止まっても、戻す先はこれのままにする
    */
-  async begin(backup: StoredBackup, slot: number): Promise<{ backup: StoredBackup; pending: PendingWrite }> {
+  async begin(
+    backup: StoredBackup,
+    slot: number,
+    goal: StoredBackup = backup,
+  ): Promise<{ backup: StoredBackup; pending: PendingWrite }> {
     const id = `C${slot}`;
     const database = await open();
     return new Promise((resolve, reject) => {
@@ -194,8 +201,12 @@ export const db = {
       earlier.addEventListener("success", () => {
         const { reason } = backup;
         const stored = reason ? { ...backup, reason: { ...reason, half: earlier.result !== undefined } } : backup;
-        const pending = earlier.result ?? { id, slot, backupId: backup.id };
+        const pending = earlier.result ?? { id, slot, backupId: goal.id, ...(reason && { kind: reason.kind }) };
         transaction.objectStore("backups").put(stored);
+        if (goal !== backup) {
+          // ほかのタブで削除されていても、戻す先を失わない
+          transaction.objectStore("backups").put(goal);
+        }
         marks.put(pending);
         transaction.addEventListener("complete", () => resolve({ backup: stored, pending }));
       });

@@ -175,9 +175,7 @@
             <p>{text.renamedBody}</p>
           {:else if result.kind === "restored"}
             <p>
-              {result.undone !== "name" && camera.hidesDr(result.backupId, result.slot)
-                ? text.restoredExceptDr
-                : text.restoredBody}
+              {result.undone !== "name" && camera.hidesDr(result.slot) ? text.restoredExceptDr : text.restoredBody}
             </p>
           {:else if result.kind === "mismatch"}
             {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
@@ -211,8 +209,15 @@
             {:else}
               <p>{title}{period}{body}</p>
             {/if}
-            <p>{text.interruptedBody(at)}{i18n.lang === "ja" ? "" : " "}{info ? text.restoreNow : text.restoreLater}</p>
-            {#if result.problem === "refused"}<p>{text.refusedAdvice}</p>{/if}
+            {#if result.problem === "refused" && result.during === "restored"}
+              <p>{text.interruptedBody(at)}</p>
+              <p>{text.refusedAgain(at)}</p>
+            {:else}
+              <p>
+                {text.interruptedBody(at)}{i18n.lang === "ja" ? "" : " "}{info ? text.restoreNow : text.restoreLater}
+              </p>
+              {#if result.problem === "refused"}<p>{text.refusedAdvice}</p>{/if}
+            {/if}
           {:else if result.kind === "unsaved"}
             <p>{text.notBackedUpBody}</p>
           {:else if result.kind === "locked"}
@@ -243,6 +248,9 @@
                   ? text.undoRestore
                   : text.restore)(at)}
             </button>
+            {#if result.kind === "interrupted" && result.problem === "refused" && result.during === "restored"}
+              <button class="plain" onclick={() => camera.takeFrom(backupId, number)}>{text.takePrevious}</button>
+            {/if}
             {#if camera.isUnfinished(number)}
               <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>
                 {text.ignore}
@@ -341,6 +349,7 @@
               {const held = $derived(camera.lostBy(item))}
               <div class="put">
                 {#if item.unknown.length > 0}<p class="hint">{text.unknownValues(props(item.unknown))}</p>{/if}
+                {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
                 {#if !camera.isChecked}
                   <h3>{text.firstTitle}</h3>
                   <p>{text.firstBody(c(item.number))}</p>
@@ -371,7 +380,6 @@
                   </p>
                   {#if camera.isUnfinished(item.number)}<p class="hint bad">{text.decideFirst(c(item.number))}</p>{/if}
                   {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
-                  {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
                   {#if tintDiffers(item)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
                   {/if}

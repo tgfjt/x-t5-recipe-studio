@@ -38,7 +38,7 @@
   {#if isOpen}
     <div class="add">
       <button class="plain" disabled={photos.adding !== null} onclick={add}>{t.photo.add}</button>
-      <span class="quiet">{t.photo.types}</span>
+      <p class="quiet">{t.photo.local}<br />{t.photo.types}</p>
     </div>
     <ul>
       {#each photos.all as entry (entry.id)}

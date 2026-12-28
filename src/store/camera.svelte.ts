@@ -211,13 +211,20 @@ class CameraStore {
     this.#slots = (await this.#camera?.read((done, total) => (this.progress = { done, total }))) ?? [];
   }
 
-  /** 書く前の内容を保存する。前の書きこみが途中で止まっていれば、戻す先はそのときの内容のままにする */
-  async #keep(backup: Backup, { slot, kind, name }: Omit<BackupReason, "half">): Promise<string> {
+  /**
+   * 書く前の内容を保存し、「変更前の設定」にあたるバックアップの id を返す。
+   * 前の書きこみが途中で止まっていればそのときの内容、変更を元に戻している間は goal が「変更前の設定」になる
+   */
+  async #keep(
+    backup: Backup,
+    { slot, kind, name }: Omit<BackupReason, "half">,
+    goal: StoredBackup | undefined,
+  ): Promise<string> {
     const earlier = this.pending.find((item) => item.slot === slot);
     const reason: BackupReason = { kind, slot, name, half: earlier !== undefined };
     const stored: StoredBackup = { ...backup, id: crypto.randomUUID(), reason };
     if (this.simulated) {
-      const pending: PendingWrite = earlier ?? { id: `C${slot}`, slot, backupId: stored.id };
+      const pending: PendingWrite = earlier ?? { id: `C${slot}`, slot, backupId: goal?.id ?? stored.id, kind };
       this.#rehearsed = [stored, ...this.#rehearsed];
       this.#rehearsedUnfinished = [...this.#rehearsedUnfinished.filter((item) => item !== earlier), pending];
       return pending.backupId;
@@ -225,7 +232,7 @@ class CameraStore {
     // 空き容量が減ったときに、ブラウザがバックアップを消さないように頼む。断られても、書きこみは続ける
     void navigator.storage?.persist?.().catch(() => undefined);
     // ここで失敗したら、カメラには何も書かない
-    const { backup: kept, pending } = await db.begin(stored, slot);
+    const { backup: kept, pending } = await db.begin(stored, slot, goal);
     this.#kept = [kept, ...this.#kept];
     this.#unfinished = [...this.#unfinished.filter((item) => item.slot !== slot), pending];
     return pending.backupId;
@@ -266,7 +273,11 @@ class CameraStore {
   async #write(
     target: Slot | number,
     purpose: Purpose,
-    { recipe = "", undone = null }: { recipe?: string; undone?: "all" | "name" | null } = {},
+    {
+      recipe = "",
+      undone = null,
+      goal,
+    }: { recipe?: string; undone?: "all" | "name" | null; goal?: StoredBackup | undefined } = {},
   ): Promise<void> {
     const camera = this.#camera;
     if (!camera || this.phase !== "ready") {
@@ -282,7 +293,6 @@ class CameraStore {
     this.job = { kind: purpose, slot, recipe };
     this.result = null;
     this.untouched = null;
-    this.untouched = null;
     this.problem = null;
     this.progress = { done: 0, total: 15 };
     const wasPending = this.pending.some((item) => item.slot === slot);
@@ -294,7 +304,7 @@ class CameraStore {
         recovering: purpose === "restored" && wasPending,
         save: async (backup) => {
           try {
-            backupId = await this.#keep(backup, { slot, kind: purpose, name });
+            backupId = await this.#keep(backup, { slot, kind: purpose, name }, goal);
           } catch (error) {
             isUnsaved = true;
             throw error;
@@ -426,7 +436,10 @@ class CameraStore {
       }
       const isRename = this.result?.kind === "renamed" && own;
       const target = isRename ? { number, name: saved.name, values: {} } : saved;
-      await this.#write(target, "restored", { undone: isRename ? "name" : own ? "all" : null });
+      await this.#write(target, "restored", {
+        undone: isRename ? "name" : own ? "all" : null,
+        goal: own ? backup : undefined,
+      });
     }
   }
 
@@ -441,10 +454,9 @@ class CameraStore {
     return saved ? unrestorable(saved.values) : [];
   }
 
-  /** Dレンジ優先が有効な登録のバックアップには、ダイナミックレンジの値が入っていない */
-  hidesDr(backupId: string, number: number): boolean {
-    const saved = this.backups.find(({ id }) => id === backupId)?.slots.find((slot) => slot.number === number);
-    return saved ? decodeSettings(saved.values, DEFAULTS).settings.priority !== "off" : false;
+  /** Dレンジ優先が有効な登録からは、ダイナミックレンジの値を読み取れない */
+  hidesDr(number: number): boolean {
+    return this.slots.some((slot) => slot.number === number && slot.settings.priority !== "off");
   }
 
   /** 接続する前に起きたこと。別のカメラをつないだ見こみがある */
@@ -558,6 +570,14 @@ class CameraStore {
   async take(slot: SlotView): Promise<void> {
     const name = slot.name || `C${slot.number}`;
     await recipes.add(name, slot.settings, [`C${slot.number}`], i18n.t.camera.taken);
+  }
+
+  /** 元に戻す操作をカメラが受け付けないとき、手で設定できるように、バックアップの内容をレシピにする */
+  async takeFrom(backupId: string, number: number): Promise<void> {
+    const saved = this.backups.find(({ id }) => id === backupId)?.slots.find((slot) => slot.number === number);
+    if (saved) {
+      await this.take({ ...saved, ...decodeSettings(saved.values, DEFAULTS) });
+    }
   }
 
   async develop(photo: PhotoEntry, settings: Settings, recipe: string): Promise<void> {

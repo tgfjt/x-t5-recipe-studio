@@ -9,6 +9,7 @@
   import PhotoPicker from "./PhotoPicker.svelte";
   import { ratioOf } from "./ratios.ts";
   import Thumb from "./Thumb.svelte";
+  import { thumbs } from "./thumbs.ts";
   import { ui } from "./ui.svelte.ts";
   import type { LibraryFilter } from "./ui.svelte.ts";
 
@@ -90,10 +91,16 @@
     {ui.shown.length === 0 ? empty[0] : t.library.count(ui.shown.length)}
   </p>
   <div class="scroll" {@attach ui.keepPlace("recipes", () => recipes.draft.source)}>
-    {#if ui.welcome && ui.shown.length > 0}<p class="hint">{t.hint}</p>{/if}
+    {#if ui.welcome && ui.shown.length > 0 && !thumbs.failed.has(photos.current.id)}<p class="hint">{t.hint}</p>{/if}
+    {#if thumbs.failed.has(photos.current.id)}
+      <div class="failed" role="alert">
+        <p>{t.photo.failed}</p>
+        <button class="plain" onclick={() => thumbs.retry(photos.current)}>{t.photo.retry}</button>
+      </div>
+    {/if}
     <ul style:--ratio={ratio}>
       {#each ui.shown as recipe (recipe.id)}
-        {const { name, settings } = $derived(ui.look(recipe))}
+        {const { name, mark, settings } = $derived(ui.look(recipe))}
         <li>
           <button
             class="recipe"
@@ -101,7 +108,7 @@
             onclick={() => ui.edit(recipe)}
           >
             <span class="photo frame"><Thumb entry={photos.current} {settings} /></span>
-            <span class="name">{name}</span>
+            <span class="name">{name}{mark}</span>
             <span class="sim">{t.sims[settings.sim]}</span>
           </button>
           {#if !recipes.unsaved.includes(recipe)}
@@ -176,6 +183,12 @@
     min-height: 0;
     padding: 6px 24px 32px;
     overflow-y: auto;
+  }
+  .failed {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    margin-bottom: 16px;
   }
   .hint {
     margin-bottom: 14px;

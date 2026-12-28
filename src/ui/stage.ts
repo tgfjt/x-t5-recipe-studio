@@ -297,7 +297,7 @@ export class Stage {
   #bands(photo: Photo, whole: Cell, { frame, line }: Layout): Array<Band> {
     const mode = this.#mode;
     const whither = this.#place(Math.exp(this.#zoom.value) * this.#fit());
-    if (mode.kind === "tiles") {
+    if (mode.kind === "tiles" && !(mode.closing && !mode.tiles.cells[mode.lead])) {
       const { cells, boxes, at } = mode.tiles;
       const grow = this.#grow.value;
       const bands = boxes.flatMap((box, i): Array<Band> => {
@@ -307,16 +307,19 @@ export class Stage {
         }
         const inside = this.#inside(photo, box, at);
         const isLead = i === mode.lead;
+        if (mode.closing && !isLead) {
+          return [];
+        }
         const clip = isLead ? between(box, frame, grow) : box;
         const place = isLead ? between(inside, whither, grow) : inside;
         return [{ clip: this.#scaled(clip), photo: this.#scaled(place), look }];
       });
       // 広がる枠を、ほかの枠の手前に描く
-      const [lead] = bands.splice(Math.max(0, mode.lead), 1);
+      const [lead] = mode.closing ? [] : bands.splice(Math.max(0, mode.lead), 1);
       return lead ? [...bands, lead] : bands;
     }
     const place = this.#scaled(whither);
-    if (mode.kind === "whole") {
+    if (mode.kind !== "pair") {
       return [{ clip: this.#scaled(frame), photo: place, look: whole }];
     }
     const width = line - frame.x;

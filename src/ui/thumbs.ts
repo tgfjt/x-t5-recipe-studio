@@ -1,3 +1,4 @@
+import { SvelteSet } from "svelte/reactivity";
 import { Developer } from "../engine/developer.ts";
 import type { Histogram, Photo } from "../engine/developer.ts";
 import type { Film } from "../engine/film.ts";
@@ -23,6 +24,9 @@ class Thumbs {
   readonly #queue = new Map<HTMLCanvasElement, ThumbSpec>();
   #frame = 0;
 
+  /** 表示できなかった写真 */
+  readonly failed = new SvelteSet<string>();
+
   start(film: Film): void {
     const canvas = document.createElement("canvas");
     canvas.width = SIDE;
@@ -32,13 +36,22 @@ class Thumbs {
     canvas.addEventListener("webglcontextrestored", () => {
       this.#photos.clear();
       this.#developer = new Developer(canvas, film);
-      for (const redraw of this.#redraw) {
-        redraw();
-      }
+      this.#redrawAll();
     });
     this.#wake();
   }
   readonly #redraw = new Set<() => void>();
+
+  #redrawAll(): void {
+    for (const redraw of this.#redraw) {
+      redraw();
+    }
+  }
+
+  retry(entry: PhotoEntry): void {
+    this.failed.delete(entry.id);
+    this.#redrawAll();
+  }
 
   onrestore(redraw: () => void): () => void {
     this.#redraw.add(redraw);
@@ -92,6 +105,11 @@ class Thumbs {
       // 待つ間に新しい注文が来ていれば、そちらに任せる
       if (photo && !this.#queue.has(canvas)) {
         this.#draw(developer, canvas, photo, spec);
+      }
+      if (photo) {
+        this.failed.delete(spec.entry.id);
+      } else {
+        this.failed.add(spec.entry.id);
       }
       canvas.dataset.state = photo ? "ready" : "failed";
     }

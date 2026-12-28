@@ -39,7 +39,7 @@
 >
   <div class="sheet">
     <header>
-      <h2 id="dialog-title">{ui.dialog === "about" ? t.about.title : t.keys.title}</h2>
+      <h2 id="dialog-title">{ui.dialog === "about" ? t.about.title : t.app.help}</h2>
       <button class="icon" aria-label={t.common.close} onclick={() => dialog.close()}><Icon name="close" /></button>
     </header>
     {#if ui.dialog === "about"}
@@ -51,10 +51,8 @@
           </div>
         {/each}
       </dl>
-      <p>{t.about.privacy}</p>
-      <p>{t.about.credit}</p>
-      <p>{t.about.trademark}</p>
     {:else}
+      <h3>{t.keys.title}</h3>
       <dl class="keys">
         {#each keys as [name, combo] (name)}
           <div>
@@ -65,6 +63,10 @@
           </div>
         {/each}
       </dl>
+      <h3>{t.app.about}</h3>
+      <p>{t.about.privacy}</p>
+      <p>{t.about.credit}</p>
+      <p>{t.about.trademark}</p>
     {/if}
   </div>
 </dialog>
@@ -131,8 +133,14 @@
     background: var(--fill);
     border-radius: 5px;
   }
+  h3 {
+    padding: 10px 0 6px;
+  }
+  dl + h3 {
+    padding: 18px 0 0;
+  }
   p {
-    margin-top: 10px;
+    margin-top: 6px;
     color: var(--quiet);
     font-size: 12px;
   }

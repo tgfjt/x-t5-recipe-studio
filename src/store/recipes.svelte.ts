@@ -408,6 +408,7 @@ class Recipes {
     const { t } = i18n;
     const changes = { name: this.name, tags: [...this.tags], settings: { ...draft.settings } };
     let recipe: Recipe | null = null;
+    const builtIn = source?.builtIn ? source : null;
     if (source && !source.builtIn) {
       try {
         recipe = await this.#overwrite($state.snapshot(source), draft.base, changes);
@@ -448,7 +449,12 @@ class Recipes {
       this.#histories.delete(draft.source);
       this.#forgetEdits(draft.source);
     }
-    this.#announce(recipe, apart ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
+    const text = apart
+      ? t.recipe.savedApart(recipe.name)
+      : builtIn
+        ? t.recipe.savedFrom(builtIn.name, recipe.name)
+        : t.recipe.saved(recipe.name);
+    this.#announce(recipe, text);
   }
 
   /** 編集を始めたときから変わっていなければ書きかえる。ほかのタブで変わったか消されていれば null */

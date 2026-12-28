@@ -112,7 +112,7 @@ class Ui {
 
   /** 保存していない変更があるときは、もとのレシピと見分けられる名前にする */
   readonly recipeName: string = $derived(
-    recipes.source && recipes.changed ? i18n.t.recipe.edited(recipes.name) : recipes.name,
+    recipes.source && recipes.changed ? recipes.name + i18n.t.recipe.edited : recipes.name,
   );
 
   readonly pair: Pair | null = $derived.by(() => {
@@ -229,16 +229,16 @@ class Ui {
     this.endChoosing();
   }
 
-  /** 一覧に出す名前と設定。保存していない編集があれば、その内容で出す */
-  look(recipe: Recipe): { name: string; settings: Settings } {
+  /** 一覧に出す名前と設定。保存していない編集があれば、その内容で出し、名前のうしろに mark を付ける */
+  look(recipe: Recipe): { name: string; mark: string; settings: Settings } {
     const { t } = i18n;
     const edits = recipes.editsOf(recipe);
     if (recipes.unsaved.some(({ id }) => id === recipe.id)) {
-      return { name: t.recipe.unsaved(recipe.name), settings: recipe.settings };
+      return { name: recipe.name, mark: t.recipe.unsaved, settings: recipe.settings };
     }
     return edits
-      ? { name: t.recipe.edited(edits.name ?? recipe.name), settings: edits.settings }
-      : { name: recipe.name, settings: recipe.settings };
+      ? { name: edits.name ?? recipe.name, mark: t.recipe.edited, settings: edits.settings }
+      : { name: recipe.name, mark: "", settings: recipe.settings };
   }
 
   /** 一覧に出しているレシピ。保存していない編集があれば、その内容にする */
@@ -271,10 +271,13 @@ class Ui {
   }
 
   /** 元に戻していない登録の見出し。中断した直後の知らせと同じ言葉を使う */
-  pendingTitle({ slot, backupId, cause }: PendingWrite): string {
+  pendingTitle({ slot, backupId, cause, kind }: PendingWrite): string {
     const { interrupted, pendingTitles } = i18n.t.camera;
-    const kind = camera.backups.find(({ id }) => id === backupId)?.reason?.kind ?? "written";
-    return (cause ? pendingTitles[cause] : interrupted[kind])(`C${slot}`);
+    const reason = camera.backups.find(({ id }) => id === backupId)?.reason;
+    if (cause === "other") {
+      return pendingTitles.other(`C${slot}`, reason ? `C${reason.slot}` : null);
+    }
+    return (cause ? pendingTitles[cause] : interrupted[kind ?? reason?.kind ?? "written"])(`C${slot}`);
   }
 
   /** 閉じたときにフォーカスを戻す、カメラの画面を開いたボタン */

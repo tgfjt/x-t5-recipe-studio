@@ -28,6 +28,8 @@ const settings: Text["settings"] = {
 export const en: Text = {
   lang: "en",
   app: {
+    help: "Help",
+    about: "About this app",
     language: "Language",
     name: "X-T5 Recipe Studio",
     title: "X-T5 Recipe Studio — create and manage film simulation recipes",
@@ -88,6 +90,7 @@ export const en: Text = {
     list: "Photos",
     choose: (name) => `${name} (change photo)`,
     add: "Open a photo",
+    local: "Photos are not uploaded.",
     types: "RAF, JPEG, PNG, WebP, AVIF",
     applied: (recipe) => `“${recipe}” applied to every photo`,
     drop: "Drop to open",
@@ -137,6 +140,7 @@ export const en: Text = {
       kelvin: "10 typical values from 2500 K to 10000 K.",
     },
     sameAs: (value, other) => `“${value}” looks the same as “${other}” in the preview.`,
+    drAuto: "To write this recipe to the camera, choose 100%, 200% or 400%.",
     closeUp: "Part of the photo, enlarged",
   },
   recipe: {
@@ -144,10 +148,11 @@ export const en: Text = {
     create: "New recipe",
     name: "Recipe name",
     unnamed: "Untitled recipe",
-    edited: (name) => `${name} (edited)`,
-    unsaved: (name) => `${name} (not saved)`,
+    edited: " (edited)",
+    unsaved: " (not saved)",
     save: "Save",
     saved: (name) => `Saved “${name}”`,
+    savedFrom: (source, name) => `Saved “${name}” as a new recipe based on “${source}”`,
     savedApart: (name) => `The original changed in another tab, so this was saved separately as “${name}”`,
     revert: "Discard changes",
     reverted: "Changes discarded",
@@ -276,7 +281,7 @@ export const en: Text = {
     firstBody: (slot) =>
       `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
     firstCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, the test may change its Image Quality. In that case, run the test on a custom setting you have saved before.`,
+      `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}.`,
     firstDo: "Run write test",
     firstDone: "The write test succeeded",
     writing: {
@@ -327,6 +332,9 @@ export const en: Text = {
     refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
     refusedAdvice:
       "If the camera’s drive mode is not single frame, change it to single frame after restoring, then try again.",
+    refusedAgain: (slot) =>
+      `If the camera’s drive mode is not single frame, change it to single frame, then choose “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
+    takePrevious: "Save the previous settings as a recipe",
     restoreNow: "Use the button below to restore them.",
     restoreLater: "Connect the X-\u2060T5 to restore them.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the backup from ${when}.`,
@@ -334,7 +342,10 @@ export const en: Text = {
       `${slot} may be partly changed. The backup made before writing is missing, so this app cannot restore it. Check ${slot} on the camera.`,
     pendingTitles: {
       mismatch: (slot) => `${slot} does not match what was written`,
-      other: (slot) => `${slot} was changed unintentionally`,
+      other: (slot, target) =>
+        target
+          ? `Writing to ${target} also changed ${slot}, which has not been restored`
+          : `${slot} was changed and has not been restored`,
     },
     pendingBody: (when) => `You can restore the backup from ${when}.`,
     pendingEarlier: (when) => `If this is the camera you used on ${when}, you can restore the backup from that time.`,
@@ -493,7 +504,7 @@ export const en: Text = {
       save: "Save",
       undo: "Undo / redo",
       search: "Search recipes",
-      help: "Keyboard shortcuts",
+      help: "Help",
     },
   },
   common: { close: "Close", dismiss: "Dismiss message", starting: "Getting ready" },

@@ -56,7 +56,7 @@
       return t.values.sameAs(t.wbs[settings.wb], t.wbs.auto);
     }
     if (key === "dr" && settings.dr === "auto") {
-      return t.values.sameAs(t.ranges.auto, t.ranges["100"]);
+      return [t.values.sameAs(t.ranges.auto, t.ranges["100"]), t.values.drAuto].join(i18n.lang === "ja" ? "" : " ");
     }
     if (key === "priority" && settings.priority === "auto") {
       return t.values.sameAs(t.priorities.auto, t.priorities.weak);
@@ -114,6 +114,7 @@
     }
   }
 
+  let isScrolled = $state(false);
   let menu: HTMLElement;
   const act = (run: () => void | Promise<void>) => () => {
     menu.hidePopover();
@@ -136,7 +137,7 @@
 {/snippet}
 
 <section class="panel" aria-label={t.recipe.values}>
-  <header>
+  <header class={{ over: isScrolled }}>
     <div class="title">
       <input
         class="name"
@@ -216,7 +217,7 @@
     </ul>
   </header>
 
-  <div class="scroll">
+  <div class="scroll" onscroll={(event) => (isScrolled = event.currentTarget.scrollTop > 0)}>
     <div class="histogram"><Histogram /></div>
     <button
       class="film"
@@ -368,6 +369,11 @@
   }
   header {
     padding: 11px 12px 12px 18px;
+    border-bottom: 1px solid transparent;
+  }
+  /* 設定の一覧が下に入りこんでいる間だけ、境目を見せる */
+  .over {
+    border-color: var(--line);
   }
   .title {
     display: flex;

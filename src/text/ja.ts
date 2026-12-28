@@ -134,6 +134,8 @@ const photoProblems: Record<PhotoProblem, (file: string) => string> = {
 export const ja = {
   lang: "ja",
   app: {
+    help: "ヘルプ",
+    about: "このアプリについて",
     language: "言語",
     name: "X-T5 Recipe Studio",
     title: "X-T5 Recipe Studio — フィルムシミュレーションレシピの作成と管理",
@@ -152,6 +154,7 @@ export const ja = {
     list: "写真の一覧",
     choose: (name: string) => `${name}（写真を変更）`,
     add: "写真を読み込む",
+    local: "写真は外部のサーバーに送信されません。",
     types: "RAF、JPEG、PNG、WebP、AVIF",
     applied: (recipe: string) => `すべての写真に「${recipe}」が適用されています`,
     drop: "ここにドロップして読み込む",
@@ -197,6 +200,7 @@ export const ja = {
       kelvin: "2500 K〜10000 Kの代表的な10通りが並んでいます。",
     },
     sameAs: (value: string, other: string) => `「${value}」は、プレビューでは「${other}」と同じ色で表示されます。`,
+    drAuto: "カメラに登録するには、100%、200%、400%のどれかに変更してください。",
     closeUp: "写真の一部を拡大しています",
   },
   recipe: {
@@ -204,10 +208,11 @@ export const ja = {
     create: "新規作成",
     name: "レシピ名",
     unnamed: "名称未設定",
-    edited: (name: string) => `${name}（変更あり）`,
-    unsaved: (name: string) => `${name}（未保存）`,
+    edited: "（変更あり）",
+    unsaved: "（未保存）",
     save: "保存",
     saved: (name: string) => `「${name}」を保存しました`,
+    savedFrom: (source: string, name: string) => `「${source}」をもとに、新しいレシピ「${name}」を保存しました`,
     savedApart: (name: string) => `元のレシピが別のタブで変更されていたため、「${name}」として別に保存しました`,
     revert: "変更を破棄",
     reverted: "変更を破棄しました",
@@ -334,7 +339,7 @@ export const ja = {
     firstBody: (slot: string) =>
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
     firstCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、テストで画質モードが変わる可能性があります。その場合は、設定を保存したことのある別の登録先でテストしてください。`,
+      `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わる可能性があります。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました",
     writing: {
@@ -363,7 +368,7 @@ export const ja = {
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
     undoRestore: (slot: string) => `${slot}の復元を取り消す`,
     decideFirst: (slot: string) =>
-      `${slot}への前回の登録が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「元に戻さずに続ける」を選択してください。`,
+      `${slot}への前回の書き込みが、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「元に戻さずに続ける」を選択してください。`,
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
@@ -386,6 +391,9 @@ export const ja = {
     refusedSetting: (name: string) => `カメラが「${name}」の設定を受け付けませんでした。`,
     refusedAdvice:
       "カメラのドライブモードが1コマ撮影ではない場合は、元に戻したあとに1コマ撮影に変更して、もう一度試してください。",
+    refusedAgain: (slot: string) =>
+      `カメラのドライブモードが1コマ撮影ではない場合は、1コマ撮影に変更してから、もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻せない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,
+    takePrevious: "変更前の設定をレシピとして保存",
     restoreNow: "下のボタンで元に戻せます。",
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
@@ -393,7 +401,10 @@ export const ja = {
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前のバックアップが見つからないため、このアプリでは元に戻せません。カメラで${slot}の設定を確認してください。`,
     pendingTitles: {
       mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
-      other: (slot: string) => `${slot}の設定が意図せず変わったままです`,
+      other: (slot: string, target: string | null) =>
+        target
+          ? `${target}への書き込みで変わった${slot}の設定が、まだ元に戻っていません`
+          : `${slot}の設定が変わったまま、まだ元に戻っていません`,
     },
     pendingBody: (when: string) => `${when}のバックアップに戻せます。`,
     pendingEarlier: (when: string) => `${when}に使用したカメラであれば、そのときのバックアップに戻せます。`,
@@ -412,7 +423,7 @@ export const ja = {
       checked: (slot: string) => `${slot}の登録テストの前`,
       renamed: (slot: string, name: string) => `${slot}の登録名を「${name}」に変更する前`,
     },
-    half: (slot: string) => `${slot}への登録が正しく終わらなかった後の設定です`,
+    half: (slot: string) => `${slot}への書き込みが正しく終わらなかった後の設定です`,
     fromFile: "ファイルから読み込み",
     noBackups: "カメラに登録する前に、自動で保存されます。",
     downloadBackup: "ファイルに保存",
@@ -517,7 +528,7 @@ export const ja = {
       save: "保存",
       undo: "取り消す / やり直す",
       search: "レシピを検索",
-      help: "キーボード操作の一覧",
+      help: "ヘルプ",
     },
   },
   common: { close: "閉じる", dismiss: "メッセージを閉じる", starting: "準備中" },

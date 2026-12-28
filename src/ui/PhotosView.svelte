@@ -16,7 +16,7 @@
 <section class="photos" aria-label={t.views.photos}>
   <div class="tools">
     <h2>{t.photo.applied(ui.recipeName)}</h2>
-    <span class="quiet">{t.photo.types}</span>
+    <p class="quiet">{t.photo.local}<br />{t.photo.types}</p>
     <button
       class="primary"
       disabled={photos.adding !== null}

@@ -274,7 +274,7 @@
         >
           {#each langs as [lang, label] (lang)}<option value={lang} {lang}>{label}</option>{/each}
         </select>
-        <button class="icon" aria-label={t.keys.title} title={t.keys.title} onclick={() => (ui.dialog = "keys")}>
+        <button class="icon" aria-label={t.app.help} title={t.app.help} onclick={() => (ui.dialog = "keys")}>
           <span class="help">?</span>
         </button>
       </div>

@@ -22,18 +22,18 @@
   <ul bind:this={list} style:--ratio={ratio}>
     {#each ui.all as recipe, i (recipe.id)}
       {const on = $derived(recipe.id === recipes.draft.source)}
-      {const { name, settings } = $derived(ui.look(recipe))}
+      {const { name, mark, settings } = $derived(ui.look(recipe))}
       <li>
         <button
           aria-current={on}
           tabindex={on || (i === 0 && !hasCurrent) ? 0 : -1}
           onclick={() => recipes.select(recipe)}
-          title={name}
+          title={name + mark}
         >
           <span class="photo frame">
             <Thumb entry={photos.current} {settings} />
           </span>
-          <span class="name">{name}</span>
+          <span class="name">{name}<span class="mark">{mark}</span></span>
         </button>
       </li>
     {/each}
@@ -87,6 +87,9 @@
     -webkit-box-orient: vertical;
     line-clamp: 2;
     -webkit-line-clamp: 2;
+  }
+  .mark {
+    white-space: nowrap;
   }
   button[aria-current="true"] .name {
     color: var(--ink);

@@ -490,6 +490,51 @@ describe("カメラへの転送", () => {
     await camera.disconnect();
   });
 
+  it("登録を元に戻す途中で抜けても、つなぎなおせば登録する前に戻せる", { timeout: 20_000 }, async () => {
+    // 登録に要る書きこみの回数を数えて、元に戻す途中で抜けさせる
+    const trial = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    await camera.check(2);
+    const checked = trial.writes.length;
+    await camera.put(2, "NEW", half, "テスト");
+    const count = trial.writes.length - checked;
+    await camera.disconnect();
+
+    const first = plug({ firmware: "4.32", unplugAfterWrites: count + 4 });
+    const before = structuredClone(first.slots);
+    await camera.connect(false);
+    await camera.put(2, "NEW", half, "テスト");
+    expect(camera.result?.kind).toBe("written");
+    if (camera.result?.kind === "written") await camera.restore(2, camera.result.backupId);
+    expect(camera.result).toMatchObject({ kind: "interrupted", during: "restored" });
+    const second = plug({ firmware: "4.32", slots: first.slots });
+    await camera.connect(false);
+    await camera.restore(2, camera.pending[0]?.backupId ?? "");
+    expect(second.slots).toEqual(before);
+    await camera.disconnect();
+  });
+
+  it(
+    "Dレンジ優先が有効な設定に戻したときは、ダイナミックレンジを確かめていないと分かる",
+    { timeout: 20_000 },
+    async () => {
+      const slots = sampleSlots();
+      slots[1].values.priority = 1;
+      plug({ firmware: "4.32", slots });
+      await camera.connect(false);
+      await camera.check(2);
+      await camera.put(2, "NEW", half, "テスト");
+      expect(camera.hidesDr(2)).toBe(false);
+      if (camera.result?.kind === "written") await camera.restore(2, camera.result.backupId);
+      expect(camera.result).toMatchObject({ kind: "restored", undone: "all" });
+      expect(camera.hidesDr(2)).toBe(true);
+      // 復元を取り消して D レンジ優先のない設定に変わったら、注意は出さない
+      await camera.put(2, "AGAIN", half, "テスト");
+      expect(camera.hidesDr(2)).toBe(false);
+      await camera.disconnect();
+    },
+  );
+
   it("登録名を元に戻すときは、名前だけを書く", { timeout: 20_000 }, async () => {
     const device = plug({ firmware: "4.32" });
     const before = structuredClone(device.slots);
