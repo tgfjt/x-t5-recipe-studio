@@ -113,7 +113,7 @@ class Photos {
   async small(entry: PhotoEntry): Promise<Pixels> {
     let loading = this.#small.get(entry.id);
     if (!loading) {
-      loading = loadSample(`/samples/${entry.id}-s.avif`);
+      loading = loadSample(`${import.meta.env.BASE_URL}samples/${entry.id}-s.avif`);
       this.#small.set(entry.id, loading);
       loading.catch(() => this.#small.delete(entry.id));
     }
@@ -140,7 +140,7 @@ class Photos {
     if (kind !== "sample") {
       return loadFile(await files.get(id));
     }
-    const pixels = await loadSample(`/samples/${id}.avif`);
+    const pixels = await loadSample(`${import.meta.env.BASE_URL}samples/${id}.avif`);
     return { pixels, small: pixels, original: null, kelvin, model: null, shot: null };
   }
 
@@ -174,10 +174,9 @@ class Photos {
       this.#mine = [entryOf(stored), ...this.#mine];
       this.select(stored.id);
       const isKept = await this.#keep(stored, file);
-      if (loaded.damaged) {
-        return i18n.t.photo.damaged(file.name);
-      }
-      return isKept ? null : i18n.t.photo.notStored(file.name);
+      const { damaged, notStored } = i18n.t.photo;
+      const troubles = [loaded.damaged && damaged(file.name), !isKept && notStored(file.name)].filter(Boolean);
+      return troubles.length > 0 ? troubles.join(i18n.lang === "ja" ? "" : " ") : null;
     } catch (error) {
       const problem = error instanceof PhotoError ? error.problem : "broken";
       // 名前が対応している形式なら、形式が違うのではなく中身が壊れている
@@ -217,6 +216,7 @@ class Photos {
     }
     const { t } = i18n;
     notices.show(t.photo.removed(this.nameOf(entry)), {
+      removed: true,
       action: {
         label: t.recipe.undone,
         run: () => {

@@ -193,7 +193,7 @@
               <p>{(result.during === "restored" ? text.leftBody : text.mismatchBody)(props(result.props))}</p>
             {/if}
             {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
-            {#if auto}<p>{text.unwritableValues(text.props.dr)}</p>{/if}
+            {#if auto}<p>{text.drWasAuto}</p>{/if}
             {#if result.props.length === 0}
               <p>{text.matched(at)}</p>
             {:else if result.others.length > 0}
@@ -518,7 +518,14 @@
                     {text.restoreFrom(c(at))}
                   </button>
                   {#if canRestore && camera.isUnfinished(at)}<p>{text.decideFirst(c(at))}</p>{/if}
-                  {#if unwritable.length > 0}<p>{text.unwritableValues(props(unwritable))}</p>{/if}
+                  {#if unwritable.length > 0}
+                    <p>
+                      {unwritable.some((prop) => prop !== "dr")
+                        ? text.unwritableValues(c(at), props(unwritable))
+                        : text.unwritableDr(c(at))}
+                    </p>
+                    <button class="plain" onclick={() => camera.takeFrom(backup.id, at)}>{text.take(c(at))}</button>
+                  {/if}
                   {#if canRestore && camera.losesDr(backup, at)}<p>{text.losesDr(c(at))}</p>{/if}
                 </div>
               {/if}

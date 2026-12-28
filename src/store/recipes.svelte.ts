@@ -593,6 +593,7 @@ class Recipes {
     const { draft } = this;
     const { t } = i18n;
     notices.show(t.recipe.deleted(plain.name), {
+      removed: true,
       action: {
         label: t.recipe.undone,
         run: () => {
@@ -623,6 +624,7 @@ class Recipes {
     this.change(open(next));
     this.#forgetEdits(draft.source);
     notices.show(t.recipe.deleted(name), {
+      removed: true,
       action: { label: t.recipe.undone, run: () => this.#replace(draft) },
     });
   }

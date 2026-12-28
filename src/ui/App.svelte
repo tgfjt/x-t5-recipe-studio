@@ -93,13 +93,20 @@
     return () => removeEventListener("beforeunload", stay);
   });
 
+  /** 一覧の画面では、↑ ↓ は一覧を送る */
+  function scrollList(direction: 1 | -1): void {
+    const list = document.querySelector("main > section > .scroll");
+    const isPage = list === null || getComputedStyle(list).overflowY === "visible";
+    (isPage ? document.documentElement : list).scrollBy({ top: direction * 120 });
+  }
+
   function shortcut(event: KeyboardEvent): (() => void) | undefined {
     if (event.metaKey || event.ctrlKey) {
       switch (event.key.toLowerCase()) {
         case "s":
           return () => recipes.changed && recipes.save();
         case "z":
-          return () => (event.shiftKey ? recipes.redo() : recipes.undo());
+          return () => (event.shiftKey ? recipes.redo() : notices.restore() || recipes.undo());
         case "y":
           return () => recipes.redo();
       }
@@ -114,9 +121,9 @@
       case "3":
         return () => ui.show(views[Number(event.key) - 1] ?? "recipes");
       case "ArrowUp":
-        return () => photos.step(-1);
+        return () => (ui.view === "edit" ? photos.step(-1) : scrollList(-1));
       case "ArrowDown":
-        return () => photos.step(1);
+        return () => (ui.view === "edit" ? photos.step(1) : scrollList(1));
       case "ArrowLeft":
         return () => ui.stepRecipe(-1);
       case "ArrowRight":

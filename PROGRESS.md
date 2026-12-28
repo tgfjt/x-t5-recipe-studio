@@ -30,7 +30,7 @@ node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、R
 - `src/recipe/` レシピの型、JSON、リンク、付属レシピ、設定ごとの値
 - `src/engine/` 現像（WebGL 2のシェーダーと色の表）
 - `src/photo/` 写真とRAFの読み込み
-- `src/camera/` USBの通信、書き込みの制限、模擬カメラ
+- `src/camera/` USBの通信、書き込みの制限、練習用カメラ
 - `src/store/` 画面が使う状態と保存
 - `src/ui/` 画面
 - `src/text/` 日本語と英語の文言

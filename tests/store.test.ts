@@ -285,7 +285,7 @@ describe("レシピの管理", () => {
   });
 });
 
-/** 実機と同じ道を通すため、模擬カメラを WebUSB の端末として選ばせる */
+/** 実機と同じ道を通すため、練習用カメラを WebUSB の端末として選ばせる */
 function plug(options: SimulatorOptions = {}): CameraSimulator {
   const device = new CameraSimulator(options);
   vi.stubGlobal("navigator", { locks, usb: { requestDevice: async () => device, addEventListener: () => undefined } });
@@ -540,7 +540,21 @@ describe("カメラへの転送", () => {
     },
   );
 
-  it("模擬カメラのバックアップは、実際のカメラには読み込めない", { timeout: 20_000 }, async () => {
+  it("削除の知らせが消えたあとも、次の編集までは戻せる", async () => {
+    await recipes.add("消すもの", DEFAULTS, [], (name) => name);
+    const [recipe] = mine();
+    await recipes.remove(recipe);
+    notices.close();
+    expect(mine()).toHaveLength(0);
+    expect(notices.restore()).toBe(true);
+    await vi.waitFor(() => expect(mine()).toHaveLength(1));
+    await recipes.remove(mine()[0]);
+    recipes.set({ ...recipes.settings, color: 3 });
+    expect(notices.restore()).toBe(false);
+    recipes.undo();
+  });
+
+  it("練習用カメラのバックアップは、実際のカメラには読み込めない", { timeout: 20_000 }, async () => {
     const plain = { model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
     const file = (simulated: boolean) => new File([writeBackupFile(plain, simulated)], "backup.json");
     plug({ firmware: "4.32" });
@@ -794,9 +808,9 @@ describe("カメラへの転送", () => {
 describe("カメラの登録名の案", () => {
   const settings = { ...DEFAULTS, sim: "classic-chrome" } as const;
   it.each([
-    ["くすんだ色の街", "MUTED STREETS"],
-    ["くすんだ色の街 2", "MUTED STREETS 2"],
-    ["Muted Streets 3", "MUTED STREETS 3"],
+    ["くすんだ色", "MUTED COLOR"],
+    ["くすんだ色 2", "MUTED COLOR 2"],
+    ["Muted Color 3", "MUTED COLOR 3"],
     ["京都2026", "CLASSIC CHROME"],
     ["X100Vの色", "CLASSIC CHROME"],
     ["が", "CLASSIC CHROME"],

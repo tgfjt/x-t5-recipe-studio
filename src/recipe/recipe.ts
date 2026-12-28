@@ -141,6 +141,23 @@ export function writeRecipeFile(recipes: ReadonlyArray<Recipe>): string {
   return `${JSON.stringify(file, null, 2)}\n`;
 }
 
+/** 画面には出さないが、検索に使われる別の呼び方 */
+export const OTHER_NAMES: ReadonlyArray<readonly [string, string]> = [
+  ["provia", "プロビア スタンダード"],
+  ["velvia", "ベルビア ビビット ビビッド"],
+  ["astia", "アスティア ソフト"],
+  ["classic-chrome", "クラシッククローム クラクロ"],
+  ["reala-ace", "リアラエース"],
+  ["pro-neg", "プロネガ"],
+  ["classic-neg", "クラシックネガ クラネガ classic negative"],
+  ["nostalgic-neg", "ノスタルジックネガ ノスネガ nostalgic negative"],
+  ["eterna", "エテルナ シネマ"],
+  ["eterna-bleach-bypass", "ブリーチバイパス"],
+  ["acros", "アクロス モノクロ 白黒 black and white b&w bw mono"],
+  ["monochrome", "モノクローム モノクロ 白黒 black and white b&w bw mono"],
+  ["sepia", "セピア"],
+];
+
 /** 検索では、全角と半角、大文字と小文字、ひらがなとカタカナを区別しない */
 const fold = (text: string): string =>
   text

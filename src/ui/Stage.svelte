@@ -181,7 +181,8 @@
     if (choices && boxes && photo) {
       const entry = photos.current;
       const cells = choices.steps.map(({ settings }) => cell(settings, entry));
-      const at = choices.closeUp ? developer.detail(photo, lookOf(DEFAULTS, entry.kelvin)) : null;
+      const wanted = choices.key === "grain" ? "plain" : "detail";
+      const at = choices.closeUp ? developer.closeUp(photo, lookOf(DEFAULTS, entry.kelvin), wanted) : null;
       engine.tiles({ cells, boxes, at }, choices.current);
       last = choices;
     } else if (!choices && last) {

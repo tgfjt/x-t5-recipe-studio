@@ -71,7 +71,7 @@
     align-items: center;
     min-height: 34px;
     flex-wrap: wrap;
-    padding: 4px 24px 14px;
+    padding: 4px 24px 12px;
   }
   h2 {
     flex: 1;
@@ -82,7 +82,7 @@
     font-size: 12px;
   }
   .scroll {
-    padding: 4px 24px 24px;
+    padding: 6px 24px 24px;
     overflow-y: auto;
   }
   ul {

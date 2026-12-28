@@ -3,7 +3,7 @@ import type { Attachment } from "svelte/attachments";
 import { notices } from "../store/notice.svelte.ts";
 import type { Finished } from "../engine/developer.ts";
 import { NEEDS_CLOSE_UP } from "../engine/look.ts";
-import { matches } from "../recipe/recipe.ts";
+import { OTHER_NAMES, matches } from "../recipe/recipe.ts";
 import type { Recipe } from "../recipe/recipe.ts";
 import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
@@ -44,6 +44,7 @@ function searchNames(recipe: Recipe): Array<string> {
   return [
     recipe.name,
     ...recipe.tags,
+    ...OTHER_NAMES.flatMap(([sim, words]) => (recipe.settings.sim.startsWith(sim) ? [words] : [])),
     ...Object.values(TEXTS).flatMap(({ sims, presets, tags }) => [
       sims[recipe.settings.sim],
       ...(preset ? [presets[preset.id], ...preset.tags.map((tag) => tags[tag])] : []),

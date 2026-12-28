@@ -221,9 +221,9 @@ export const ja = {
     delete: "削除",
     builtInStays: "付属のレシピは削除できません",
     deleted: (name: string) => `「${name}」を削除しました`,
-    export: "JSONに書き出す",
+    export: "ファイルに書き出す",
     notStored: (name: string) =>
-      `「${name}」は、このページを閉じると失われます。残したい場合は、JSONに書き出してください。`,
+      `「${name}」は、このページを閉じると失われます。残したい場合は、ファイルに書き出してください。`,
     share: "リンクをコピー",
     shared: "レシピのリンクをコピーしました",
     shareFailed: "リンクをコピーできませんでした",
@@ -251,8 +251,8 @@ export const ja = {
     filter: "絞り込み",
     allTags: "すべてのタグ",
     files: "レシピの読み込みと書き出し",
-    import: "JSONからレシピを読み込む",
-    exportShown: (count: number) => `表示中の${count}件をJSONに書き出す`,
+    import: "ファイルからレシピを読み込む",
+    exportShown: (count: number) => `表示中の${count}件をファイルに書き出す`,
     imported: (count: number) => `${count}件のレシピを読み込みました`,
     importedSame: (count: number, same: number) =>
       `${count}件のレシピを読み込みました。すでに一覧にある${same}件は、追加されていません。`,
@@ -268,7 +268,7 @@ export const ja = {
     count: (count: number) => `${count}件`,
     problems: {
       of: (file: string, reason: string) => `「${file}」を読み込めません。${reason}`,
-      "not-json": "レシピを書き出したJSONファイルを選択してください。",
+      "not-json": "このアプリで書き出したレシピのファイル（.json）を選択してください。",
       "not-recipes": "X-\u2060T5 Recipe Studioのレシピのファイルではありません。",
       "newer-version": "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。",
       empty: "レシピが1件も入っていません。",
@@ -278,7 +278,7 @@ export const ja = {
     storageFailed: "ブラウザに保存できませんでした。空き容量を確認してください。",
     removeFailed: "レシピを削除できませんでした。ページを開き直して、もう一度試してください。",
     storageBlocked:
-      "ブラウザの保存領域を使用できないため、このページを閉じると変更が失われます。残したいレシピはJSONに書き出してください。",
+      "ブラウザの保存領域を使用できないため、このページを閉じると変更が失われます。残したいレシピはファイルに書き出してください。",
   },
   camera: {
     title: "カメラ",
@@ -294,14 +294,14 @@ export const ja = {
       "下のボタンを押し、表示された一覧からX-\u2060T5を選びます。",
     ],
     connect: "X-\u2060T5を選択",
-    simulate: "模擬カメラで試す",
-    simulated: "模擬カメラ",
-    simulatedNote: "練習用の模擬カメラです。登録しても、実際のカメラの設定は変わりません。",
+    simulate: "練習用のカメラで試す",
+    simulated: "練習用カメラ",
+    simulatedNote: "練習用カメラです。登録しても、実際のカメラの設定は変わりません。",
     waiting: "ブラウザの一覧でカメラを選択してください",
     connecting: "カメラに接続中",
     reading: (done: number, total: number) => `C1〜C7を読み込み中　${done}/${total}`,
     unverified:
-      "このアプリは、X-\u2060T5の実機での動作確認がまだ済んでいません。大切な設定は、先にFUJIFILM X\u00A0Acquireなどで保存してください。",
+      "このアプリが実際のX-\u2060T5で正しく動くかどうかは、まだ確認されていません。大切な設定は、先にFUJIFILM X\u00A0Acquireなどで保存してください。",
     onWindows: "Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
     disconnect: "接続を解除",
     firmware: (version: string) => `ファームウェア ${version}`,
@@ -327,8 +327,13 @@ export const ja = {
     locked: (slot: string, names: string) =>
       `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラでこの設定を別の値に変更して${slot}に保存し、接続し直してください。`,
     cannotPut: (slot: string) => `${slot}に登録できません`,
-    unwritableValues: (names: string) =>
-      `バックアップの${names}には、このアプリで登録できない値が入っています。カメラで設定してください。`,
+    /** バックアップに戻せないわけ */
+    unwritableDr: (slot: string) =>
+      `${slot}のダイナミックレンジはAUTOです。このアプリではAUTOを登録できないため、${slot}をこの設定に戻せません。`,
+    unwritableValues: (slot: string, names: string) =>
+      `${slot}の${names}には、このアプリで登録できない値が入っています。そのため、${slot}をこの設定に戻せません。`,
+    drWasAuto:
+      "変更前のダイナミックレンジはAUTOです。このアプリではAUTOを登録できないため、カメラでAUTOに設定してください。",
     notRestored: (slot: string) => `${slot}をバックアップの設定に戻せません`,
     unwritableName: (name: string) =>
       `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変更されていません。`,
@@ -426,7 +431,7 @@ export const ja = {
     pick: "登録先を選択してください",
     backups: "バックアップ",
     backupsHint: "カメラの設定を変更する前の、C1〜C7の設定です。このブラウザに保存されています。",
-    backupsHintSimulated: "模擬カメラのバックアップです。このページを閉じると消えます。",
+    backupsHintSimulated: "練習用カメラのバックアップです。このページを閉じると消えます。",
     backupReasons: {
       written: (slot: string, name: string) => `${slot}に「${name}」を登録する前`,
       restored: (slot: string) => `${slot}の設定を戻す前`,
@@ -436,7 +441,7 @@ export const ja = {
     half: (slot: string) => `${slot}の変更に失敗した直後の設定です`,
     fromFile: "ファイルから読み込み",
     noBackups: "カメラに登録する前に、自動で保存されます。",
-    downloadBackup: "ファイルに保存",
+    downloadBackup: "ファイルに書き出す",
     removeBackup: "削除",
     backupRemoved: "バックアップを1つ削除しました",
     loadBackup: "ファイルから読み込む",
@@ -444,8 +449,8 @@ export const ja = {
       `「${file}」を読み込めません。X-\u2060T5 Recipe Studioで保存したバックアップを選択してください。`,
     backupInUse: "このバックアップは、カメラの設定を元に戻すために必要なため、削除できません。",
     otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
-    simulatedBackup: "模擬カメラのバックアップです。模擬カメラに接続しているときだけ読み込めます。",
-    restoreSlot: "戻す登録先",
+    simulatedBackup: "練習用カメラのバックアップです。練習用カメラに接続しているときだけ読み込めます。",
+    restoreSlot: "設定を戻す登録先",
     restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",
     restoreNeedsTest:
       "カメラの設定を戻すには、登録テストが必要です。上の一覧でC1〜C7のどれかを選んで、テストを実行してください。",
@@ -454,7 +459,7 @@ export const ja = {
     developHint:
       "表示中のRAFをX-\u2060T5で現像し、近似プレビューと並べて比較できます。RAFはUSBでX-\u2060T5に送信されます。",
     developNeedsRaf: "X-\u2060T5で撮影したRAFを読み込むと使えます。",
-    developNeedsCamera: "模擬カメラでは使えません。X-\u2060T5を接続すると使えます。",
+    developNeedsCamera: "練習用カメラでは使えません。X-\u2060T5を接続すると使えます。",
     developUnreadable: "カメラで現像した画像を表示できません。もう一度「カメラで現像」を押してください。",
     developStages: {
       sending: "RAFをカメラに送信中",
@@ -531,7 +536,7 @@ export const ja = {
     title: "キーボード操作",
     items: {
       views: "レシピ / 編集 / 写真",
-      photo: "前の写真 / 次の写真",
+      photo: "編集の画面で、前の写真 / 次の写真",
       recipe: "前のレシピ / 次のレシピ",
       sims: "フィルムシミュレーションを並べて比較",
       compare: "元の写真と比較",
@@ -567,16 +572,16 @@ export const ja = {
   presets: {
     standard: "標準",
     westSun: "夕方の暖かい光",
-    dryTown: "くすんだ色の街",
-    beech: "深い緑の森",
-    ridge: "鮮やかな山",
+    dryTown: "くすんだ色",
+    beech: "深い緑",
+    ridge: "鮮やかな色",
     album: "色あせたプリント",
-    skin: "やわらかい肌",
+    skin: "やわらかい肌色",
     matinee: "映画のような色",
-    firstSnow: "青白い雪景色",
-    lastTrain: "青い夜の街",
-    counter: "温かい料理",
-    harbor: "曇りの海辺",
+    firstSnow: "青白い色",
+    lastTrain: "夜の深い青",
+    counter: "料理向けの暖かい色",
+    harbor: "曇りの日の渋い色",
     blackForest: "コントラストの強いモノクロ",
     softMono: "やわらかいモノクロ",
     newsprint: "粒子の粗いモノクロ",

@@ -119,8 +119,10 @@ const AMOUNT = { off: 0, weak: 0.5, strong: 1 } as const;
 export function lookOf(settings: Settings, sceneKelvin: number): Look {
   const priority =
     settings.priority === "off" ? null : PRIORITY_LOOK[settings.priority === "strong" ? "strong" : "weak"];
-  const strength = settings.grain.startsWith("weak") ? 0.05 : 0.1;
-  const size = settings.grain.endsWith("small") ? 2.2 : 3.8;
+  const isLarge = settings.grain.endsWith("large");
+  // 大きい粒はまわりとの差がゆるやかになり、同じ強さでは弱く見える
+  const strength = (settings.grain.startsWith("weak") ? 0.05 : 0.1) * (isLarge ? 1.45 : 1);
+  const size = isLarge ? 3.6 : 2;
   return {
     film: SIMS.indexOf(settings.sim),
     gain: whiteBalanceGain(settings, sceneKelvin),

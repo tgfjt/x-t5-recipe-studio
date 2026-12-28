@@ -596,6 +596,7 @@ class CameraStore {
       this.result = null;
     }
     notices.show(t.camera.backupRemoved, {
+      removed: true,
       action: {
         label: t.recipe.undone,
         run: () => void undo().catch(() => notices.show(t.library.storageFailed, { kind: "problem" })),

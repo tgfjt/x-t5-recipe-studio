@@ -77,7 +77,7 @@ async function reload(page, view = "2") {
   await show(page, view);
 }
 
-/** 選んだ端末の代わりに模擬カメラを返す。実機をつないだときと同じ道を通る */
+/** 選んだ端末の代わりに練習用カメラを返す。実機をつないだときと同じ道を通る */
 async function plug(page, options = {}) {
   await page.evaluate(async (settings) => {
     const { CameraSimulator } = await import("/src/camera/simulator.ts");
@@ -321,7 +321,7 @@ const steps = {
     await page.keyboard.press("Escape");
     // カメラに書かない値は、登録したあとに、カメラで設定する値として残る
     await cameraTab(page).click();
-    await page.getByRole("button", { name: "模擬カメラで試す" }).click();
+    await page.getByRole("button", { name: "練習用のカメラで試す" }).click();
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
     await page.getByRole("button", { name: "C2に登録" }).click({ timeout: 20_000 });
@@ -373,6 +373,13 @@ const steps = {
     await page.keyboard.type("モノクロ");
     const cards = page.locator(".recipes .recipe");
     ok((await cards.count()) >= 3, "検索で見つからない");
+    await page.keyboard.press("Escape");
+    ok((await cards.count()) === 15, "Escで検索の語を消しても、絞り込みが残る");
+    ok(await page.evaluate(() => document.activeElement.type === "search"), "Escで検索の欄から外れる");
+    for (const word of ["アクロス", "べるびあ", "ビビット", "クラシックネガ", "b&w"]) {
+      await page.locator("input[type=search]").fill(word);
+      ok((await cards.count()) >= 1, `${word}で見つからない`);
+    }
     await page.locator("input[type=search]").fill("classic");
     ok((await cards.count()) >= 1, "英語の名前で見つからない");
     await page.locator("input[type=search]").fill("ありえないことば");
@@ -384,6 +391,12 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/library-empty.png` });
     await page.getByRole("button", { name: "条件をすべて解除" }).click();
     ok((await cards.count()) === 15, "条件が外れない");
+    // 下の矢印は、写真を変えずに一覧を送る
+    await blur(page);
+    const shown = await page.locator(".tools .open").innerText();
+    await page.keyboard.press("ArrowDown");
+    ok((await page.locator(".recipes .scroll").evaluate((list) => list.scrollTop)) > 0, "下の矢印で一覧が動かない");
+    ok((await page.locator(".tools .open").innerText()) === shown, "一覧の矢印で写真が変わる");
     await page.locator(".recipes .star").nth(3).click();
     await page.getByRole("button", { name: "お気に入り", exact: true }).first().click();
     ok((await cards.count()) === 1, "お気に入りで絞れない");
@@ -396,12 +409,12 @@ const steps = {
       await page.getByRole("button", { name: "レシピの読み込みと書き出し" }).click();
       await page.getByRole("button", { name: item }).click();
     };
-    const [file] = await Promise.all([page.waitForEvent("download"), files("表示中の15件をJSONに書き出す")]);
+    const [file] = await Promise.all([page.waitForEvent("download"), files("表示中の15件をファイルに書き出す")]);
     const path = await file.path();
     const data = JSON.parse(await readFile(path, "utf8"));
     ok(data.recipes.length === 15, "書き出しの件数が違う");
     const load = async (buffer, fileName = "recipes.json") => {
-      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), files("JSONからレシピを読み込む")]);
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), files("ファイルからレシピを読み込む")]);
       await chooser.setFiles({ name: fileName, mimeType: "application/json", buffer });
     };
     await load(await readFile(path));
@@ -414,7 +427,9 @@ const steps = {
     await page.locator(".notice .act").click();
     await page.waitForFunction(() => document.querySelectorAll(".recipes .recipe").length === 15);
     await load(Buffer.from("memo"), "memo.txt");
-    await page.getByText("「memo.txt」を読み込めません。レシピを書き出したJSONファイルを選択してください").waitFor();
+    await page
+      .getByText("「memo.txt」を読み込めません。このアプリで書き出したレシピのファイル（.json）を選択してください")
+      .waitFor();
     data.recipes[2].settings.color = 40;
     await load(Buffer.from(JSON.stringify(data)));
     await page.getByText("X-\u2060T5で設定できない値です").waitFor();
@@ -503,11 +518,11 @@ const steps = {
     await chooser.setFiles(join(folder, "xt5.RAF"));
     await page.locator(".tools .open", { hasText: "xt5" }).waitFor({ timeout: 40_000 });
     await stageReady(page);
-    // 画面の模擬カメラでは現像できない。押せない理由が出る
+    // 画面の練習用カメラでは現像できない。押せない理由が出る
     await cameraTab(page).click();
-    await page.getByRole("button", { name: "模擬カメラで試す" }).click();
-    await page.getByText("模擬カメラでは使えません").waitFor({ timeout: 15_000 });
-    ok(await page.getByRole("button", { name: "カメラで現像", exact: true }).isDisabled(), "模擬カメラで現像できる");
+    await page.getByRole("button", { name: "練習用のカメラで試す" }).click();
+    await page.getByText("練習用カメラでは使えません").waitFor({ timeout: 15_000 });
+    ok(await page.getByRole("button", { name: "カメラで現像", exact: true }).isDisabled(), "練習用カメラで現像できる");
     await page.getByRole("button", { name: "接続を解除" }).click();
     await cameraTab(page).click();
     // 実機の代わりのカメラは、ひと目で分かる赤い画像を返す
@@ -915,6 +930,7 @@ const steps = {
         ["明瞭度", { clarity: -5 }, { clarity: 5 }, "stripes", "spread", 1],
         ["シャープネス", { sharpness: -4 }, { sharpness: 4 }, "fine", "spread", 1],
         ["グレイン・エフェクト", {}, { grain: "strong-large" }, "middle", "spread", 1],
+        ["グレインの大きさ", { grain: "strong-small" }, { grain: "strong-large" }, "middle", "spread", 1],
         ["Velvia", {}, { sim: "velvia" }, "red", "vivid", 1],
         ["ACROS", {}, mono, "red", "vivid", -1],
         ["モノクロームカラー WC", { ...mono, monoWarm: -9 }, { ...mono, monoWarm: 9 }, "middle", "warm", 1],
@@ -1045,7 +1061,7 @@ const steps = {
     const page = await open(browser);
     await cameraTab(page).click();
     await page.screenshot({ path: `${SHOTS}/camera-idle.png` });
-    await page.getByRole("button", { name: "模擬カメラで試す" }).click();
+    await page.getByRole("button", { name: "練習用のカメラで試す" }).click();
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     await page.locator(".slots li > button").nth(2).click();
     ok(await page.locator(".side", { hasText: "今のC3" }).isVisible(), "今の登録と比較できない");
@@ -1095,7 +1111,7 @@ const steps = {
     await page.locator(".backups .which").first().click();
     const [file] = await Promise.all([
       page.waitForEvent("download"),
-      page.locator(".backups li").first().getByRole("button", { name: "ファイルに保存" }).click(),
+      page.locator(".backups li").first().getByRole("button", { name: "ファイルに書き出す" }).click(),
     ]);
     const saved = JSON.parse(await readFile(await file.path(), "utf8"));
     saved.slots[2].name = "ÉTÉ";
@@ -1263,7 +1279,7 @@ const steps = {
     ok((await page.title()).includes("作成と管理"), "選んだ言語を覚えていない");
     ok((await page.evaluate(() => document.documentElement.lang)) === "ja", "lang が変わらない");
     // 付属のタグは、保存したレシピでも今の言語になる。絞り込みも続く
-    await page.locator("nav li button", { hasText: "青い夜の街" }).click();
+    await page.locator("nav li button", { hasText: "夜の深い青" }).click();
     await page.getByRole("button", { name: "レシピの操作" }).click();
     await page.getByRole("button", { name: "複製" }).click();
     await page.getByText("として複製しました").waitFor();
@@ -1336,7 +1352,7 @@ const steps = {
           await show(page, view);
           for (const mode of view === "2" ? ["設定", "色温度", "モノクロ", "カメラ"] : ["一覧"]) {
             if (mode === "色温度") {
-              await page.locator("nav li button", { hasText: /青い夜の街|Blue Night Streets/ }).click();
+              await page.locator("nav li button", { hasText: /夜の深い青|Deep Night Blue/ }).click();
               await page.locator(".number input").waitFor();
             }
             if (mode === "モノクロ") await page.locator("nav li button").nth(12).click();
@@ -1459,19 +1475,19 @@ const steps = {
     await show(page, "2");
     await show(other, "2");
     const strip = (tab, text) => tab.locator("section.edit nav button", { hasText: text });
-    await strip(page, "深い緑の森").click();
+    await strip(page, "深い緑").click();
     await nudge(page, "color");
-    await strip(other, "やわらかい肌").click();
+    await strip(other, "やわらかい肌色").click();
     await nudge(other, "color");
-    await strip(other, "鮮やかな山").click();
-    await strip(other, "深い緑の森（変更あり）").waitFor();
+    await strip(other, "鮮やかな色").click();
+    await strip(other, "深い緑（変更あり）").waitFor();
     const third = await page.context().newPage();
     await page.goto(`${URL_}samples/CREDITS.md`);
     await other.goto(`${URL_}samples/CREDITS.md`);
     await third.goto(URL_);
     await show(third, "2");
-    await strip(third, "深い緑の森（変更あり）").waitFor();
-    await strip(third, "やわらかい肌（変更あり）").waitFor();
+    await strip(third, "深い緑（変更あり）").waitFor();
+    await strip(third, "やわらかい肌色（変更あり）").waitFor();
     await third.close();
     await page.goto(URL_);
     await other.goto(URL_);
