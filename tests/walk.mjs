@@ -468,6 +468,16 @@ const steps = {
     await page.getByRole("combobox", { name: "タグ" }).selectOption("夜");
     ok((await cards.count()) === 1, "タグで絞れない");
     await page.getByRole("combobox", { name: "タグ" }).selectOption("");
+    // 付属レシピに付けたタグは、保存しなくても検索に出て、レシピは増えない
+    await cards.filter({ hasText: "深い緑" }).click();
+    await page.getByRole("button", { name: "タグを追加" }).click();
+    await page.keyboard.type("旅行");
+    await page.keyboard.press("Enter");
+    await reload(page, "1");
+    await page.getByRole("combobox", { name: "タグ" }).selectOption("旅行");
+    ok((await cards.count()) === 1, "付属レシピに付けたタグで絞れない");
+    await page.getByRole("combobox", { name: "タグ" }).selectOption("");
+    ok((await cards.count()) === 15, "タグを付けると、レシピが増える");
     await pause(page, 900);
     await page.screenshot({ path: `${SHOTS}/library.png` });
     return page;
@@ -1533,6 +1543,18 @@ const steps = {
     );
     await page.screenshot({ path: `${SHOTS}/camera-strayed-test.png` });
     await page.getByRole("button", { name: "C3を今の設定のままにする" }).click();
+    // テストで断られたのは、レシピではなくカメラの今の設定。レシピを選び直させない
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { refuse: "sim" });
+    await connect.click();
+    await page.locator(".slots li > button").nth(0).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "登録テストを実行" }).click();
+    await page.getByText("もう一度試しても受け付けられない場合は、別の登録先で").waitFor({ timeout: 20_000 });
+    ok(
+      (await page.getByText("別のフィルムシミュレーションを選択してください").count()) === 0,
+      "テストなのに、レシピを変えるように案内する",
+    );
+    await page.getByRole("button", { name: "C1を今の設定のままにする" }).click();
     // フィルムシミュレーションがないファームウェアには、書く前に登録を止める
     await page.getByRole("button", { name: "接続を解除" }).click();
     await plug(page, { firmware: "3.01" });

@@ -56,6 +56,48 @@ describe("レシピの管理", () => {
     expect(new Set(recipes.all.map(({ name }) => name)).size).toBe(recipes.all.length);
   });
 
+  it("付属レシピに付けたタグは、複製せずにその場で保存し、元のタグに戻せば記録も消える", async () => {
+    const plain = [...recipes.tags];
+    await recipes.tag([...plain, "旅行"]);
+    expect(recipes.changed).toBe(false);
+    expect(mine()).toHaveLength(0);
+    expect((await db.all("marks")).map(({ tags }) => tags)).toEqual([[...plain, "旅行"]]);
+    await recipes.refresh();
+    expect(recipes.source?.tags).toContain("旅行");
+    expect(recipes.source?.favorite).toBe(false);
+    // お気に入りとタグは、互いを消さない
+    if (recipes.source) await recipes.favorite(recipes.source);
+    expect(recipes.source).toMatchObject({ favorite: true, tags: [...plain, "旅行"] });
+    await recipes.tag(plain);
+    expect((await db.all("marks")).map(({ id }) => id)).toEqual(["built-in:standard"]);
+  });
+
+  it("編集中の付属レシピに付けたタグは、保存する新しいレシピだけに付く", async () => {
+    recipes.set({ ...DEFAULTS, color: 2 });
+    await recipes.tag(["旅行"]);
+    await recipes.save();
+    expect(mine()[0]?.tags).toEqual(["旅行"]);
+    expect(recipes.all.find(({ id }) => id === "built-in:standard")?.tags).not.toContain("旅行");
+  });
+
+  it("自分のレシピのタグは、編集を保存しなくても残り、編集は続けられる", async () => {
+    await recipes.duplicate();
+    recipes.set({ ...recipes.settings, shadow: 1 });
+    await recipes.tag(["海"]);
+    expect((await db.all("recipes"))[0]).toMatchObject({ tags: ["海"], settings: { shadow: 0 } });
+    expect(recipes.settings.shadow).toBe(1);
+    expect(recipes.changed).toBe(true);
+    await recipes.save();
+    expect(mine()).toHaveLength(1);
+    expect(mine()[0]).toMatchObject({ tags: ["海"], settings: { shadow: 1 } });
+    // 保存できなければ、付けたことにしない
+    const failing = vi.spyOn(db, "amend").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
+    await recipes.tag(["海", "夏"]);
+    failing.mockRestore();
+    expect(recipes.tags).toEqual(["海"]);
+    expect(notices.current?.kind).toBe("problem");
+  });
+
   it("名前が重なって番号が付いたレシピも、もう一度読み込んで増やさない", async () => {
     await recipes.duplicate();
     const [first] = mine();

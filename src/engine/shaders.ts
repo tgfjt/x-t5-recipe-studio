@@ -47,6 +47,8 @@ vec3 film(vec3 x) {
 // 傾き 1 ではじまり、x = limit で 1 に着く肩
 float shoulder(float x, float start, float limit) {
   if (x <= start) return x;
+  // DR100% では圧縮しない。下の割り算の分母が 0 になり、結果が GPU によって変わる
+  if (start >= 1.0) return min(x, 1.0);
   float slope = (limit - start) / (1.0 - start);
   float u = min((x - start) / (limit - start), 1.0);
   return start + (1.0 - start) * slope * u / (1.0 + (slope - 1.0) * u);
@@ -55,7 +57,7 @@ float shoulder(float x, float start, float limit) {
 float tone(float y) {
   if (y > 0.5) {
     float u = (y - 0.5) * 2.0;
-    return 0.5 + 0.5 * mix(u, 1.0 - pow(1.0 - u, u_tone.x), smoothstep(0.0, 0.5, u));
+    return 0.5 + 0.5 * mix(u, 1.0 - pow(max(1.0 - u, 0.0), u_tone.x), smoothstep(0.0, 0.5, u));
   }
   float v = 1.0 - y * 2.0;
   float curved = 1.0 - pow(max(1.0 - v, 0.0), u_tone.y);
@@ -152,5 +154,5 @@ void main() {
     aim = clamp(aim + 0.6 * (goal - look(u_film, x)), 0.0, 1.0);
     x = look(u_inverse, aim);
   }
-  color = vec4(pow(x, vec3(2.2)), 1.0);
+  color = vec4(pow(max(x, 0.0), vec3(2.2)), 1.0);
 }`;

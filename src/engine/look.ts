@@ -113,7 +113,7 @@ const PRIORITY_LOOK = {
   weak: { range: [0.32, 2], tone: [0.94, 0.94], lift: 0.12 },
   strong: { range: [0.2, 4], tone: [0.86, 0.86], lift: 0.28 },
 } as const;
-const RANGE_LOOK = { auto: [1, 1.0001], "100": [1, 1.0001], "200": [0.32, 2], "400": [0.2, 4] } as const;
+const RANGE_LOOK = { auto: [1, 1], "100": [1, 1], "200": [0.32, 2], "400": [0.2, 4] } as const;
 const AMOUNT = { off: 0, weak: 0.5, strong: 1 } as const;
 
 export function lookOf(settings: Settings, sceneKelvin: number): Look {

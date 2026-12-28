@@ -110,7 +110,7 @@
       .map((tag) => tag.replace(/^#/, ""))
       .filter(Boolean);
     if (tags.length > 0) {
-      recipes.change({ tags: [...new Set([...recipes.tags, ...tags])].slice(0, TAGS_MAX) });
+      recipes.tag([...new Set([...recipes.tags, ...tags])].slice(0, TAGS_MAX));
     }
   }
 
@@ -189,7 +189,7 @@
             aria-label={t.recipe.removeTag(tag)}
             title={t.recipe.removeTag(tag)}
             onclick={() => {
-              recipes.change({ tags: recipes.tags.filter((item) => item !== tag) });
+              recipes.tag(recipes.tags.filter((item) => item !== tag));
               focusTags();
             }}
           >

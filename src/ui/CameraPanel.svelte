@@ -319,7 +319,11 @@
               </p>
               {#if result.problem === "refused"}
                 <p>{text.refusedAdvice}</p>
-                {#if result.prop === "sim"}<p>{text.refusedSim}</p>{/if}
+                {#if result.during === "checked"}
+                  <p>{text.refusedTest}</p>
+                {:else if result.prop === "sim"}
+                  <p>{text.refusedSim}</p>
+                {/if}
               {/if}
             {/if}
           {:else if result.kind === "unsaved"}

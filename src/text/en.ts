@@ -267,7 +267,7 @@ export const en: Text = {
     renameCancel: "Cancel",
     renameDo: "Change name",
     putCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, save them there first. Writing to it as it is may change its Image Quality, and this app cannot restore it.`,
+      `If you have never saved settings to ${slot} on the camera, save them there first. Otherwise, continuing may change its Image Quality, and this app may not be able to restore it.`,
     take: (slot) => `Save ${slot} as a new recipe`,
     taken: (name) => `Saved “${name}” as a new recipe`,
     unknownValues: (names) =>
@@ -377,6 +377,7 @@ export const en: Text = {
     refusedAdvice:
       "If the camera’s drive mode is not single frame, change it to single frame first. After restoring, try again.",
     refusedSim: "If the camera still does not accept it, choose another film simulation.",
+    refusedTest: "If the camera still does not accept it, run the test on another custom setting.",
     refusedAgain: (slot) =>
       `If the camera’s drive mode is not single frame, change it to single frame, then choose “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
     takePrevious: "Save the previous settings as a recipe",
