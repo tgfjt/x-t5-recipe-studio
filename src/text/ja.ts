@@ -164,6 +164,7 @@ export const ja = {
     notStored: (name: string) =>
       `「${name}」をブラウザに保存できませんでした。このページを閉じると、写真の一覧から消えます。`,
     failed: "写真を表示できません",
+    missing: "この写真のファイルが見つかりません。一覧から外して、もう一度読み込んでください。",
     retry: "もう一度読み込む",
     fit: "全体を表示",
     actual: "100%で表示",
@@ -228,7 +229,7 @@ export const ja = {
     menu: "レシピの操作",
     undo: "取り消す",
     redo: "やり直す",
-    undone: "元に戻す",
+    undone: "取り消す",
     builtIn: "付属",
     values: "レシピの設定",
     locked: "Dレンジ優先がOFFのときに設定できます",
@@ -248,7 +249,7 @@ export const ja = {
     imported: (count: number) => `${count}件のレシピを読み込みました`,
     importedSame: (count: number, same: number) =>
       `${count}件のレシピを読み込みました。すでに一覧にある${same}件は、追加されていません。`,
-    importedNothing: (same: number) => `ファイルのレシピ${same}件は、すべて一覧にあります。`,
+    importedNothing: (same: number) => `ファイルのレシピ${same}件は、すでに一覧にあります。`,
     emptySearch: "条件に合うレシピがありません",
     emptySearchHint: "別の言葉で検索するか、絞り込みを解除してください。",
     clearSearch: "条件をすべて解除",
@@ -276,6 +277,7 @@ export const ja = {
     register: "カメラに登録",
     recipe: "登録するレシピ",
     opened: (model: string) => `${model} 接続中`,
+    openedShort: "接続中",
     close: "閉じる",
     steps: [
       "カメラの「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
@@ -325,10 +327,10 @@ export const ja = {
     firstTitle: "初回は登録テストが必要です",
     firstBody: (slot: string) =>
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
-    firstCaution:
-      "C1〜C7のうち、カメラで設定を保存したことのあるものを選んでください。保存したことがないものでは、画質モードが変わる可能性があります。",
+    firstCaution: (slot: string) =>
+      `カメラで${slot}に設定を保存したことがない場合は、画質モードが変わる可能性があります。保存したことのある登録先でテストしてください。`,
     firstDo: "登録テストを実行",
-    firstDone: "登録テストに成功しました。レシピを登録できます。",
+    firstDone: "登録テストに成功しました",
     writing: {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
@@ -338,31 +340,42 @@ export const ja = {
     keepCable: "USBケーブルを抜かないでください。",
     backingUp: "C1〜C7をバックアップ中",
     sending: "設定を書き込み中",
-    verifying: "登録した内容を確認中",
+    verifying: "書き込んだ設定を確認中",
     written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録しました`,
     writtenBody:
       "カメラから読み取った設定は、登録した内容と一致しています。ほかの6つのカスタム登録は変更されていません。",
     restoredBody: "カメラから読み取った設定は、バックアップの内容と一致しています。",
     renamedBody: "登録名のほかに、変更された設定はありません。",
     renamed: (slot: string) => `${slot}の登録名を変更しました`,
-    undone: (slot: string) => `${slot}を登録前の設定に戻しました`,
+    undone: {
+      all: (slot: string) => `${slot}を変更前の設定に戻しました`,
+      name: (slot: string) => `${slot}の登録名を元に戻しました`,
+    },
     restored: (slot: string) => `${slot}をバックアップの設定に戻しました`,
-    putBack: (slot: string) => `${slot}を変更前の設定に戻す`,
-    restore: (slot: string) => `${slot}を登録前の設定に戻す`,
+    restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
+    restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
     mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}の設定も変わりました`,
     matched: (slot: string) => `${slot}の設定は、書き込んだ内容と一致しています。`,
     mismatchBody: (names: string) => `一致しなかった設定: ${names}`,
     mismatchOnCamera: (names: string) => `${names}は、このアプリでは変更できません。カメラで設定してください。`,
     mismatchElsewhere: (slots: string) => `この書き込みで、${slots}の設定も変わりました。`,
-    interrupted: (slot: string) => `${slot}への登録が中断されました`,
+    interrupted: {
+      written: (slot: string) => `${slot}への登録が中断されました`,
+      checked: (slot: string) => `${slot}の登録テストが中断されました`,
+      renamed: (slot: string) => `${slot}の登録名の変更が中断されました`,
+      restored: (slot: string) => `${slot}を元の設定に戻す操作が中断されました`,
+    },
+    notBackedUp: (slot: string) => `${slot}への書き込みは中止されました`,
+    notBackedUpBody:
+      "書き込む前のバックアップを、ブラウザに保存できませんでした。カメラの設定は変更されていません。ブラウザの保存領域と、パソコンの空き容量を確認してください。",
     interruptedBody: (slot: string) =>
-      `${slot}の設定は、一部だけが変わっている可能性があります。登録前の設定はバックアップにあります。`,
+      `${slot}の設定は、一部だけが変わっている可能性があります。変更前の設定はバックアップにあります。`,
     restoreNow: "下のボタンで元に戻せます。",
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
     pendingTitles: {
-      interrupted: (slot: string) => `${slot}への登録は中断されたままです`,
+      interrupted: (slot: string) => `${slot}の設定の書き込みが中断されたままです`,
       mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
       other: (slot: string) => `${slot}の設定が意図せず変わったままです`,
     },
@@ -375,7 +388,7 @@ export const ja = {
     look: "カメラの画面を開く",
     pick: "登録先を選択してください",
     backups: "バックアップ",
-    backupsHint: "カメラに登録する前のC1〜C7の設定です。このブラウザに保存されています。",
+    backupsHint: "カメラの設定を変更する前の、C1〜C7の設定です。このブラウザに保存されています。",
     backupsHintSimulated: "模擬カメラのバックアップです。このページを閉じると消えます。",
     backupReasons: {
       written: (slot: string, name: string) => `${slot}に「${name}」を登録する前`,
@@ -456,7 +469,7 @@ export const ja = {
       },
       {
         name: "大きな写真",
-        body: "長辺が4096pxを超える写真は、4096pxに縮小して表示されます。ピントやシャープネスを、元の写真の画素までは確認できません。",
+        body: "長辺が4096pxを超える写真は、4096pxに縮小して表示されます。ピントやシャープネスを、元の写真の画素単位で確認することはできません。",
       },
       {
         name: "カメラでの仕上がりを確認するには",

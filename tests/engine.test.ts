@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vite-plus/test";
 import { CELLS, filmTable, sample } from "../src/engine/film.ts";
 import { lookOf, neutral, whiteBalanceGain } from "../src/engine/look.ts";
+import { fromHalf, toHalf } from "../src/photo/pixels.ts";
+import { isDamaged, reduce } from "../src/photo/raf.ts";
 import { DEFAULTS, SIMS } from "../src/recipe/settings.ts";
 
 async function table(path: string): Promise<Uint16Array> {
@@ -131,5 +133,78 @@ describe("推定で描く設定", () => {
   it("D レンジ優先を使うと、ダイナミックレンジとトーンの設定は効かない", () => {
     const a = lookOf({ ...DEFAULTS, priority: "strong", highlight: 4, shadow: 4, dr: "400" }, 5300);
     expect(a).toEqual(lookOf({ ...DEFAULTS, priority: "strong" }, 5300));
+  });
+});
+
+describe("RAF", () => {
+  const picture = (width: number, height: number, paint: (x: number, y: number) => number) => ({
+    width,
+    height,
+    colors: 3,
+    data: Uint16Array.from({ length: width * height * 3 }, (_, i) => {
+      const at = Math.floor(i / 3);
+      return Math.round(paint(at % width, Math.floor(at / width)) * 65_535);
+    }),
+  });
+
+  it("端数の出る縮小でも、均一な写真は均一なまま、全体の平均も変えない", () => {
+    const flat = reduce(
+      picture(101, 67, () => 0.4),
+      32,
+    );
+    expect([flat.width, flat.height]).toEqual([32, 21]);
+    for (const [i, value] of flat.data.entries()) {
+      expect(fromHalf(value)).toBeCloseTo(i % 4 === 3 ? 1 : 0.4, 3);
+    }
+    const slope = reduce(
+      picture(101, 67, (x) => x / 101),
+      32,
+    );
+    const greens = [...slope.data].flatMap((value, i) => (i % 4 === 1 ? [fromHalf(value)] : []));
+    expect(greens.reduce((sum, value) => sum + value, 0) / greens.length).toBeCloseTo(50 / 101, 3);
+  });
+
+  it("明るさの大きく違う横の帯だけを、壊れたファイルとして見分ける", () => {
+    const [width, height] = [120, 96];
+    const luma = (x: number, y: number) => 0.1 + (0.6 * (x + y)) / (width + height);
+    const raw = (change: (value: number, x: number, y: number) => number) => {
+      const data = new Uint16Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) {
+        const [x, y] = [i % width, Math.floor(i / width)];
+        data.fill(toHalf(change(luma(x, y), x, y)), i * 4, i * 4 + 4);
+      }
+      return { kind: "camera" as const, width, height, sourceWidth: width, data };
+    };
+    const jpeg = {
+      width,
+      height,
+      data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => {
+        const at = Math.floor(i / 4);
+        return luma(at % width, Math.floor(at / width)) * 255;
+      }),
+    } as unknown as ImageData;
+    const same = (value: number) => value;
+    expect(
+      isDamaged(
+        raw((value) => value),
+        jpeg,
+        same,
+      ),
+    ).toBe(false);
+    // 小さな範囲の白とびやゴーストは、壊れたとは見なさない
+    expect(
+      isDamaged(
+        raw((value, x, y) => (x < 10 && y < 10 ? 0 : value)),
+        jpeg,
+        same,
+      ),
+    ).toBe(false);
+    expect(
+      isDamaged(
+        raw((value, _, y) => (y >= 40 && y < 43 ? 0 : value)),
+        jpeg,
+        same,
+      ),
+    ).toBe(true);
   });
 });

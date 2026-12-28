@@ -144,6 +144,8 @@
             ui.endChoosing();
           } else if (ui.onlyPhoto) {
             ui.setOnlyPhoto(false);
+          } else if (ui.view === "edit" && ui.panel === "camera") {
+            ui.openCamera();
           } else {
             ui.compare = false;
           }
@@ -208,7 +210,10 @@
 </script>
 
 <svelte:document
-  onvisibilitychange={() => document.visibilityState === "visible" && void recipes.refresh().catch(() => undefined)}
+  onvisibilitychange={() =>
+    document.visibilityState === "visible" &&
+    void Promise.allSettled([recipes.refresh(), photos.refresh(), camera.refresh()])
+  }
 />
 <svelte:window
   onkeydowncapture={(event) => operated(ui.byKeyboard || event.key !== " ")}
@@ -247,7 +252,12 @@
           aria-pressed={ui.view === "edit" && ui.panel === "camera"}
           onclick={() => ui.openCamera()}
         >
-          {camera.info ? t.camera.opened(camera.simulated ? t.camera.simulated : camera.info.model) : t.camera.open}
+          {#if camera.info}
+            <span class="wide">{t.camera.opened(camera.simulated ? t.camera.simulated : camera.info.model)}</span>
+            <span class="narrow">{t.camera.openedShort}</span>
+          {:else}
+            {t.camera.open}
+          {/if}
         </button>
         <select
           aria-label={t.app.language}
@@ -319,6 +329,17 @@
   }
   select {
     height: 34px;
+  }
+  .narrow {
+    display: none;
+  }
+  @media (width < 1120px) {
+    .wide {
+      display: none;
+    }
+    .narrow {
+      display: inline;
+    }
   }
   .help {
     font-size: 15px;

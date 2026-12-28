@@ -19,6 +19,11 @@ export interface Draft {
   settings: Settings;
 }
 
+interface History {
+  past: Array<Draft>;
+  future: Array<Draft>;
+}
+
 const DRAFT = "test-strip.draft";
 const KEPT = "test-strip.kept";
 const UNDO_LIMIT = 200;
@@ -84,6 +89,8 @@ class Recipes {
   #kept: ReadonlyArray<Draft> = $state.raw(firstKept());
   #past: Array<Draft> = $state.raw([]);
   #future: Array<Draft> = $state.raw([]);
+  /** ほかのレシピの、取り消しとやり直しの履歴。レシピの切りかえは取り消しの対象にしない */
+  readonly #histories = new Map<string, History>();
   #merge = { key: "", at: 0 };
   /** 保存の領域が使えない */
   blocked: boolean = $state(false);
@@ -176,6 +183,9 @@ class Recipes {
     if (draft.source !== leaving.source) {
       const others = this.#kept.filter(({ source }) => source !== leaving.source && source !== draft.source);
       this.#keepEdits(changed && !isBlank(leaving) ? [leaving, ...others] : others);
+      this.#histories.set(leaving.source, { past: this.#past, future: this.#future });
+      ({ past: this.#past, future: this.#future } = this.#histories.get(draft.source) ?? { past: [], future: [] });
+      this.#merge.key = "";
     }
     this.#keep(draft);
   }
@@ -207,6 +217,8 @@ class Recipes {
     const update = (draft: Draft) => (draft.source === source ? change(draft) : draft);
     this.#past = this.#past.map(update);
     this.#future = this.#future.map(update);
+    const { past, future } = this.#histories.get(source) ?? { past: [], future: [] };
+    this.#histories.set(source, { past: past.map(update), future: future.map(update) });
     this.#keepEdits(this.#kept.map(update));
     this.#keep(update(this.draft));
   }
@@ -218,6 +230,10 @@ class Recipes {
 
   /** merge が同じ操作が続く間は、取り消しの 1 回にまとめる */
   change(next: Partial<Draft>, merge = ""): void {
+    if (next.source !== undefined && next.source !== this.draft.source) {
+      this.#replace({ ...this.draft, ...next });
+      return;
+    }
     const now = performance.now();
     const joined = merge !== "" && merge === this.#merge.key && now - this.#merge.at < MERGE_WITHIN;
     this.#merge = { key: merge, at: now };
@@ -403,12 +419,14 @@ class Recipes {
         return;
       }
       this.#upsert([recipe]);
-      if (untouched()) {
-        // 保存は取り消しの対象にしない。いまの内容の置き場所が変わるだけ
-        this.#replace(open(recipe));
-      } else if (this.draft.source === draft.source) {
-        this.#replace({ ...this.draft, source: recipe.id, base: recipe.updatedAt });
+      if (this.draft.source === draft.source) {
+        // 保存は取り消しの対象にしない。いまの内容の置き場所が変わるだけなので、履歴も移す
+        const { id: source, updatedAt: base } = recipe;
+        const move = (item: Draft): Draft => ({ ...item, source, base });
+        this.#histories.set(source, { past: this.#past.map(move), future: this.#future.map(move) });
+        this.#replace(untouched() ? open(recipe) : move(this.draft));
       }
+      this.#histories.delete(draft.source);
       this.#forgetEdits(draft.source);
     }
     this.#announce(recipe, apart ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
@@ -551,7 +569,7 @@ class Recipes {
             }
             this.#upsert([plain]);
             if (isOpen && this.draft === draft) {
-              this.undo();
+              this.#replace(edits ?? open(plain));
             } else if (edits && this.draft.source !== recipe.id) {
               this.#keepEdits([edits, ...this.#kept.filter(({ source }) => source !== recipe.id)]);
             }

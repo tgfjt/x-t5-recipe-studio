@@ -582,6 +582,7 @@
   }
   input[type="range"] {
     flex: none;
+    margin-left: 8px;
     width: 124px;
     height: 24px;
     appearance: none;

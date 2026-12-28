@@ -37,7 +37,7 @@
             title={name}
             onclick={() => {
               photos.select(entry.id);
-              ui.show("edit");
+              ui.openEdit();
             }}
           >
             <Thumb {entry} settings={recipes.settings} />

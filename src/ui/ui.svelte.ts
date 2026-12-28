@@ -137,7 +137,15 @@ class Ui {
     this.welcome = false;
     remember(VISITED, "1");
     recipes.select(recipe);
+    this.openEdit();
+  }
+
+  /** 一覧から選ぶと、押したボタンが画面ごと消える。キーボードの操作を、下の列の同じレシピへ移す */
+  openEdit(): void {
     this.show("edit");
+    if (this.byKeyboard) {
+      void tick().then(() => document.querySelector<HTMLElement>("section.edit nav [aria-current=true]")?.focus());
+    }
   }
 
   /** 並べた比較を閉じると、押したボタンが消える。キーボードの操作を、開いたボタンへ戻す */

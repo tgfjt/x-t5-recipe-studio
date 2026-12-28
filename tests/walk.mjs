@@ -1,7 +1,10 @@
 // 開発サーバーを開いた Chromium で、画面を実際に操作して確かめる
-// 使い方: node tests/walk.mjs [項目名 ...]   RAF=ファイルのパス を付けると RAF も読む
-import { mkdir, readFile } from "node:fs/promises";
+// 使い方: node tests/walk.mjs [項目名 ...]   RAF=ファイルのパス を付けると RAF も読む。
+//   撮影時に WB シフトをかけたファイルなら RAF_SHIFT=R,B も付ける（色の差を、同じ設定どうしで測るため）
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { chromium } from "playwright";
 
 const URL_ = process.env.URL ?? "http://127.0.0.1:5199/";
@@ -190,13 +193,15 @@ const steps = {
     await page.getByRole("button", { name: "削除", exact: true }).click();
     await page.getByText("「雨の路地 2」を削除しました").waitFor();
     ok((await name(page)) !== "雨の路地 2", "削除したレシピが編集の画面に残る");
-    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.locator(".notice .act").click();
     await strip.filter({ hasText: "雨の路地 2" }).waitFor();
     // 保存していない変更は、別のレシピへ移っても、ページを開き直しても残る
     await range(page, "color").focus();
     await page.keyboard.press("ArrowRight");
     await strip.filter({ hasText: "標準" }).click();
     ok((await value(page, "color")) !== "+1", "別のレシピに、前の変更が残る");
+    // 取り消しは、いま開いているレシピの変更だけを戻す
+    ok(await page.getByRole("button", { name: "取り消す", exact: true }).isDisabled(), "開いただけで取り消せる");
     await reload(page, "2");
     await strip.filter({ hasText: "雨の路地 2（変更あり）" }).click();
     ok((await value(page, "color")) === "+1", "保存していない変更に戻れない");
@@ -348,13 +353,13 @@ const steps = {
       await chooser.setFiles({ name: fileName, mimeType: "application/json", buffer });
     };
     await load(await readFile(path));
-    await page.getByText("ファイルのレシピ15件は、すべて一覧にあります").waitFor();
+    await page.getByText("ファイルのレシピ15件は、すでに一覧にあります").waitFor();
     ok((await cards.count()) === 15, "同じ内容のレシピが増えた");
     data.recipes[0].settings.shadow = 2;
     await load(Buffer.from(JSON.stringify(data)));
     await page.getByText("すでに一覧にある14件は、追加されていません").waitFor();
     ok((await cards.count()) === 16, "読み込んだ分が並ばない");
-    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.locator(".notice .act").click();
     await page.waitForFunction(() => document.querySelectorAll(".recipes .recipe").length === 15);
     await load(Buffer.from("memo"), "memo.txt");
     await page.getByText("「memo.txt」を読み込めません。レシピを書き出したJSONファイルを選択してください").waitFor();
@@ -459,13 +464,13 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/photos.png` });
     await page.locator(".photos .remove").first().click();
     ok((await page.locator(".photos .scroll .photo").count()) === 20, "一覧から外せない");
-    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.locator(".notice .act").click();
     ok((await page.locator(".photos .scroll .photo").count()) === 21, "外したあと戻せない");
     // 知らせに触れている間は待ち、戻せば写真のファイルも残っている。外したあとに読み込んだ写真も消えない
     await page.locator(".photos .remove").first().click();
     await page.locator(".notice").hover();
     await pause(page, 10_500);
-    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.locator(".notice .act").click();
     await pause(page, 500);
     await reload(page);
     ok((await page.locator(".tools .open").innerText()).includes("縦の写真"), "戻した写真のファイルが消えた");
@@ -521,15 +526,83 @@ const steps = {
       const off = Math.max(...want.map((value, j) => Math.abs(value - drawn[i][j])));
       ok(off <= 4, `${color} が rgb(${drawn[i]}) になる`);
     });
-    if (process.env.RAF) {
-      await load(process.env.RAF);
-      await page.getByText("近似プレビュー", { exact: true }).waitFor({ timeout: 40_000 });
-      await pause(page, 1500);
-      await page.keyboard.press("c");
-      await pause(page, 800);
-      ok(await page.locator(".side", { hasText: "カメラのJPEG" }).isVisible(), "カメラのJPEGと比較できない");
-      await page.screenshot({ path: `${SHOTS}/raf.png` });
+    return page;
+  },
+
+  async RAFを読む(browser) {
+    const page = await open(browser);
+    if (!process.env.RAF) {
+      console.log("  RAF= がないので飛ばす");
+      return page;
     }
+    const load = async (path) => {
+      await page.locator(".tools .open").click();
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.locator("#photo-picker .plain").click(),
+      ]);
+      await chooser.setFiles(path);
+    };
+    await load(process.env.RAF);
+    await page.locator(".tools .open", { hasText: basename(process.env.RAF, ".RAF") }).waitFor({ timeout: 40_000 });
+    await stageReady(page);
+    await pause(page, 1500);
+    await page.keyboard.press("c");
+    await pause(page, 800);
+    ok(await page.locator(".side", { hasText: "カメラのJPEG" }).isVisible(), "カメラのJPEGと比較できない");
+    await page.screenshot({ path: `${SHOTS}/raf.png` });
+    // 同じフィルムシミュレーションにそろえて、カメラの JPEG との色の差を測る
+    const label = await page.locator(".side", { hasText: "カメラのJPEG" }).innerText();
+    await compareAll(page, "sim");
+    await page.locator(".tiles button", { hasText: label.match(/（(.+)）/)[1] }).click();
+    if (process.env.RAF_SHIFT) {
+      // 撮影時のWBシフトもそろえる
+      const [r, b] = process.env.RAF_SHIFT.split(",").map(Number);
+      for (const [at, steps] of [r, b].entries()) {
+        await range(page, "shift").nth(at).focus();
+        for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "ArrowRight" : "ArrowLeft");
+      }
+      console.log(`  ${await value(page, "shift")}`);
+    }
+    await stageReady(page);
+    await page.keyboard.press("c");
+    await page.locator(".divider").waitFor();
+    const whole = async (key) => {
+      await page.locator(".divider").focus();
+      await page.keyboard.press(key);
+      await pause(page, 600);
+      return (await page.locator(".stage canvas").screenshot()).toString("base64");
+    };
+    const far = await page.evaluate(
+      async (shots) => {
+        const [w, h] = [48, 32];
+        const [a, b] = await Promise.all(
+          shots.map(async (shot) => {
+            const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+            const context = new OffscreenCanvas(w, h).getContext("2d");
+            context.imageSmoothingQuality = "high";
+            context.drawImage(image, 0, 0, w, h);
+            return context.getImageData(0, 0, w, h).data;
+          }),
+        );
+        return [0, 1, 2].map(
+          (c) => a.reduce((sum, value, i) => sum + (i % 4 === c ? Math.abs(value - b[i]) : 0), 0) / (w * h),
+        );
+      },
+      [await whole("End"), await whole("Home")],
+    );
+    console.log(`  カメラのJPEGとの差の平均（0〜255）: ${far.map((value) => value.toFixed(1)).join(" ")}`);
+    ok(Math.max(...far) < 12, `カメラのJPEGと色が離れすぎている: ${far}`);
+    // 記録の途中が壊れたファイルは、読めても知らせる
+    const bytes = await readFile(process.env.RAF);
+    bytes.fill(0x5a, Math.round(bytes.length * 0.55), Math.round(bytes.length * 0.57));
+    const folder = await mkdtemp(join(tmpdir(), "raf-"));
+    await writeFile(join(folder, "damaged.RAF"), bytes);
+    await load(join(folder, "damaged.RAF"));
+    await page.getByText("壊れている可能性があります").waitFor({ timeout: 40_000 });
+    await rm(folder, { recursive: true });
+    // LibRaw が壊れた場所を記録に出すのは正しい動き
+    page.errors = page.errors.filter((message) => !message.includes("data corrupted at"));
     return page;
   },
 
@@ -748,8 +821,8 @@ const steps = {
     await page.getByText("C3に「夕方の暖かい光」を登録しました").waitFor({ timeout: 20_000 });
     await page.screenshot({ path: `${SHOTS}/camera-written.png` });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "WEST SUN", "登録名が変わらない");
-    await page.getByRole("button", { name: "C3を登録前の設定に戻す" }).click();
-    await page.getByText("C3を登録前の設定に戻しました").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).click();
+    await page.getByText("C3を変更前の設定に戻しました").waitFor({ timeout: 20_000 });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT", "登録名が戻らない");
     await page.getByRole("button", { name: "C3の設定を新しいレシピとして保存" }).click();
     await page.getByText("「PORTRAIT」を新しいレシピとして保存しました").waitFor();
@@ -818,7 +891,7 @@ const steps = {
       await connect.click();
       await page.getByText(text).waitFor({ timeout: 15_000 });
       ok(
-        (await page.getByRole("button", { name: "登録前の設定に戻す" }).count()) === 0,
+        (await page.getByRole("button", { name: "変更前の設定に戻す" }).count()) === 0,
         "書けない相手に復元の操作が出る",
       );
       if (options.model) await page.getByRole("button", { name: "接続を解除" }).click();
@@ -842,14 +915,14 @@ const steps = {
     // 開き直しても、カメラの画面を開かなくても、中断したままだと分かる
     const slots = await page.evaluate(() => globalThis.lastDevice.slots);
     await reload(page, "1");
-    await page.getByText("C2への登録は中断されたままです").waitFor();
+    await page.getByText("C2の設定の書き込みが中断されたままです").waitFor();
     await page.screenshot({ path: `${SHOTS}/status-pending.png` });
     await page.getByRole("button", { name: "カメラの画面を開く" }).click();
     await plug(page, { model: "X-H2", slots });
     await connect.click();
     await page.getByText("X-H2には対応していません").waitFor();
     ok(
-      (await page.getByRole("button", { name: "登録前の設定に戻す" }).count()) === 0,
+      (await page.getByRole("button", { name: "変更前の設定に戻す" }).count()) === 0,
       "対象外の機種に復元の操作が出る",
     );
     await page.getByRole("button", { name: "接続を解除" }).click();
@@ -858,8 +931,8 @@ const steps = {
     await connect.click();
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     await page.screenshot({ path: `${SHOTS}/camera-pending.png` });
-    await page.getByRole("button", { name: "C2を登録前の設定に戻す" }).click();
-    await page.getByText("C2を登録前の設定に戻しました").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "C2を変更前の設定に戻す" }).click();
+    await page.getByText("C2を変更前の設定に戻しました").waitFor({ timeout: 20_000 });
     ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) === before, "書く前に戻っていない");
     // 登録していない枠まで変わったら、1 つの知らせの中で、変わった枠を戻せる
     await page.getByRole("button", { name: "接続を解除" }).click();
@@ -1086,6 +1159,21 @@ const steps = {
         }),
     );
     ok(JSON.stringify(saved.toSorted()) === "[[0,0.5],[0.5,0]]", `片方の保存が消えた: ${JSON.stringify(saved)}`);
+    // 片方で外した写真は、もう片方の一覧からも消える
+    const mine = (tab) => tab.getByRole("button", { name: /一覧から外す: ぼくの写真/ });
+    const png = await page.screenshot();
+    await show(page, "3");
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator(".photos .primary").click()]);
+    await chooser.setFiles({ name: "ぼくの写真.png", mimeType: "image/png", buffer: png });
+    await show(page, "3");
+    await mine(page).first().waitFor();
+    await comeBack(other);
+    await show(other, "3");
+    await mine(other).first().waitFor();
+    await mine(other).first().click();
+    await other.locator(".notice .act").waitFor({ state: "detached", timeout: 20_000 });
+    await comeBack(page);
+    await mine(page).first().waitFor({ state: "detached", timeout: 5000 });
     return page;
   },
 };

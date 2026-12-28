@@ -33,11 +33,13 @@ export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "
 export type Result =
   | { kind: "checked" | "renamed"; slot: number; backupId: string }
   | { kind: "written"; slot: number; backupId: string; recipe: string }
-  /** undone は、この登録の直前の書きこみを取り消したとき。そうでなければ、選んだバックアップの内容に変えた */
-  | { kind: "restored"; slot: number; backupId: string; undone: boolean }
+  /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけを戻した。null は、選んだバックアップの内容に変えた */
+  | { kind: "restored"; slot: number; backupId: string; undone: "all" | "name" | null }
   /** others は、書いていないのに変わっていた登録 */
   | { kind: "mismatch"; slot: number; backupId: string; props: Array<SlotProp>; others: Array<number> }
-  | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem }
+  | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem; during: Purpose }
+  /** 書く前のバックアップを保存できなかったので、何も書いていない */
+  | { kind: "unsaved"; slot: number }
   | { kind: "locked"; slot: number; props: ReadonlyArray<SlotProp> }
   /** バックアップの登録名に、カメラへ書けない文字がある */
   | { kind: "unwritable"; slot: number; name: string };
@@ -107,6 +109,13 @@ class CameraStore {
     this.#kept = backups.toSorted((a, b) => b.takenAt - a.takenAt);
     this.#unfinished = pending;
     this.#checked = checked.map(({ id }) => id);
+  }
+
+  /** ほかのタブで書きこみが途中で止まったときも、案内を出す */
+  async refresh(): Promise<void> {
+    if (!this.busy) {
+      await this.#recall();
+    }
   }
 
   #drop(problem: CameraProblem | null): void {
@@ -227,31 +236,33 @@ class CameraStore {
   }
 
   async #write(
-    target: Slot,
+    target: Slot | number,
     purpose: Purpose,
-    { recipe = "", undone = false }: { recipe?: string; undone?: boolean } = {},
+    { recipe = "", undone = null }: { recipe?: string; undone?: "all" | "name" | null } = {},
   ): Promise<void> {
     const camera = this.#camera;
     if (!camera || this.phase !== "ready") {
       return;
     }
     this.phase = "writing";
-    this.job = { kind: purpose, slot: target.number, recipe };
+    const slot = typeof target === "number" ? target : target.number;
+    const name = recipe || (typeof target === "number" ? "" : target.name);
+    this.job = { kind: purpose, slot, recipe };
     this.result = null;
     this.problem = null;
     this.progress = { done: 0, total: 15 };
-    const slot = target.number;
     const wasPending = this.pending.some((item) => item.slot === slot);
     let backupId = "";
+    let isUnsaved = false;
     try {
       const outcome = await camera.write(target, {
         restoring: purpose === "restored",
         recovering: purpose === "restored" && wasPending,
         save: async (backup) => {
           try {
-            backupId = await this.#keep(backup, { slot, kind: purpose, name: target.name });
+            backupId = await this.#keep(backup, { slot, kind: purpose, name });
           } catch (error) {
-            notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+            isUnsaved = true;
             throw error;
           }
         },
@@ -284,14 +295,17 @@ class CameraStore {
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
-        await this.#interrupted(camera, slot, backupId, error.reason.problem);
+        await this.#interrupted(camera, slot, backupId, error.reason.problem, purpose);
         return;
       }
       // 1 文字も書いていないので、このために付けたしるしは外す
       if (backupId && !wasPending) {
         await this.#settle(slot);
       }
-      if (error instanceof CannotRestore) {
+      if (isUnsaved) {
+        this.result = { kind: "unsaved", slot };
+        this.phase = "ready";
+      } else if (error instanceof CannotRestore) {
         this.result = { kind: "locked", slot, props: error.props };
         this.phase = "ready";
       } else if (error instanceof CameraError && error.problem !== "refused") {
@@ -305,7 +319,13 @@ class CameraStore {
     }
   }
 
-  async #interrupted(camera: Camera, slot: number, backupId: string, problem: CameraProblem): Promise<void> {
+  async #interrupted(
+    camera: Camera,
+    slot: number,
+    backupId: string,
+    problem: CameraProblem,
+    during: Purpose,
+  ): Promise<void> {
     // 断られただけなら接続は生きている。今の中身を読みなおし、つながったまま、元に戻す操作を出す
     try {
       if (problem !== "refused") {
@@ -316,7 +336,7 @@ class CameraStore {
     } catch {
       this.#drop(null);
     }
-    this.result = { kind: "interrupted", slot, backupId, problem };
+    this.result = { kind: "interrupted", slot, backupId, problem, during };
   }
 
   async #markChecked(): Promise<void> {
@@ -327,9 +347,9 @@ class CameraStore {
     }
   }
 
-  /** 今の内容を同じ値のまま書きもどし、変わらないことを確かめる */
-  async check(slot: Slot): Promise<void> {
-    await this.#write({ number: slot.number, name: slot.name, values: slot.values }, "checked");
+  /** カメラに今入っている内容を同じ値のまま書きもどし、変わらないことを確かめる */
+  async check(slot: number): Promise<void> {
+    await this.#write(slot, "checked");
   }
 
   /** recipe は、画面に出すレシピの名前 */
@@ -358,7 +378,8 @@ class CameraStore {
         this.result = { kind: "unwritable", slot: number, name: saved.name };
         return;
       }
-      await this.#write(saved, "restored", { undone: own });
+      const isRename = this.result?.kind === "renamed" && own;
+      await this.#write(saved, "restored", { undone: isRename ? "name" : own ? "all" : null });
     }
   }
 

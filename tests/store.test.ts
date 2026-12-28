@@ -301,7 +301,7 @@ describe("カメラへの転送", () => {
     const before = structuredClone(device.slots);
     const slot = camera.slots[1];
     if (!slot) throw new Error("読めていない");
-    await camera.check(slot);
+    await camera.check(slot.number);
     expect(camera.result?.kind).toBe("checked");
     expect(device.slots).toEqual(before);
     await camera.put(2, "TEST", { ...DEFAULTS, sim: "classic-neg", color: 3 }, "テスト");
@@ -409,12 +409,24 @@ describe("カメラへの転送", () => {
     expect(camera.looksDifferent("theirs", 3)).toBe(false);
     const half = camera.slots[2];
     if (!half) throw new Error("読めていない");
-    await camera.check(half);
+    await camera.check(half.number);
     expect(camera.result?.kind).toBe("checked");
     expect(await db.all("pending")).toMatchObject([{ slot: 3, backupId: "theirs" }]);
     await camera.restore(3, "theirs");
     expect(device.slots[2]).toEqual(before[2]);
     expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("つないだあとにカメラで変えた設定を、登録テストが古い値で上書きしない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    device.slots[1].values.color = 30;
+    device.slots[1].name = "CHANGED";
+    const now = structuredClone(device.slots);
+    await camera.check(2);
+    expect(camera.result?.kind).toBe("checked");
+    expect(device.slots).toEqual(now);
     await camera.disconnect();
   });
 
@@ -464,7 +476,7 @@ describe("カメラへの転送", () => {
     await camera.connect(false);
     const [slot] = camera.slots;
     if (!slot) throw new Error("読めていない");
-    await camera.check(slot);
+    await camera.check(slot.number);
     expect(camera.result).toMatchObject({ kind: "mismatch", props: [], others: [3] });
     expect(camera.isChecked).toBe(false);
     expect(await db.all("pending")).toMatchObject([{ slot: 3, cause: "other" }]);
@@ -498,7 +510,7 @@ describe("カメラへの転送", () => {
     expect(await db.all("pending")).toEqual([]);
     // 直前の登録を取り消したのか、選んだバックアップに変えたのかを区別する
     await camera.restore(1, "older");
-    expect(camera.result).toMatchObject({ kind: "restored", slot: 1, undone: false });
+    expect(camera.result).toMatchObject({ kind: "restored", slot: 1, undone: null });
     await camera.disconnect();
   });
 

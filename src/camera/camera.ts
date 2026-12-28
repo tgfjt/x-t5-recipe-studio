@@ -179,9 +179,10 @@ export class Camera {
   /**
    * 1 つの登録を書きかえる。前もって 7 つすべてを読み、save に渡して保存がすんでから書きはじめる。
    * 書いたあとは 7 つすべてを読みなおし、書いた値と、ほかの登録が変わっていないことを確かめる。
+   * 番号だけを渡すと、そのときカメラに入っている内容を、そのまま書きもどす
    */
   async write(
-    target: Slot,
+    wanted: Slot | number,
     options: {
       restoring: boolean;
       /** 書きかけの登録を戻すとき。元に戻せない値が入っていても止めない */
@@ -191,16 +192,18 @@ export class Camera {
     },
   ): Promise<WriteOutcome> {
     const { restoring, recovering = false, save, progress } = options;
-    if (!isCameraName(target.name)) {
+    const number = typeof wanted === "number" ? wanted : wanted.number;
+    if (typeof wanted !== "number" && !isCameraName(wanted.name)) {
       throw new CameraError("forbidden", "name");
     }
     return this.#keepingSelection(async () => {
       const total = SLOT_COUNT * 2 + 1;
       const before = await this.#readAll((done) => progress?.(done, total));
-      const current = before[target.number - 1];
+      const current = before[number - 1];
       if (!current) {
-        throw new CameraError("forbidden", `C${target.number}`);
+        throw new CameraError("forbidden", `C${number}`);
       }
+      const target = typeof wanted === "number" ? current : wanted;
       const steps = planWrites(target.values, current.values, restoring);
       const lost = recovering ? [] : unrestorable(current.values);
       const nameLost = !recovering && !isCameraName(current.name);

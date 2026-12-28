@@ -69,39 +69,68 @@ function multipliers(values: Array<number> | undefined): [number, number] | null
   return r && g && b ? [r / g, b / g] : null;
 }
 
+/** 縮めたあとの 1 画素が、元のどの画素をどれだけ含むか。境目の画素は、重なる長さで分ける */
+function overlaps(from: number, to: number): Array<Array<[at: number, weight: number]>> {
+  const span = from / to;
+  return Array.from({ length: to }, (_, i) => {
+    const [start, end] = [i * span, Math.min(from, (i + 1) * span)];
+    const first = Math.floor(start);
+    return Array.from({ length: Math.ceil(end - 1e-9) - first }, (_, k): [number, number] => {
+      const at = first + k;
+      return [at, (Math.min(end, at + 1) - Math.max(start, at)) / span];
+    });
+  });
+}
+
 /** 長辺が limit に収まるまで、面積平均で縮める */
-function reduce(image: { width: number; height: number; colors: number; data: Uint16Array }, limit: number): RawPixels {
+export function reduce(
+  image: { width: number; height: number; colors: number; data: Uint16Array },
+  limit: number,
+): RawPixels {
   const { width: w, height: h, colors, data: from } = image;
   const ratio = Math.min(1, limit / Math.max(w, h));
   const width = Math.round(w * ratio);
   const height = Math.round(h * ratio);
   const data = new Uint16Array(width * height * 4);
   const one = toHalf(1);
-  for (let y = 0; y < height; y++) {
-    const top = Math.floor((y * h) / height);
-    const bottom = Math.max(top + 1, Math.floor(((y + 1) * h) / height));
-    for (let x = 0; x < width; x++) {
-      const left = Math.floor((x * w) / width);
-      const right = Math.max(left + 1, Math.floor(((x + 1) * w) / width));
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let v = top; v < bottom; v++) {
-        for (let u = left; u < right; u++) {
-          const at = (v * w + u) * colors;
-          r += from[at] ?? 0;
-          g += from[at + 1] ?? 0;
-          b += from[at + 2] ?? 0;
+  // 画素の数だけ繰り返すので、横の重なりは平らな配列にしておく
+  const across = overlaps(w, width);
+  const starts = Uint32Array.from(across, (cells) => (cells[0]?.[0] ?? 0) * colors);
+  const reach = Math.max(...across.map((cells) => cells.length));
+  const weights = new Float32Array(width * reach);
+  across.forEach((cells, x) => cells.forEach(([, weight], k) => (weights[x * reach + k] = weight)));
+  const line = new Float64Array(width * 3);
+  overlaps(h, height).forEach((rows, y) => {
+    line.fill(0);
+    for (const [v, tall] of rows) {
+      const row = v * w * colors;
+      for (let x = 0; x < width; x++) {
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        let at = row + (starts[x] ?? 0);
+        for (let k = x * reach, end = k + reach; k < end; k++, at += colors) {
+          const weight = weights[k] ?? 0;
+          if (weight === 0) {
+            break;
+          }
+          r += (from[at] ?? 0) * weight;
+          g += (from[at + 1] ?? 0) * weight;
+          b += (from[at + 2] ?? 0) * weight;
         }
+        line[x * 3] = (line[x * 3] ?? 0) + r * tall;
+        line[x * 3 + 1] = (line[x * 3 + 1] ?? 0) + g * tall;
+        line[x * 3 + 2] = (line[x * 3 + 2] ?? 0) + b * tall;
       }
-      const scale = 1 / (65_535 * (bottom - top) * (right - left));
+    }
+    for (let x = 0; x < width; x++) {
       const to = (y * width + x) * 4;
-      data[to] = toHalf(r * scale);
-      data[to + 1] = toHalf(g * scale);
-      data[to + 2] = toHalf(b * scale);
+      for (let c = 0; c < 3; c++) {
+        data[to + c] = toHalf((line[x * 3 + c] ?? 0) / 65_535);
+      }
       data[to + 3] = one;
     }
-  }
+  });
   return { kind: "camera", width, height, sourceWidth: w, data };
 }
 
@@ -132,18 +161,27 @@ export function matchBrightness(small: RawPixels, jpeg: Uint8ClampedArray, greys
   return 2 ** Math.min(3, Math.max(-3, mean));
 }
 
-const CELLS = 12;
+const COLUMNS = 12;
+const ROWS = 48;
+/** 上下に何段ずつを、まわりと見なすか */
+const AROUND = 8;
 
 /**
- * 現像した写真のうち、カメラの JPEG と明るさが食いちがう場所の割合。
- * センサーの記録が途中で壊れていても LibRaw は失敗を返さないので、これで見分ける
+ * 現像した写真に、カメラの JPEG と明るさが大きく食いちがう場所があるか。
+ * センサーの記録が途中で壊れていても LibRaw は失敗を返さないので、これで見分ける。
+ * 記録は上から順に入っているので、壊れると横の帯になる。
+ * 全体の割合のほかに、まわりの段から急に外れる段がないかも見る
  */
-export function mismatch(small: RawPixels, jpeg: ImageData, greys: (value: number) => number): number {
+export function isDamaged(
+  small: RawPixels,
+  jpeg: Pick<ImageData, "width" | "height" | "data">,
+  greys: (value: number) => number,
+): boolean {
   const cells = (width: number, height: number, luma: (at: number) => number) =>
-    Array.from({ length: CELLS * CELLS }, (_, cell) => {
-      const [column, row] = [cell % CELLS, Math.floor(cell / CELLS)];
-      const [left, right] = [column, column + 1].map((i) => Math.floor((i * width) / CELLS)) as [number, number];
-      const [top, bottom] = [row, row + 1].map((i) => Math.floor((i * height) / CELLS)) as [number, number];
+    Array.from({ length: COLUMNS * ROWS }, (_, cell) => {
+      const [column, row] = [cell % COLUMNS, Math.floor(cell / COLUMNS)];
+      const [left, right] = [column, column + 1].map((i) => Math.floor((i * width) / COLUMNS)) as [number, number];
+      const [top, bottom] = [row, row + 1].map((i) => Math.floor((i * height) / ROWS)) as [number, number];
       let sum = 0;
       for (let y = top; y < bottom; y++) {
         for (let x = left; x < right; x++) {
@@ -170,9 +208,16 @@ export function mismatch(small: RawPixels, jpeg: ImageData, greys: (value: numbe
   );
   // 暗い場所の差は、ノイズと階調の違いで大きく出るので底上げする
   const stops = seen.map((value, i) => Math.log2((value + 0.004) / ((expected[i] ?? 0) + 0.004)));
-  const middle = stops.toSorted((a, b) => a - b)[stops.length >> 1] ?? 0;
-  return stops.filter((stop) => Math.abs(stop - middle) > 2).length / stops.length;
+  const whole = median(stops);
+  const wrong = stops.filter((stop) => Math.abs(stop - whole) > 2);
+  // 空と地面の境のように、上下で差がずれるだけなら、まわりの段の過半は自分と同じ側にある
+  const rows = Array.from({ length: ROWS }, (_, row) => median(stops.slice(row * COLUMNS, (row + 1) * COLUMNS)));
+  const isBand = (stop: number, row: number) =>
+    Math.abs(stop - median(rows.slice(Math.max(0, row - AROUND), row + AROUND + 1))) > 1;
+  return wrong.length / stops.length > 0.04 || rows.some(isBand);
 }
+
+const median = (values: ReadonlyArray<number>) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
 export function brighten(pixels: RawPixels, gain: number): void {
   const table = Uint16Array.from({ length: 0x80_00 }, (_, bits) => toHalf(fromHalf(bits) * gain));

@@ -418,8 +418,13 @@
 
   {#if phase === "failed"}
     <div class="failed" role="alert">
-      <p>{t.photo.failed}</p>
-      <button class="plain" onclick={() => attempt++}>{t.photo.retry}</button>
+      {#if photos.current.kind === "sample"}
+        <p>{t.photo.failed}</p>
+        <button class="plain" onclick={() => attempt++}>{t.photo.retry}</button>
+      {:else}
+        <p>{t.photo.missing}</p>
+        <button class="plain" onclick={() => photos.remove(photos.current)}>{t.photo.remove}</button>
+      {/if}
     </div>
   {/if}
 </div>

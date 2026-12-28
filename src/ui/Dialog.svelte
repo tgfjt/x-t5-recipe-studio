@@ -71,7 +71,7 @@
 
 <style>
   dialog {
-    width: min(640px, 92vw);
+    width: min(680px, 92vw);
     max-height: 88vh;
     padding: 0;
     color: var(--ink);
@@ -105,7 +105,7 @@
     border-top: 1px solid var(--line);
   }
   .about div {
-    grid-template-columns: 176px 1fr;
+    grid-template-columns: 200px 1fr;
   }
   dt {
     font-weight: 600;

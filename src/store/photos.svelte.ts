@@ -57,6 +57,27 @@ class Photos {
     await files.keepOnly(new Set(stored.map(({ id }) => id))).catch(() => undefined);
   }
 
+  /** ほかのタブで読みこんだり外したりした写真に合わせる */
+  async refresh(): Promise<void> {
+    if (this.adding) {
+      return;
+    }
+    const stored = (await db.all("photos")).toSorted((a, b) => b.addedAt - a.addedAt);
+    // 保存できなかった写真は、このタブにだけある
+    const own = this.#mine.filter(({ id }) => !this.#stored.has(id));
+    for (const photo of stored) {
+      if (!this.#stored.has(photo.id)) {
+        this.#remember(photo);
+      }
+    }
+    const ids = new Set(stored.map(({ id }) => id));
+    // 外したばかりで、まだ元に戻せるものは、記録だけを残す
+    this.#mine = [...own, ...stored.map(entryOf)];
+    if (!ids.has(this.#currentId) && this.current.id !== this.#currentId) {
+      this.select(this.current.id);
+    }
+  }
+
   #remember(stored: StoredPhoto): void {
     const { id, small } = stored;
     this.#stored.set(id, stored);

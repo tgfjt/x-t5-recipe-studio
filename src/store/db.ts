@@ -18,7 +18,7 @@ export interface StoredPhoto {
 export interface BackupReason {
   kind: "written" | "restored" | "checked" | "renamed";
   slot: number;
-  /** 入れようとした登録名 */
+  /** 入れようとしたレシピの名前。名前の変更では、新しい登録名 */
   name: string;
   /** 前の書きこみが途中で止まっていて、slot の中身が書きかけだった */
   half: boolean;

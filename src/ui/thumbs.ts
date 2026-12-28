@@ -105,13 +105,24 @@ class Thumbs {
       return;
     }
     // 枠を写真で埋め、はみ出す部分を切る
-    const scale = Math.max(width / photo.width, height / photo.height);
-    const w = photo.width * scale;
-    const h = photo.height * scale;
-    const at = { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
+    const fill = Math.max(width / photo.width, height / photo.height);
+    // 縮めてから仕上げると、大きな写真より明るくなる。元の大きさで仕上げてから縮める
+    const scale = Math.max(1, fill);
+    const [w, h] = [photo.width * scale, photo.height * scale];
+    const frame = {
+      x: 0,
+      y: 0,
+      width: Math.round((width * scale) / fill),
+      height: Math.round((height * scale) / fill),
+    };
+    const at = { x: (frame.width - w) / 2, y: (frame.height - h) / 2, width: w, height: h };
     developer.clear([BACK, BACK, BACK]);
-    developer.draw(photo, [{ clip: { x: 0, y: 0, width, height }, photo: at, look }]);
-    canvas.getContext("2d")?.drawImage(developer.canvas, 0, 0, width, height, 0, 0, width, height);
+    developer.draw(photo, [{ clip: frame, photo: at, look }]);
+    const context = canvas.getContext("2d");
+    if (context) {
+      context.imageSmoothingQuality = "high";
+      context.drawImage(developer.canvas, 0, 0, frame.width, frame.height, 0, 0, width, height);
+    }
   }
 }
 

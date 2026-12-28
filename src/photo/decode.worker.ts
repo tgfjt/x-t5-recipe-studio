@@ -5,7 +5,7 @@ import { neutral } from "../engine/look.ts";
 import { decodeSample } from "./avif.ts";
 import { shrink } from "./pixels.ts";
 import type { RawPixels } from "./pixels.ts";
-import { brighten, decodeRaf, matchBrightness, mismatch } from "./raf.ts";
+import { brighten, decodeRaf, isDamaged, matchBrightness } from "./raf.ts";
 
 export type Request =
   | { id: number; kind: "sample"; bytes: ArrayBuffer }
@@ -68,7 +68,7 @@ async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
   const gain = matchBrightness(small, request.jpeg.data, greys);
   brighten(pixels, gain);
   brighten(small, gain);
-  const damaged = mismatch(small, request.jpeg, greys) > 0.04;
+  const damaged = isDamaged(small, request.jpeg, greys);
   return { id, ok: true, pixels, small, damaged, kelvin: whiteBalance ? sceneKelvin(whiteBalance) : undefined };
 }
 
