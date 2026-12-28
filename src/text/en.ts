@@ -214,7 +214,8 @@ export const en: Text = {
       of: (file, reason) => `“${file}” could not be imported. ${reason}`,
       "not-json": "Choose a recipe file (.json) exported from this app.",
       "not-recipes": "It is not an X-\u2060T5 Recipe Studio recipe file.",
-      "newer-version": "It was exported by a newer version of X-\u2060T5 Recipe Studio.",
+      "newer-version":
+        "It was exported by a newer version of X-\u2060T5 Recipe Studio. Reload this page, then import it again.",
       empty: "It contains no recipes.",
       "no-settings": (recipe) => `“${recipe}” has no recipe settings.`,
       "bad-value": (recipe, key) => `${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
@@ -267,6 +268,8 @@ export const en: Text = {
       `${names}: this app does not support the value on the camera. The preview and the recipe use the default instead.`,
     drAuto:
       "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Choose 100%, 200% or 400% in the recipe.",
+    tooOld: (sim) =>
+      `${sim} requires camera firmware 4.00 or later. Update the firmware or choose another film simulation.`,
     drLocked: (slot) =>
       `Dynamic Range in ${slot} is AUTO, so its original settings could not be restored after writing. Set it to 100%, 200% or 400% on the camera, save it to ${slot}, then reconnect.`,
     locked: (slot, names) =>
@@ -292,7 +295,7 @@ export const en: Text = {
     firstBody: (slot) =>
       `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
     firstCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}.`,
+      `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}, and this app cannot restore it.`,
     firstElsewhere: (slot, names) =>
       `${slot} holds values this app cannot write (${names}). Run the test on another custom setting.`,
     firstDo: "Run write test",
@@ -336,8 +339,11 @@ export const en: Text = {
       checked: (names) => `Changed during the test: ${names}`,
       restored: (names) => `Not restored: ${names}`,
     },
-    mismatchOnCamera: (slot, names) =>
-      `This app cannot restore ${names} in ${slot}. Check ${slot} on the camera and set the original value.`,
+    mismatchOnCamera: (slot, names) => `This app cannot restore ${names} in ${slot}.`,
+    originalValues: (values) => `Set the previous value on the camera (${values}).`,
+    originalUnknown: "The previous value cannot be shown here, so check the setting on the camera.",
+    changedOnCamera: (slot, names) => `${names} in ${slot} has changed`,
+    othersMatched: (slot) => `The other settings of ${slot} match what was written.`,
     mismatchElsewhere: (slots) => `This write also changed ${slots}.`,
     interrupted: {
       written: (slot) => `Writing to ${slot} was interrupted`,
@@ -353,6 +359,8 @@ export const en: Text = {
     refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
     refusedAdvice:
       "If the camera’s drive mode is not single frame, change it to single frame after restoring, then try again.",
+    refusedSim:
+      "Cameras with older firmware do not have some film simulations, such as REALA ACE. Update the camera’s firmware or choose another film simulation.",
     refusedAgain: (slot) =>
       `If the camera’s drive mode is not single frame, change it to single frame, then choose “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
     takePrevious: "Save the previous settings as a recipe",
@@ -404,6 +412,7 @@ export const en: Text = {
       "This backup is from the practice camera. It can only be opened while the practice camera is connected.",
     restoreSlot: "Custom setting to restore",
     restoreNeedsCamera: "To restore settings to the camera, connect the X-\u2060T5.",
+    restoreNeedsPractice: (button) => `To restore this backup, choose “${button}” to connect the practice camera.`,
     restoreNeedsTest:
       "To restore settings to the camera, a write test is required. Choose one of C1–C7 in the list above and run it.",
     restoreFrom: (slot) => `Restore ${slot} from this backup`,
@@ -493,7 +502,7 @@ export const en: Text = {
       },
       {
         name: "Other settings",
-        body: "No measurements exist, so their effect is estimated. Direction and amount can differ from the camera’s own result.",
+        body: "No published measurements were found, so their effect is estimated. Direction and amount can differ from the camera’s own result.",
       },
       {
         name: "Settings not shown",

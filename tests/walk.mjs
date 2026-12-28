@@ -1191,6 +1191,8 @@ const steps = {
     );
     await page.screenshot({ path: `${SHOTS}/camera-restored.png` });
     await page.getByRole("button", { name: "C2の復元を取り消す" }).waitFor();
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await page.getByText("このバックアップの設定に戻すには、「練習用カメラで試す」を押して").waitFor();
     return page;
   },
 
@@ -1218,6 +1220,7 @@ const steps = {
       await plug(page, options);
       await connect.click();
       await page.getByText(text).waitFor({ timeout: 15_000 });
+      await page.locator('.message[role="alert"]', { hasText: text }).waitFor();
       ok(
         (await page.getByRole("button", { name: "変更前の設定に戻す" }).count()) === 0,
         "書けない相手に復元の操作が出る",
@@ -1273,6 +1276,27 @@ const steps = {
     ok((await page.locator(".body .message").count()) === 1, "同じ出来事の知らせが 2 つ出る");
     await page.screenshot({ path: `${SHOTS}/camera-spill.png` });
     await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).waitFor();
+    await page.getByRole("button", { name: "C3を今の設定のままにする" }).click();
+    // アプリが書かない設定だけが変わったら、何が変わり、何に直せばよいかを伝える
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { spill: { slot: 5, prop: "imageQuality", word: 2 } });
+    await connect.click();
+    await page.locator(".slots li > button").nth(4).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "C5に登録" }).click();
+    await page.getByText("C5の画質モードが変わりました").waitFor({ timeout: 20_000 });
+    await page.getByText("カメラで、変更前の値（画質モード FINE+RAW）に設定してください。").waitFor();
+    await page.screenshot({ path: `${SHOTS}/camera-quality.png` });
+    // フィルムシミュレーションがないファームウェアには、書く前に登録を止める
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { firmware: "3.01" });
+    await connect.click();
+    await page.locator(".slots li > button").nth(5).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "登録テストを実行" }).click();
+    await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
+    await page.locator("nav li button", { hasText: "深い緑" }).click();
+    await page.getByText("REALA ACEの登録には、カメラのファームウェア4.00以降が必要です").waitFor();
+    ok(await page.getByRole("button", { name: "C6に登録" }).isDisabled(), "ないフィルムシミュレーションを登録できる");
+    await page.screenshot({ path: `${SHOTS}/camera-old.png` });
     return page;
   },
 

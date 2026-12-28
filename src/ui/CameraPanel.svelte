@@ -1,13 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { CAMERA_NAME_MAX, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
-  import type { SlotProp } from "../camera/properties.ts";
+  import { CAMERA_NAME_MAX, SLOT_COUNT, decodeSettings, isCameraName } from "../camera/properties.ts";
+  import type { SettingProp, SlotProp, SlotValues } from "../camera/properties.ts";
   import { camera, suggestCameraName } from "../store/camera.svelte.ts";
   import type { Result, SlotView } from "../store/camera.svelte.ts";
   import type { StoredBackup } from "../store/db.ts";
-  import { isInactive } from "../recipe/settings.ts";
+  import { DEFAULTS, isInactive } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
-  import { valueText } from "../recipe/values.ts";
+  import { signedText, valueText } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
@@ -17,6 +17,9 @@
   import Thumb from "./Thumb.svelte";
   import { isSave, isWindows } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
+
+  /** カスタム登録で意味が確かめられている、画質モードの値 */
+  const IMAGE_QUALITY: Record<number, string> = { 4: "FINE+RAW", 5: "NORMAL+RAW" };
 
   const t = $derived(i18n.t);
   const text = $derived(t.camera);
@@ -28,8 +31,29 @@
   const separator = $derived(i18n.lang === "ja" ? "、" : ", ");
   const lockedText = (number: number, names: ReadonlyArray<SlotProp>) =>
     names.length === 1 && names[0] === "dr" ? text.drLocked(c(number)) : text.locked(c(number), props(names));
+  /** レシピの設定はすべて合っていて、このアプリが書かない設定だけが変わった */
+  const onlyStuck = (item: Extract<Result, { kind: "mismatch" }>) =>
+    (item.during === "written" || item.during === "renamed") &&
+    item.props.length > 0 &&
+    item.stuck.find(({ slot: number }) => number === item.slot)?.props.length === item.props.length;
   const props = (names: ReadonlyArray<keyof typeof text.props>) =>
     names.map((name) => text.props[name]).join(separator);
+
+  /** 変更前の値。カメラでの呼び名を確かめられた値だけを出す */
+  function original({ props: names, before }: { props: ReadonlyArray<SettingProp>; before: SlotValues }): string {
+    const { settings } = decodeSettings(before, DEFAULTS);
+    return names
+      .flatMap((name) => {
+        const value =
+          name === "imageQuality"
+            ? IMAGE_QUALITY[before[name] ?? 0]
+            : name === "monoWarm" || name === "monoMagenta"
+              ? signedText(settings[name])
+              : undefined;
+        return value ? [`${text.props[name]} ${value}`] : [];
+      })
+      .join(separator);
+  }
 
   let typed: string | null = $state(null);
   const suggested = $derived(suggestCameraName(recipes.name, recipes.settings));
@@ -50,6 +74,7 @@
   );
   const pending = $derived(camera.pending.filter(({ slot: number }) => !told.includes(number)));
   const sendable = $derived(recipes.settings.dr !== "auto" || recipes.settings.priority !== "off");
+  const tooOld = $derived(camera.isTooOldFor(recipes.settings));
   const isXt5Raf = $derived(photos.current.kind === "raf" && photos.current.model === SUPPORTED_MODEL);
 
   function select(item: SlotView): void {
@@ -91,7 +116,13 @@
       return;
     }
     const isChecked = result?.kind === "checked";
-    const next = !result ? ".slots button, .body > .primary" : isChecked ? ".put .primary:not(:disabled)" : ".message";
+    const next = !result
+      ? info && !info.supported
+        ? ".message"
+        : ".slots button, .body > .primary"
+      : isChecked
+        ? ".put .primary:not(:disabled)"
+        : ".message";
     void tick().then(() => {
       if (document.activeElement === document.body) {
         (panel.querySelector<HTMLElement>(next) ?? panel.querySelector<HTMLElement>(".put input"))?.focus();
@@ -109,8 +140,8 @@
   }
 </script>
 
-{#snippet meter(done: number, total: number)}
-  <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax={total} aria-valuenow={done}>
+{#snippet meter(done: number, total: number, label: string)}
+  <div class="meter" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax={total} aria-valuenow={done}>
     {#each { length: total } as _, i (i)}<i class={{ done: i < done }}></i>{/each}
   </div>
 {/snippet}
@@ -161,13 +192,15 @@
             {:else if result.kind === "checked"}
               {text.firstDone}
             {:else if result.kind === "mismatch"}
-              {result.props.length > 0
-                ? result.during === "restored"
-                  ? text.mismatchRestored(at)
-                  : result.during === "checked"
-                    ? text.checkFailed(at)
-                    : text.mismatch(at)
-                : text.mismatchOthers(at, slotNames(result.others))}
+              {onlyStuck(result)
+                ? text.changedOnCamera(at, props(result.props))
+                : result.props.length > 0
+                  ? result.during === "restored"
+                    ? text.mismatchRestored(at)
+                    : result.during === "checked"
+                      ? text.checkFailed(at)
+                      : text.mismatch(at)
+                  : text.mismatchOthers(at, slotNames(result.others))}
             {:else if result.kind === "interrupted"}
               {text.interrupted[result.during](at)}
             {:else if result.kind === "unsaved"}
@@ -194,11 +227,18 @@
             {const auto = $derived(
               result.props.includes("dr") && source && camera.unwritableIn(source, result.slot).includes("dr"),
             )}
-            {#if result.props.length > 0}
+            {#if onlyStuck(result)}
+              <p>{text.othersMatched(at)}</p>
+            {:else if result.props.length > 0}
               <p>{text.mismatchBody[result.during === "renamed" ? "written" : result.during](props(result.props))}</p>
             {/if}
             {#each result.stuck as item (item.slot)}
-              <p>{text.mismatchOnCamera(c(item.slot), props(item.props))}</p>
+              {const values = $derived(original(item))}
+              <p>
+                {text.mismatchOnCamera(c(item.slot), props(item.props))}{i18n.lang === "ja" ? "" : " "}{values
+                  ? text.originalValues(values)
+                  : text.originalUnknown}
+              </p>
             {/each}
             {#if auto}<p>{text.drWasAuto}</p>{/if}
             {#if result.props.length === 0}
@@ -235,7 +275,10 @@
                   ? text.restoreNow(text.restore(at))
                   : text.restoreLater}
               </p>
-              {#if result.problem === "refused"}<p>{text.refusedAdvice}</p>{/if}
+              {#if result.problem === "refused"}
+                <p>{text.refusedAdvice}</p>
+                {#if result.prop === "sim"}<p>{text.refusedSim}</p>{/if}
+              {/if}
             {/if}
           {:else if result.kind === "unsaved"}
             <p>{text.notBackedUpBody}</p>
@@ -281,7 +324,7 @@
       {/key}
     {/if}
     {#if info && !info.supported && phase === "ready"}
-      <div class="message">
+      <div class="message" role="alert" tabindex="-1">
         <h3><Icon name="warning" />{text.unsupported(info.model)}</h3>
         <p>{text.unsupportedBody}</p>
       </div>
@@ -341,7 +384,7 @@
       <p class="status" role="status">{phase === "choosing" ? text.waiting : text.connecting}</p>
     {:else if phase === "reading"}
       <p class="status" role="status">{text.reading(progress.done, progress.total)}</p>
-      {@render meter(progress.done, progress.total)}
+      {@render meter(progress.done, progress.total, text.slots)}
     {:else if info?.supported}
       {#if phase === "writing"}
         <div class="status" role="status" tabindex="-1" {@attach show}>
@@ -349,7 +392,7 @@
           {#if !camera.simulated}<p>{text.keepCable}</p>{/if}
           <p class="quiet">{stepText}</p>
         </div>
-        {@render meter(progress.done, progress.total)}
+        {@render meter(progress.done, progress.total, stepText)}
       {/if}
       <h3 class="pick">{phase === "ready" && !slot && !result ? text.pick : text.slots}</h3>
       <ol class="slots" aria-label={text.slots}>
@@ -402,6 +445,7 @@
                   </p>
                   {#if camera.isUnfinished(item.number)}<p class="hint bad">{text.decideFirst(c(item.number))}</p>{/if}
                   {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
+                  {#if tooOld}<p class="hint bad">{text.tooOld(t.sims[recipes.settings.sim])}</p>{/if}
                   {#if camera.differsInTint(item.number, recipes.settings)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
                   {/if}
@@ -411,7 +455,7 @@
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
                   <button
                     class={strength}
-                    disabled={!nameOk || !sendable || lost.length > 0 || camera.isUnfinished(item.number)}
+                    disabled={!nameOk || !sendable || tooOld || lost.length > 0 || camera.isUnfinished(item.number)}
                     onclick={() => camera.put(item.number, name.trim(), recipes.settings, recipes.name)}
                   >
                     {text.put(c(item.number))}
@@ -477,7 +521,13 @@
           {text.loadBackup}
         </button>
         {#if camera.backups.length > 0 && !camera.isChecked}
-          <p>{canRestore ? text.restoreNeedsTest : text.restoreNeedsCamera}</p>
+          <p>
+            {canRestore
+              ? text.restoreNeedsTest
+              : camera.simulated
+                ? text.restoreNeedsPractice(text.simulate)
+                : text.restoreNeedsCamera}
+          </p>
         {/if}
         <ul>
           {#each camera.backups as backup (backup.id)}

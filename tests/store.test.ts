@@ -545,7 +545,10 @@ describe("カメラへの転送", () => {
     plug({ firmware: "4.32", spill: { slot: 1, prop: "imageQuality", word: 2 } });
     await camera.connect(false);
     await camera.put(1, "TEST", half, "テスト");
-    expect(camera.result).toMatchObject({ kind: "mismatch", stuck: [{ slot: 1, props: ["imageQuality"] }] });
+    expect(camera.result).toMatchObject({
+      kind: "mismatch",
+      stuck: [{ slot: 1, props: ["imageQuality"], before: { imageQuality: 4 } }],
+    });
     expect(camera.pending).toHaveLength(0);
     await camera.disconnect();
   });
@@ -789,6 +792,19 @@ describe("カメラへの転送", () => {
     expect(camera.problem).toBe("protocol");
     expect(camera.untouched).toBe(2);
     expect(device.writes).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("REALA ACEのないファームウェアには、REALA ACEのレシピを登録しない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "3.01" });
+    await camera.connect(false);
+    await camera.check(2);
+    const count = device.writes.length;
+    const reala = { ...DEFAULTS, sim: "reala-ace" as const };
+    expect(camera.isTooOldFor(reala)).toBe(true);
+    expect(camera.isTooOldFor(DEFAULTS)).toBe(false);
+    await camera.put(2, "TEST", reala, "テスト");
+    expect(device.writes).toHaveLength(count);
     await camera.disconnect();
   });
 

@@ -11,7 +11,7 @@ import {
   toCameraName,
   unrestorable,
 } from "../camera/properties.ts";
-import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
+import type { Difference, SettingProp, Slot, SlotProp, SlotValues } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
 import type { RawStage } from "../camera/raw.ts";
 import { CameraSimulator } from "../camera/simulator.ts";
@@ -47,7 +47,7 @@ export type Result =
       props: Array<SlotProp>;
       others: Array<number>;
       /** 変わったのに、このアプリでは元に戻せない設定 */
-      stuck: Array<{ slot: number; props: Array<SlotProp> }>;
+      stuck: Array<{ slot: number; props: Array<SettingProp>; before: SlotValues }>;
     }
   | {
       kind: "interrupted";
@@ -70,6 +70,8 @@ export interface SlotView extends Slot {
 
 /** 実際のカメラに書いている間だけ持つ鍵。ほかのタブに、途中で止まったのではなく進行中だと伝える */
 const WRITING = "test-strip.writing";
+/** X-T5にREALA ACEが加わったファームウェア。富士フイルムの更新履歴による */
+const REALA_ACE_SINCE = 4;
 
 type Purpose = BackupReason["kind"];
 
@@ -391,11 +393,17 @@ class CameraStore {
         const props = differences.filter((item) => item.slot === slot).map(({ prop }) => prop);
         const slotsOf = (list: typeof differences) => [...new Set(list.map((item) => item.slot))];
         const others = slotsOf(differences).filter((number) => number !== slot);
-        const isStuck = ({ prop }: { prop: SlotProp }) => prop !== "name" && READ_ONLY_PROPS.has(prop);
-        const stuck = slotsOf(differences.filter(isStuck)).map((number) => ({
-          slot: number,
-          props: differences.filter((item) => item.slot === number && isStuck(item)).map(({ prop }) => prop),
-        }));
+        const isStuck = (item: Difference): item is Difference & { prop: SettingProp } =>
+          item.prop !== "name" && READ_ONLY_PROPS.has(item.prop);
+        const changed = differences.filter(isStuck);
+        const stuck = slotsOf(changed).map((number) => {
+          const own = changed.filter((item) => item.slot === number);
+          return {
+            slot: number,
+            props: own.map(({ prop }) => prop),
+            before: Object.fromEntries(own.map(({ prop, expected }) => [prop, expected])),
+          };
+        });
         this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others, stuck };
         // 戻す操作を残すのは、このアプリで戻せる設定が変わった登録だけ
         const wrong = slotsOf(differences.filter((item) => !isStuck(item)));
@@ -475,6 +483,9 @@ class CameraStore {
   /** recipe は、画面に出すレシピの名前 */
   async put(number: number, name: string, settings: Settings, recipe: string): Promise<void> {
     // ダイナミックレンジの AUTO は書けない。黙って抜かずに止める
+    if (this.isTooOldFor(settings)) {
+      return;
+    }
     if (!this.isChecked || this.isUnfinished(number) || (settings.dr === "auto" && settings.priority === "off")) {
       return;
     }
@@ -523,6 +534,11 @@ class CameraStore {
   /** このアプリで書けない値。あれば、同じ内容を書くだけの登録テストにも使わない */
   untestable(slot: Slot): Array<SlotProp> {
     return [...(isCameraName(slot.name) ? [] : ["name" as const]), ...unrestorable(slot.values)];
+  }
+
+  /** カメラのファームウェアが古く、レシピのフィルムシミュレーションがまだない */
+  isTooOldFor({ sim }: Settings): boolean {
+    return sim === "reala-ace" && Number.parseFloat(this.info?.firmware ?? "") < REALA_ACE_SINCE;
   }
 
   /** レシピのモノクロームカラーが、登録に入っている値と違う */

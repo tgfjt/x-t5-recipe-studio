@@ -271,7 +271,8 @@ export const ja = {
       of: (file: string, reason: string) => `「${file}」を読み込めません。${reason}`,
       "not-json": "このアプリで書き出したレシピのファイル（.json）を選択してください。",
       "not-recipes": "X-\u2060T5 Recipe Studioのレシピのファイルではありません。",
-      "newer-version": "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。",
+      "newer-version":
+        "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。このページを開き直してから、もう一度読み込んでください。",
       empty: "レシピが1件も入っていません。",
       "no-settings": (recipe: string) => `「${recipe}」に、レシピの設定が入っていません。`,
       "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。`,
@@ -324,6 +325,8 @@ export const ja = {
       `カメラの${names}に、このアプリが対応していない値が設定されています。プレビューとレシピでは、標準の値に置き換えられます。`,
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
+    tooOld: (sim: string) =>
+      `${sim}の登録には、カメラのファームウェア4.00以降が必要です。ファームウェアを更新するか、別のフィルムシミュレーションを選択してください。`,
     drLocked: (slot: string) =>
       `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更して${slot}に保存し、接続し直してください。`,
     locked: (slot: string, names: string) =>
@@ -352,7 +355,7 @@ export const ja = {
     firstBody: (slot: string) =>
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
     firstCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わる可能性があります。`,
+      `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
     firstElsewhere: (slot: string, names: string) =>
       `${slot}には、このアプリでは登録できない値があります（${names}）。別の登録先でテストしてください。`,
     firstDo: "登録テストを実行",
@@ -396,8 +399,11 @@ export const ja = {
       checked: (names: string) => `テストの前後で変わった設定: ${names}`,
       restored: (names: string) => `戻らなかった設定: ${names}`,
     },
-    mismatchOnCamera: (slot: string, names: string) =>
-      `${slot}の${names}は、このアプリでは元に戻せません。カメラで${slot}の${names}を確認し、元の値に設定してください。`,
+    mismatchOnCamera: (slot: string, names: string) => `${slot}の${names}は、このアプリでは元に戻せません。`,
+    originalValues: (values: string) => `カメラで、変更前の値（${values}）に設定してください。`,
+    originalUnknown: "変更前の値を表示できないため、カメラで設定を確認してください。",
+    changedOnCamera: (slot: string, names: string) => `${slot}の${names}が変わりました`,
+    othersMatched: (slot: string) => `${slot}のほかの設定は、書き込んだ内容と一致しています。`,
     mismatchElsewhere: (slots: string) => `この書き込みで、${slots}の設定も変わりました。`,
     interrupted: {
       written: (slot: string) => `${slot}への登録が中断されました`,
@@ -413,6 +419,8 @@ export const ja = {
     refusedSetting: (name: string) => `カメラが「${name}」の設定を受け付けませんでした。`,
     refusedAdvice:
       "カメラのドライブモードが1コマ撮影ではない場合は、元に戻したあとに1コマ撮影に変更して、もう一度試してください。",
+    refusedSim:
+      "ファームウェアが古いカメラには、REALA ACEなどのフィルムシミュレーションがありません。カメラのファームウェアを更新するか、別のフィルムシミュレーションを選択してください。",
     refusedAgain: (slot: string) =>
       `カメラのドライブモードが1コマ撮影ではない場合は、1コマ撮影に変更してから、もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻せない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,
     takePrevious: "変更前の設定をレシピとして保存",
@@ -463,6 +471,8 @@ export const ja = {
     simulatedBackup: "練習用カメラのバックアップです。練習用カメラに接続しているときだけ読み込めます。",
     restoreSlot: "設定を戻す登録先",
     restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",
+    restoreNeedsPractice: (button: string) =>
+      `このバックアップの設定に戻すには、「${button}」を押して、練習用カメラに接続してください。`,
     restoreNeedsTest:
       "カメラの設定を戻すには、登録テストが必要です。上の一覧でC1〜C7のどれかを選んで、テストを実行してください。",
     restoreFrom: (slot: string) => `${slot}をこの設定に戻す`,
@@ -517,7 +527,7 @@ export const ja = {
       },
       {
         name: "そのほかの設定",
-        body: "実測値がないため、効果は推定です。変化の方向と強さは、カメラでの仕上がりと違うことがあります。",
+        body: "公開された実測値が見つからなかったため、効果は推定です。変化の方向と強さは、カメラでの仕上がりと違うことがあります。",
       },
       {
         name: "プレビューに反映されない設定",
