@@ -49,8 +49,7 @@
           aria-label={t.photo.compare}
           title={t.photo.compare}
           aria-pressed={ui.compare}
-          disabled={ui.pair !== null && !ui.compare}
-          onclick={() => (ui.compare = !ui.compare)}
+          onclick={() => ui.toggleCompare()}
         >
           <Icon name="versus" /><span>{t.photo.compare}</span>
         </button>

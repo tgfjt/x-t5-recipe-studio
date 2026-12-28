@@ -1,11 +1,20 @@
 <script lang="ts">
   import { notices } from "../store/notice.svelte.ts";
+  import type { NoticePart } from "../store/notice.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import Icon from "./Icon.svelte";
   import { ui } from "./ui.svelte.ts";
 
   const notice = $derived(notices.current);
+  const parts = $derived.by(() => {
+    const text = notice?.text() ?? [];
+    return Array.isArray(text) ? (text as ReadonlyArray<NoticePart>) : [text as NoticePart];
+  });
 </script>
+
+{#snippet act(label: string)}
+  <button class="act" onclick={() => notices.act()}>{label}</button>
+{/snippet}
 
 <div class={["place", { beside: ui.view === "edit" && !ui.onlyPhoto }]} role="status" aria-live="polite">
   {#if notice}
@@ -18,10 +27,21 @@
         onfocusin={() => notices.hold(true)}
         onfocusout={() => notices.hold(false)}
       >
-        <p>{notice.text()}</p>
-        {#if notice.action}
-          <button class="act" onclick={() => notices.act()}>{notice.action.label()}</button>
-        {/if}
+        <div class="text">
+          {#each parts as part, i (i)}
+            {#if typeof part === "string"}
+              <p>{part}</p>
+            {:else}
+              <div>
+                <h2>{part.title}</h2>
+                <p>{part.state}</p>
+                <p>{part.next}</p>
+              </div>
+            {/if}
+          {/each}
+          {#if notice.action && notice.kind === "problem"}{@render act(notice.action.label())}{/if}
+        </div>
+        {#if notice.action && notice.kind === "done"}{@render act(notice.action.label())}{/if}
         <button class="icon close" aria-label={i18n.t.common.dismiss} onclick={() => notices.close()}>
           <Icon name="close" />
         </button>
@@ -60,6 +80,8 @@
     animation: rise 0.22s var(--ease);
   }
   .problem {
+    align-items: start;
+    padding-block: 12px;
     color: var(--ink);
     background: var(--paper);
     border: 2px solid var(--ink);
@@ -72,8 +94,16 @@
     background: #fff;
     border-radius: 6px;
   }
-  .notice p {
-    white-space: pre-line;
+  .text {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    max-height: 50vh;
+    overflow-y: auto;
+  }
+  h2 {
+    margin-bottom: 2px;
+    font-size: 14px;
   }
   .problem .act {
     color: #fff;

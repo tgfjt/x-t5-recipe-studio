@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { db } from "../src/store/db.ts";
 import { notices } from "../src/store/notice.svelte.ts";
+import { SharedEdits } from "../src/store/edits.ts";
 import { recipes } from "../src/store/recipes.svelte.ts";
 import { DEFAULTS } from "../src/recipe/settings.ts";
 import { Camera } from "../src/camera/camera.ts";
@@ -322,14 +323,14 @@ describe("レシピの管理", () => {
     recipes.set({ ...DEFAULTS, color: 2 });
     await recipes.save();
     const file = parseRecipeFile(writeRecipeFile(recipes.all));
-    expect(await recipes.import(file)).toEqual({ added: [], same: file.length });
+    expect(await recipes.import(file)).toMatchObject({ added: [], undo: null, same: file.length });
     const [one] = file;
     if (!one) throw new Error("空のファイル");
     const twins = [1, 3].map((shadow) => ({ ...one, settings: { ...one.settings, shadow } }));
     const result = await recipes.import(twins);
     expect(new Set(recipes.all.map(({ name }) => name)).size).toBe(recipes.all.length);
     expect(mine()).toHaveLength(3);
-    await recipes.withdraw(result?.added ?? []);
+    await result?.undo?.();
     expect(await db.all("recipes")).toHaveLength(1);
   });
 
@@ -460,7 +461,7 @@ describe("カメラへの転送", () => {
     await camera.removeBackup(backup);
     failing.mockRestore();
     expect(camera.backups.map(({ id }) => id)).toContain("stay");
-    expect(notices.current?.text()).toBe(i18n.t.camera.backupRemoveFailed);
+    expect(notices.current?.text()).toEqual(i18n.t.failures.backupNotDeleted);
     await camera.removeBackup(backup);
     expect(camera.backups.map(({ id }) => id)).not.toContain("stay");
   });
@@ -651,12 +652,10 @@ describe("カメラへの転送", () => {
   it("同じバックアップを2回読み込んでも、1つだけ残る", async () => {
     const plain = { model: "X-T5", firmware: "4.32", takenAt: 77, slots: sampleSlots() };
     const file = () => new File([writeBackupFile(plain)], "backup.json");
-    await camera.loadBackup(file());
+    expect((await camera.loadBackup(file()))()).toEqual(i18n.t.camera.backupLoaded);
     const count = camera.backups.length;
-    expect(notices.current?.text()).toBe(i18n.t.camera.backupLoaded);
-    await camera.loadBackup(file());
+    expect((await camera.loadBackup(file()))()).toEqual(i18n.t.camera.backupKnown);
     expect(camera.backups).toHaveLength(count);
-    expect(notices.current?.text()).toBe(i18n.t.camera.backupKnown);
     // 削除したあとに読み込み直してから、削除を取り消しても増えない
     const [loaded] = camera.backups.filter(({ takenAt }) => takenAt === 77);
     await camera.removeBackup(loaded);
@@ -680,15 +679,62 @@ describe("カメラへの転送", () => {
     recipes.undo();
   });
 
+  it("続けて2件削除しても、新しい順に1件ずつ取り消せる", async () => {
+    await recipes.add("ONE", { ...DEFAULTS, color: 1 }, [], () => () => "");
+    await recipes.add("TWO", { ...DEFAULTS, color: 2 }, [], () => () => "");
+    for (const name of ["ONE", "TWO"]) {
+      const recipe = mine().find((item) => item.name === name);
+      if (recipe) await recipes.remove(recipe);
+    }
+    expect(mine()).toHaveLength(0);
+    expect(notices.restore()).toBe(true);
+    await vi.waitFor(() => expect(mine().map(({ name }) => name)).toEqual(["TWO"]));
+    expect(notices.restore()).toBe(true);
+    await vi.waitFor(() => expect(mine()).toHaveLength(2));
+    expect(notices.restore()).toBe(false);
+  });
+
+  it("お気に入りを保存できなければ、星も元に戻す", async () => {
+    const put = vi.spyOn(db, "put").mockRejectedValueOnce(new Error("full"));
+    const standard = recipes.all.find(({ id }) => id === "built-in:standard");
+    if (standard) await recipes.favorite(standard);
+    expect(recipes.all.find(({ id }) => id === "built-in:standard")?.favorite).toBe(false);
+    expect(notices.current?.text()).toEqual(i18n.t.failures.favoriteNotSaved);
+    put.mockRestore();
+  });
+
+  it("保存していない変更を残せなければ、1度だけ知らせる", async () => {
+    const write = vi.spyOn(SharedEdits.prototype, "write").mockReturnValue(true);
+    await recipes.start();
+    notices.close();
+    write.mockReturnValue(false);
+    recipes.set({ ...DEFAULTS, color: 4 });
+    expect(notices.current?.text()).toEqual(i18n.t.failures.editsNotKept);
+    notices.close();
+    recipes.set({ ...DEFAULTS, color: 3 });
+    expect(notices.current).toBeNull();
+    write.mockRestore();
+    recipes.undo();
+    recipes.undo();
+  });
+
+  it("別のタブで削除されたレシピを保存すると、削除されていたと伝える", async () => {
+    await recipes.duplicate();
+    const [own] = mine();
+    if (own) await db.remove("recipes", own.id);
+    recipes.set({ ...recipes.settings, shadow: 2 });
+    await recipes.save();
+    expect(notices.current?.text()).toBe(i18n.t.recipe.savedAgain(mine()[0]?.name ?? ""));
+  });
+
   it("練習用カメラのバックアップは、実際のカメラには読み込めない", { timeout: 20_000 }, async () => {
     const plain = { model: "X-T5", firmware: "4.32", takenAt: 78, slots: sampleSlots() };
     const file = (simulated: boolean) => new File([writeBackupFile(plain, simulated)], "backup.json");
     plug({ firmware: "4.32" });
     await camera.connect(false);
     const count = camera.backups.length;
-    await camera.loadBackup(file(true));
+    expect((await camera.loadBackup(file(true)))()).toEqual(i18n.t.failures.simulatedBackup("backup.json"));
     expect(camera.backups).toHaveLength(count);
-    expect(notices.current?.text()).toBe(i18n.t.camera.simulatedBackup);
     await camera.loadBackup(file(false));
     expect(camera.backups).toHaveLength(count + 1);
     await camera.disconnect();
@@ -835,7 +881,7 @@ describe("カメラへの転送", () => {
     await camera.connect(false);
     await camera.restore(3, "accented");
     expect(camera.phase).toBe("ready");
-    expect(camera.result).toEqual({ kind: "unwritable", slot: 3, name: "ÉTÉ" });
+    expect(camera.result).toMatchObject({ kind: "unwritable", slot: 3, name: "ÉTÉ" });
     expect(device.writes).toEqual([]);
     expect(camera.pending).toMatchObject([{ slot: 3, backupId: "accented" }]);
     await camera.ignorePending(3);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Failed from "./Failed.svelte";
   import { Developer } from "../engine/developer.ts";
   import type { Finished, Photo } from "../engine/developer.ts";
   import type { Film } from "../engine/film.ts";
@@ -448,10 +449,10 @@
   {#if phase === "failed"}
     <div class="failed" role="alert">
       {#if photos.current.kind === "sample"}
-        <p>{t.photo.failed}</p>
+        <Failed failure={t.failures.sampleFailed} />
         <button class="plain" onclick={() => attempt++}>{t.photo.retry}</button>
       {:else}
-        <p>{t.photo.missing}</p>
+        <Failed failure={t.failures.photoMissing} />
         <button class="plain" onclick={() => photos.remove(photos.current)}>{t.photo.remove}</button>
       {/if}
     </div>

@@ -10,7 +10,7 @@
 
 ## 次にすること
 
-- 審査の進め方の見直し。23回目まで不合格で、結果は [REVIEWS.md](REVIEWS.md) にあります。
+- 24回目の審査。確かめる範囲は [docs/scope.md](docs/scope.md)、進め方とこれまでの結果は [REVIEWS.md](REVIEWS.md) にあります。
 - X-T5の実機での確認（NEEDS_HUMAN.md）。
 
 ## 動かし方

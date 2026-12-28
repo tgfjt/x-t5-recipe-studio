@@ -5,11 +5,13 @@
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import { PHOTO_TYPES, chooseFiles } from "./files.ts";
+  import Failed from "./Failed.svelte";
   import Filmstrip from "./Filmstrip.svelte";
   import Icon from "./Icon.svelte";
   import { openFiles } from "./library.ts";
   import { ratioOf } from "./ratios.ts";
   import Thumb from "./Thumb.svelte";
+  import { thumbs } from "./thumbs.ts";
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
@@ -44,6 +46,12 @@
     </button>
   </div>
   <div class="scroll" {@attach ui.keepPlace("photos", () => photos.current.id)}>
+    {#if photos.all.some(({ id }) => thumbs.failed.has(id))}
+      <div class="failed" role="alert">
+        <Failed failure={t.failures.sampleFailed} />
+        <button class="plain" onclick={() => thumbs.retry()}>{t.photo.retry}</button>
+      </div>
+    {/if}
     <ul bind:this={list}>
       {#each photos.all as entry (entry.id)}
         {const name = $derived(photos.nameOf(entry))}

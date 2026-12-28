@@ -1,25 +1,24 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { CAMERA_NAME_MAX, SLOT_COUNT, decodeSettings, isCameraName } from "../camera/properties.ts";
-  import type { SettingProp, SlotProp, SlotValues } from "../camera/properties.ts";
+  import { CAMERA_NAME_MAX, READ_ONLY_PROPS, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
+  import type { SlotProp } from "../camera/properties.ts";
   import { camera, suggestCameraName } from "../store/camera.svelte.ts";
-  import type { Result, SlotView } from "../store/camera.svelte.ts";
+  import type { SlotView } from "../store/camera.svelte.ts";
   import type { StoredBackup } from "../store/db.ts";
-  import { DEFAULTS, isInactive } from "../recipe/settings.ts";
-  import type { Settings } from "../recipe/settings.ts";
-  import { signedText, valueText } from "../recipe/values.ts";
+  import { valueText } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
+  import { notices } from "../store/notice.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import { SUPPORTED_MODEL } from "../camera/camera.ts";
   import { chooseFiles } from "./files.ts";
+  import { openFiles } from "./library.ts";
   import Icon from "./Icon.svelte";
   import Thumb from "./Thumb.svelte";
-  import { isSave, isWindows } from "./keys.ts";
+  import { isSave } from "./keys.ts";
+  import { lockedText, outcomeOf, problemOf, propNames } from "./outcome.ts";
+  import type { Outcome } from "./outcome.ts";
   import { ui } from "./ui.svelte.ts";
-
-  /** カスタム登録で意味が確かめられている、画質モードの値 */
-  const IMAGE_QUALITY: Record<number, string> = { 4: "FINE+RAW", 5: "NORMAL+RAW" };
 
   /** カメラに登録できるダイナミックレンジ */
   const DR_CHOICES = ["100", "200", "400"] as const;
@@ -28,38 +27,9 @@
   const text = $derived(t.camera);
   const { phase, info, slot, result, problem, progress } = $derived(camera);
   const c = (number: number) => `C${number}`;
-  const strays = (list: Extract<Result, { kind: "mismatch" }>["others"]) =>
-    list.map((item) => text.settingsOf(c(item.slot), props(item.props))).join(separator);
   const decideFirst = (number: number) =>
     (camera.isAffected(number) ? text.decideFirstOther : text.decideFirst)(c(number));
-  const isDone = (kind: Result["kind"]) => ["written", "renamed", "restored", "checked"].includes(kind);
-  const period = $derived(i18n.lang === "ja" ? "。" : ". ");
-  const separator = $derived(i18n.lang === "ja" ? "、" : ", ");
-  const lockedText = (number: number, names: ReadonlyArray<SlotProp>) =>
-    names.length === 1 && names[0] === "dr" ? text.drLocked(c(number)) : text.locked(c(number), props(names));
-  /** レシピの設定はすべて合っていて、このアプリが書かない設定だけが変わった */
-  const onlyStuck = (item: Extract<Result, { kind: "mismatch" }>) =>
-    (item.during === "written" || item.during === "renamed") &&
-    item.props.length > 0 &&
-    item.stuck.find(({ slot: number }) => number === item.slot)?.props.length === item.props.length;
-  const props = (names: ReadonlyArray<keyof typeof text.props>) =>
-    names.map((name) => text.props[name]).join(separator);
-
-  /** 変更前の値。カメラでの呼び名を確かめられた値だけを出す */
-  function original({ props: names, before }: { props: ReadonlyArray<SettingProp>; before: SlotValues }): string {
-    const { settings } = decodeSettings(before, DEFAULTS);
-    return names
-      .flatMap((name) => {
-        const value =
-          name === "imageQuality"
-            ? IMAGE_QUALITY[before[name] ?? 0]
-            : name === "monoWarm" || name === "monoMagenta"
-              ? signedText(settings[name])
-              : undefined;
-        return value ? [`${text.props[name]} ${value}`] : [];
-      })
-      .join(separator);
-  }
+  const props = (names: ReadonlyArray<SlotProp>) => propNames(names, t);
 
   let typed: string | null = $state(null);
   const suggested = $derived(suggestCameraName(recipes.name, recipes.settings));
@@ -92,6 +62,54 @@
     renaming = null;
     void tick().then(() => panel.querySelector<HTMLButtonElement>(".rename")?.focus());
   }
+  /** このアプリで戻せる変化がある登録先。書き込んだ登録先を先に出す */
+  const restorable = $derived.by(() => {
+    if (!result || !("backupId" in result)) {
+      return [];
+    }
+    const { kind, slot: own, backupId } = result;
+    const others = kind === "mismatch" ? result.others.map((item) => item.slot) : [];
+    // テストの後や、戻した後に、このアプリが書けない設定だけが違うときは、戻しても変わらない
+    const isStuck =
+      kind === "mismatch" &&
+      (result.during === "checked" || result.during === "restored") &&
+      result.props.every((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop));
+    const isOwn = kind !== "checked" && kind !== "unwritable" && !isStuck && !(kind === "restored" && result.undone);
+    return [
+      ...(isOwn ? [{ slot: own, backupId }] : []),
+      ...camera.pending.filter((item) => others.includes(item.slot)),
+    ];
+  });
+  const outcome: Outcome | null = $derived.by(() => {
+    if (problem) {
+      return problemOf(problem, camera.untouched, t);
+    }
+    if (!result) {
+      return null;
+    }
+    const source = "backupId" in result ? camera.backups.find(({ id }) => id === result.backupId) : undefined;
+    const now = {
+      isConnected: info !== null,
+      hidesDr: camera.hidesDr(result.slot),
+      wasAuto:
+        result.kind === "mismatch" &&
+        result.props.includes("dr") &&
+        source !== undefined &&
+        camera.unwritableIn(source, result.slot).includes("dr"),
+      canRestore: canRestore && restorable.length > 0,
+    };
+    return outcomeOf(result, now, t);
+  });
+  /** 元に戻すか、そのままにするかを選ぶまでは、知らせを閉じられない */
+  const isClosable = $derived(!result || !("backupId" in result) || !camera.isUnfinished(result.slot));
+  const restoreText = (number: number) => {
+    const at = c(number);
+    if (result?.slot === number && result.kind === "renamed") {
+      return text.restoreName(at);
+    }
+    return (result?.slot === number && result.kind === "restored" ? text.undoRestore : text.restore)(at);
+  };
+
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
   const told = $derived(
     result?.kind === "mismatch"
@@ -106,12 +124,32 @@
   const isXt5Raf = $derived(photos.current.kind === "raf" && photos.current.model === SUPPORTED_MODEL);
 
   function select(item: SlotView): void {
+    ui.compare = false;
     camera.select(camera.selected === item.number ? null : item.number);
     void tick().then(() => panel.querySelector(".slots .open")?.scrollIntoView({ block: "nearest" }));
   }
   function develop(): void {
+    ui.compare = false;
     camera.select(null);
     void camera.develop(photos.current, recipes.settings, ui.recipeName);
+  }
+  function openBackup(backup: StoredBackup | null, slot?: number): void {
+    ui.compare = false;
+    camera.openBackup(backup, slot);
+  }
+  function setRange(dr: (typeof DR_CHOICES)[number]): void {
+    recipes.set({ ...recipes.settings, dr });
+    notices.show(() => i18n.t.camera.drChanged(i18n.t.ranges[dr]), {
+      untilEdit: true,
+      action: { label: () => i18n.t.recipe.undone, run: () => recipes.undo() },
+    });
+  }
+  async function readBackups(): Promise<void> {
+    const files = await chooseFiles(".json,application/json");
+    if (files.length > 0) {
+      await openFiles(files, true);
+      openBackup(camera.backups.find(({ reason }) => !reason) ?? null);
+    }
   }
   async function removeBackup(backup: StoredBackup): Promise<void> {
     await camera.removeBackup(backup);
@@ -147,7 +185,7 @@
     const next = !result
       ? info && !info.supported
         ? ".message"
-        : ".slots button, .body > .primary"
+        : ".slots button, .message .primary, .body > .primary"
       : isChecked
         ? ".put .primary:not(:disabled)"
         : ".message";
@@ -162,16 +200,20 @@
   /** 画面の下の端で開いても、中身が見えるようにする */
   async function toggleBackups(): Promise<void> {
     showBackups = !showBackups;
-    camera.openBackup(null);
+    openBackup(null);
     await tick();
     backupList.scrollIntoView({ block: showBackups ? "start" : "nearest" });
   }
 </script>
 
-{#snippet caution(slot: number)}
-  {#if !camera.isProven(slot)}
-    <p class="caution"><Icon name="warning" />{text.putCaution(c(slot))}</p>
-  {/if}
+{#snippet reconnect()}
+  <button class="primary" onclick={() => camera.connect(false)}>{connectText}</button>
+{/snippet}
+
+{#snippet lines({ title, state, next }: Outcome)}
+  <h3><Icon name={outcome?.isDone ? "check" : "warning"} />{title}</h3>
+  {#each state as line (line)}<p>{line}</p>{/each}
+  {#each next as line (line)}<p>{line}</p>{/each}
 {/snippet}
 
 {#snippet meter(done: number, total: number, label: string)}
@@ -196,170 +238,70 @@
     </div>
   {/if}
 
-  <div class="body">
-    {#if phase === "ready" && info?.supported}
+  <!-- 進み具合と結果は、下の一覧をどこまで送っても見える場所に出す -->
+  <div class="dock">
+    {#if (phase === "ready" || phase === "writing") && info?.supported}
       <div class="recipe">
         <span class="small"><Thumb entry={photos.current} settings={recipes.settings} /></span>
         <p><span class="quiet">{text.recipe}</span>{ui.recipeName}</p>
       </div>
     {/if}
-    {#if problem}
-      <div class="message" role="alert" tabindex="-1" {@attach show}>
-        <h3><Icon name="warning" />{text.problems[problem].title}</h3>
-        {#if camera.untouched !== null}<p>{text.untouched(c(camera.untouched))}</p>{/if}
-        <p>{text.problems[problem].body}</p>
+    {#if phase === "choosing" || phase === "connecting"}
+      <p class="status" role="status" tabindex="-1">{phase === "choosing" ? text.waiting : text.connecting}</p>
+    {:else if phase === "reading"}
+      <div class="status" role="status" tabindex="-1">
+        <p>{text.reading(progress.done, progress.total)}</p>
+        {@render meter(progress.done, progress.total, text.slots)}
+      </div>
+    {:else if phase === "developing"}
+      <p class="status" role="status" tabindex="-1">{text.developStages[camera.stage ?? "sending"]}</p>
+    {:else if phase === "writing"}
+      <div class="status now" role="status" tabindex="-1">
+        {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
+        {#if !camera.simulated}<p>{text.keepCable}</p>{/if}
+        <p class="quiet">{stepText}</p>
+        {@render meter(progress.done, progress.total, stepText)}
       </div>
     {/if}
-
-    {#if result && !testedHere}
-      {#key result}
-        {const at = $derived(c(result.slot))}
-        <div class={["message", { done: isDone(result.kind) }]} role="alert" tabindex="-1" {@attach show}>
-          <h3>
-            <Icon name={isDone(result.kind) ? "check" : "warning"} />
-            {#if ui.doneTitle(result)}
-              {ui.doneTitle(result)}
-            {:else if result.kind === "mismatch"}
-              {onlyStuck(result)
-                ? text.changedOnCamera(at, props(result.props))
-                : result.props.length > 0
-                  ? result.during === "restored"
-                    ? text.mismatchRestored(at)
-                    : result.during === "checked"
-                      ? text.checkFailed(at)
-                      : text.mismatch(at)
-                  : result.during === "checked"
-                    ? text.checkFailed(at)
-                    : text.mismatchOthers(at, strays(result.others))}
-            {:else if result.kind === "interrupted"}
-              {text.interrupted[result.during](at)}
-            {:else if result.kind === "unsaved"}
-              {text.notBackedUp(at)}
-            {:else if result.kind === "locked"}
-              {text.cannotPut(at)}
-            {:else}
-              {text.notRestored(at)}
-            {/if}
-          </h3>
-          {#if result.kind === "written"}
-            <p>{text.writtenBody}</p>
-            {#if result.tint}
-              <p><strong>{text.tintLeft(at, valueText("tint", result.tint, t))}</strong></p>
-            {/if}
-          {:else if result.kind === "renamed"}
-            <p>{text.renamedBody}</p>
-          {:else if result.kind === "restored"}
-            <p>
-              {result.undone !== "name" && camera.hidesDr(result.slot) ? text.restoredExceptDr : text.restoredBody}
-            </p>
-          {:else if result.kind === "mismatch"}
-            {const source = $derived(camera.backups.find(({ id }) => id === result.backupId))}
-            {const auto = $derived(
-              result.props.includes("dr") && source && camera.unwritableIn(source, result.slot).includes("dr"),
-            )}
-            {#if onlyStuck(result)}
-              <p>{text.othersMatched(at)}</p>
-            {:else if result.props.length > 0}
-              <p>{text.mismatchBody[result.during === "renamed" ? "written" : result.during](props(result.props))}</p>
-            {/if}
-            {#each result.stuck as item (item.slot)}
-              {const values = $derived(original(item))}
-              <p>
-                {text.mismatchOnCamera(c(item.slot), props(item.props))}{i18n.lang === "ja" ? "" : " "}{values
-                  ? text.originalValues(values)
-                  : text.originalUnknown}
-              </p>
-            {/each}
-            {#if auto}<p>{text.drWasAuto}</p>{/if}
-            {#if result.props.length === 0}
-              <p>
-                {result.during === "checked" ? text.mismatchOnlyOthers(at, strays(result.others)) : text.matched(at)}
-              </p>
-            {:else if result.others.length > 0}
-              <p>{text.mismatchElsewhere(strays(result.others))}</p>
-            {/if}
-            {#if canRestore}
-              {#each
-                camera.pending.filter((item) =>
-                  result.others.some((other) => other.slot === item.slot),
-                ) as item (item.slot)
-              }
-                <button
-                  class={result.props.length === 0 ? "primary" : "plain"}
-                  onclick={() => camera.restore(item.slot, item.backupId)}
-                >
-                  {text.restore(c(item.slot))}
+    {#if outcome && !testedHere}
+      {#key result ?? problem}
+        <div class={["message", { done: outcome.isDone }]} role="alert" tabindex="-1">
+          {@render lines(outcome)}
+          {#if canRestore}
+            {#each restorable as item, i (item.slot)}
+              <button
+                class={i === 0 && !outcome.isDone ? "primary" : "plain"}
+                disabled={camera.busy}
+                onclick={() => camera.restore(item.slot, item.backupId)}
+              >
+                {restoreText(item.slot)}
+              </button>
+              {#if result?.kind === "interrupted" && result.problem === "refused" && result.during === "restored"}
+                <button class="plain" onclick={() => camera.takeFrom(item.backupId, item.slot)}>
+                  {text.takePrevious}
                 </button>
-                <button class="plain" onclick={() => camera.ignorePending(item.slot)}>
+              {/if}
+              {#if camera.isUnfinished(item.slot)}
+                <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(item.slot)}>
                   {text.ignore(c(item.slot))}
                 </button>
-              {/each}
-            {/if}
-          {:else if result.kind === "interrupted"}
-            {const { title, body } = $derived(text.problems[result.problem])}
-            {#if result.problem === "refused"}
-              <p>{result.prop ? text.refusedSetting(text.props[result.prop]) : title + period}</p>
-            {:else}
-              <p>{title}{period}{body}</p>
-            {/if}
-            {#if result.problem === "refused" && result.during === "restored"}
-              <p>{text.interruptedBody(at)}</p>
-              <p>{text.refusedAgain(at)}</p>
-            {:else}
-              <p>
-                {text.interruptedBody(at)}{i18n.lang === "ja" ? "" : " "}{info
-                  ? text.restoreNow(text.restore(at))
-                  : text.restoreLater}
-              </p>
-              {#if result.problem === "refused"}
-                <p>{text.refusedAdvice}</p>
-                {#if result.during === "checked"}
-                  <p>{text.refusedTest}</p>
-                {:else if result.prop === "sim"}
-                  <p>{text.refusedSim}</p>
-                {/if}
               {/if}
-            {/if}
-          {:else if result.kind === "unsaved"}
-            <p>{text.notBackedUpBody}</p>
-          {:else if result.kind === "locked"}
-            <p>
-              {lockedText(result.slot, result.props)}
-            </p>
-          {:else if result.kind === "unwritable"}
-            <p>{text.unwritableName(result.name)}</p>
+            {/each}
           {/if}
-          {#if
-            canRestore &&
-            "backupId" in result &&
-            result.kind !== "checked" &&
-            !(result.kind === "mismatch" && result.during === "checked" && result.props.length === 0) &&
-            !(result.kind === "mismatch" && !camera.isUnfinished(result.slot) && result.stuck.length > 0) &&
-            !(result.kind === "restored" && result.undone)
-          }
-            {const { slot: number, backupId } = $derived(result)}
-            {const isUrgent = $derived(
-              result.kind === "interrupted" || (result.kind === "mismatch" && result.props.length > 0),
-            )}
+          {#if result?.kind === "unwritable"}
+            {const { backupId, slot: number } = $derived(result)}
+            <button class="plain" onclick={() => camera.takeFrom(backupId, number)}>{text.take(c(number))}</button>
+          {/if}
+          {#if phase === "idle" && camera.available}{@render reconnect()}{/if}
+          {#if isClosable}
             <button
-              class={isUrgent ? "primary" : "plain"}
-              disabled={camera.busy}
-              onclick={() => camera.restore(number, backupId)}
+              class="icon dismiss"
+              aria-label={t.common.dismiss}
+              title={t.common.dismiss}
+              onclick={() => camera.dismiss()}
             >
-              {(result.kind === "renamed"
-                ? text.restoreName
-                : result.kind === "restored"
-                  ? text.undoRestore
-                  : text.restore)(at)}
+              <Icon name="close" />
             </button>
-            {#if result.kind === "interrupted" && result.problem === "refused" && result.during === "restored"}
-              <button class="plain" onclick={() => camera.takeFrom(backupId, number)}>{text.takePrevious}</button>
-            {/if}
-            {#if camera.isUnfinished(number)}
-              <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>
-                {text.ignore(at)}
-              </button>
-            {/if}
           {/if}
         </div>
       {/key}
@@ -368,6 +310,8 @@
       <div class="message" role="alert" tabindex="-1">
         <h3><Icon name="warning" />{text.unsupported(info.model)}</h3>
         <p>{text.unsupportedBody}</p>
+        <p>{text.unsupportedNext}</p>
+        <button class="primary" onclick={() => camera.disconnect()}>{text.disconnect}</button>
       </div>
     {/if}
     {#each phase === "ready" || phase === "idle" ? pending : [] as item (item.slot)}
@@ -409,7 +353,9 @@
         </button>
       </div>
     {/each}
+  </div>
 
+  <div class="body">
     {#if phase === "idle"}
       {#if camera.available}
         <ol class="steps">
@@ -417,34 +363,18 @@
           <li>{text.chooseStep(connectText)}</li>
         </ol>
         <p class="caution"><Icon name="warning" />{text.unverified}</p>
-        {#if isWindows}
-          <p class="caution"><Icon name="warning" />{text.onWindows}</p>
-        {/if}
-        <button class="primary" onclick={() => camera.connect(false)}>
-          {connectText}
-        </button>
+        {#if !outcome}{@render reconnect()}{/if}
       {:else if !problem}
         <div class="message">
           <h3><Icon name="warning" />{text.problems["no-webusb"].title}</h3>
-          <p>{text.problems["no-webusb"].body}</p>
+          <p>{text.unchanged}</p>
+          <p>{text.problems["no-webusb"].next}</p>
         </div>
       {/if}
       <button class="plain rehearse" onclick={() => camera.connect(true)}>{text.simulate}</button>
-    {:else if phase === "choosing" || phase === "connecting"}
-      <p class="status" role="status">{phase === "choosing" ? text.waiting : text.connecting}</p>
-    {:else if phase === "reading"}
-      <p class="status" role="status">{text.reading(progress.done, progress.total)}</p>
-      {@render meter(progress.done, progress.total, text.slots)}
-    {:else if info?.supported}
-      {#if phase === "writing"}
-        <div class="status now" role="status" tabindex="-1" {@attach show}>
-          {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
-          {#if !camera.simulated}<p>{text.keepCable}</p>{/if}
-          <p class="quiet">{stepText}</p>
-          {@render meter(progress.done, progress.total, stepText)}
-        </div>
-      {/if}
+    {:else if info?.supported && phase !== "reading"}
       <h3 class="pick">{phase === "ready" && !slot && !result ? text.pick : text.slots}</h3>
+      <p class="hint pick-hint">{text.pickHint}</p>
       <ol class="slots" aria-label={text.slots}>
         {#each camera.slots as item (item.number)}
           {const on = $derived(item.number === camera.selected)}
@@ -467,11 +397,7 @@
                   <p class="hint bad">{text.drAuto}</p>
                   <div class="ranges">
                     {#each DR_CHOICES as dr (dr)}
-                      <button
-                        class="plain"
-                        aria-label={text.drTo(t.ranges[dr])}
-                        onclick={() => recipes.set({ ...recipes.settings, dr })}
-                      >
+                      <button class="plain" aria-label={text.drTo(t.ranges[dr])} onclick={() => setRange(dr)}>
                         {t.ranges[dr]}
                       </button>
                     {/each}
@@ -487,10 +413,6 @@
                     <p>{text.firstElsewhere(c(item.number), props(held))}</p>
                   {:else}
                     <p>{text.firstBody(c(item.number))}</p>
-                    <p>{text.firstCaution(c(item.number))}</p>
-                    {#if !camera.simulated}
-                      <p class="caution"><Icon name="warning" />{text.unverified}</p>
-                    {/if}
                     <button class={strength} onclick={() => camera.check(item.number)}>{text.firstDo}</button>
                   {/if}
                 {:else if renaming === null}
@@ -514,7 +436,7 @@
                     {nameOk ? text.nameHint : badCharacters ? text.nameBad(badCharacters) : text.nameEmpty}
                   </p>
                   {#if camera.isUnfinished(item.number)}<p class="hint bad">{decideFirst(item.number)}</p>{/if}
-                  {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
+                  {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost, t)}</p>{/if}
                   {#if tooOld}<p class="hint bad">{text.tooOld(t.sims[recipes.settings.sim])}</p>{/if}
                   {#if camera.differsInTint(item.number, recipes.settings)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
@@ -523,9 +445,6 @@
                     <p class="hint">{text.hiddenDr(c(item.number))}</p>
                   {/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
-                  {#if sendable && !tooOld && lost.length === 0 && !camera.isUnfinished(item.number)}
-                    {@render caution(item.number)}
-                  {/if}
                   <button
                     class={strength}
                     disabled={!nameOk || !sendable || tooOld || lost.length > 0 || camera.isUnfinished(item.number)}
@@ -568,9 +487,14 @@
                       />
                     </label>
                     <p class={["hint", { bad: !isValid }]} id="rename-hint">
-                      {isValid ? text.nameHint : bad ? text.nameBad(bad) : text.nameEmpty}
+                      {!isValid
+                        ? bad
+                          ? text.nameBad(bad)
+                          : text.nameEmpty
+                        : next === item.name
+                          ? text.sameName
+                          : text.nameHint}
                     </p>
-                    {@render caution(item.number)}
                     <button class="primary" disabled={!isValid || next === item.name}>{text.renameDo}</button>
                     <button class="plain" type="button" onclick={() => stopRenaming()}>{text.renameCancel}</button>
                   </form>
@@ -584,9 +508,7 @@
 
       <div class="develop">
         <h3>{text.develop}</h3>
-        {#if phase === "developing"}
-          <p role="status">{text.developStages[camera.stage ?? "sending"]}</p>
-        {:else}
+        {#if phase !== "developing"}
           <p>{camera.simulated ? text.developNeedsCamera : isXt5Raf ? text.developHint : text.developNeedsRaf}</p>
           {#if camera.developed && ui.pair?.left === "byCamera" && camera.developed.skipped.length > 0}
             <p class="hint">{text.developSkipped(props(camera.developed.skipped))}</p>
@@ -612,31 +534,14 @@
             {camera.simulated ? text.backupsHintSimulated : text.backupsHint}
           {/if}
         </p>
-        <button
-          class="plain"
-          onclick={async () => {
-            for (const file of await chooseFiles(".json,application/json")) await camera.loadBackup(file);
-            camera.openBackup(camera.backups.find(({ reason }) => !reason) ?? null);
-          }}
-        >
+        <button class="plain" onclick={readBackups}>
           {text.loadBackup}
         </button>
-        {#if camera.backups.length > 0 && !camera.isChecked && !camera.busy}
-          <p>
-            {canRestore
-              ? camera.hasStrayed
-                ? text.strayed
-                : text.restoreNeedsTest
-              : camera.simulated
-                ? text.restoreNeedsPractice(text.simulate)
-                : text.restoreNeedsCamera}
-          </p>
-        {/if}
         <ul>
           {#each camera.backups as backup (backup.id)}
             {const isOpen = $derived(camera.opened?.id === backup.id)}
             <li>
-              <button class="which" aria-expanded={isOpen} onclick={() => camera.openBackup(isOpen ? null : backup)}>
+              <button class="which" aria-expanded={isOpen} onclick={() => openBackup(isOpen ? null : backup)}>
                 <span>
                   <time id="taken-{backup.id}">{i18n.date(backup.takenAt)}</time>
                   {#if backup.reason}
@@ -651,18 +556,18 @@
               </button>
               {#if isOpen && camera.opened}
                 <button class="plain" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
-                {#if !camera.isNeeded(backup)}
-                  <button class="plain" disabled={camera.busy} onclick={() => removeBackup(backup)}>
-                    {text.removeBackup}
-                  </button>
-                {/if}
+                {const isNeeded = $derived(camera.isNeeded(backup))}
+                <button class="plain" disabled={camera.busy || isNeeded} onclick={() => removeBackup(backup)}>
+                  {text.removeBackup}
+                </button>
+                {#if isNeeded}<p>{text.backupInUse}</p>{/if}
                 {const { number: at, settings } = $derived(camera.opened)}
                 {const unwritable = $derived(camera.unwritableIn(backup, at))}
                 <div class="back">
                   <select
                     aria-label={text.restoreSlot}
                     value={at}
-                    onchange={(event) => camera.openBackup(backup, Number(event.currentTarget.value))}
+                    onchange={(event) => openBackup(backup, Number(event.currentTarget.value))}
                   >
                     {#each backup.slots as { number, name: saved } (number)}
                       <option value={number}>{c(number)} {saved || text.noName}</option>
@@ -672,9 +577,6 @@
                     <span class="small"><Thumb entry={photos.current} {settings} /></span>
                     <span>{t.sims[settings.sim]}</span>
                   </div>
-                  {#if canRestore && camera.isChecked && unwritable.length === 0 && !camera.isUnfinished(at)}
-                    {@render caution(at)}
-                  {/if}
                   <button
                     class="plain"
                     aria-describedby="taken-{backup.id}"
@@ -683,7 +585,15 @@
                   >
                     {text.restoreFrom(c(at))}
                   </button>
-                  {#if canRestore && camera.isUnfinished(at)}<p>{decideFirst(at)}</p>{/if}
+                  {#if !camera.busy && unwritable.length === 0}
+                    {#if !canRestore}
+                      <p>{camera.simulated ? text.restoreNeedsPractice(text.simulate) : text.restoreNeedsCamera}</p>
+                    {:else if camera.isUnfinished(at)}
+                      <p>{decideFirst(at)}</p>
+                    {:else if !camera.isChecked}
+                      <p>{camera.hasStrayed ? text.strayed : text.restoreNeedsTest}</p>
+                    {/if}
+                  {/if}
                   {#if unwritable.length > 0}
                     <p>
                       {unwritable.some((prop) => prop !== "dr")
@@ -706,7 +616,7 @@
 <style>
   .panel {
     display: grid;
-    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr);
     min-height: 0;
     background: var(--paper);
     border-left: 1px solid var(--line);
@@ -731,9 +641,20 @@
   .about .hint {
     grid-column: 1 / -1;
   }
-  .body {
+  .dock {
     grid-row: 3;
+    max-height: 60vh;
+    padding: 0 18px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .dock:empty {
+    display: none;
+  }
+  .body {
+    grid-row: 4;
     padding: 4px 18px 20px;
+    border-top: 1px solid var(--line);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -748,13 +669,12 @@
     font-weight: 600;
   }
   .message {
-    /* 上に固定した「登録するレシピ」の下に隠れない位置で止める */
-    scroll-margin-top: 72px;
+    position: relative;
     display: grid;
     gap: 6px;
     justify-items: start;
     padding: 14px 16px 14px 40px;
-    margin-bottom: 16px;
+    margin: 2px 0 14px;
     border: 2px solid var(--ink);
     border-radius: var(--round);
   }
@@ -770,6 +690,14 @@
     position: absolute;
     top: 2px;
     left: -25px;
+  }
+  .message h3 {
+    padding-right: 22px;
+  }
+  .dismiss {
+    position: absolute;
+    top: 6px;
+    right: 6px;
   }
   .message .plain {
     margin-top: 4px;
@@ -798,19 +726,9 @@
     margin-top: 8px;
   }
   .status {
-    scroll-margin-top: 72px;
-    margin: 4px 0 8px;
-  }
-  /* 一覧のどこを見ていても、進み具合と、ケーブルを抜かないようにという注意が見えるようにする */
-  .now {
-    position: sticky;
-    top: -4px;
-    z-index: 1;
-    padding: 8px 18px 1px;
-    margin: 0 -18px 8px;
-    background: var(--paper);
-    border-bottom: 1px solid var(--line);
-    box-shadow: 0 -3px 0 var(--paper);
+    display: grid;
+    gap: 4px;
+    margin: 4px 0 10px;
   }
   p.status {
     font-weight: 500;
@@ -828,7 +746,7 @@
   .meter {
     display: flex;
     gap: 2px;
-    margin-bottom: 16px;
+    margin: 6px 0 4px;
   }
   .meter i {
     flex: 1;
@@ -847,16 +765,8 @@
     display: flex;
     gap: 12px;
     align-items: center;
-    position: sticky;
-    top: -4px;
-    z-index: 1;
-    padding: 6px 18px 10px;
-    margin: 0 -18px 12px;
+    padding: 2px 0 10px;
     font-weight: 600;
-    background: var(--paper);
-    border-bottom: 1px solid var(--line);
-    /* 表示倍率によって上に出る、1px 未満のすき間を埋める */
-    box-shadow: 0 -3px 0 var(--paper);
   }
   .recipe .quiet {
     display: block;
@@ -867,8 +777,7 @@
     border-top: 1px solid var(--line);
   }
   .slots > li {
-    /* 上に残る、登録するレシピの行の分 */
-    scroll-margin: 66px 0 12px;
+    scroll-margin: 12px 0;
   }
   .slots > li:last-child {
     border-bottom: 1px solid var(--line);
@@ -889,7 +798,10 @@
     outline-offset: -3px;
   }
   .pick {
-    margin-bottom: 8px;
+    margin-top: 10px;
+  }
+  .pick-hint {
+    margin: 2px 0 8px;
   }
   .slots :global(svg) {
     color: var(--quiet);
@@ -957,7 +869,6 @@
   }
   .develop,
   .backups {
-    scroll-margin-top: 62px;
     display: grid;
     gap: 8px;
     justify-items: start;

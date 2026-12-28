@@ -9,6 +9,7 @@ import type { Mark } from "./db.ts";
 import { download, fileName } from "./download.ts";
 import { SharedEdits } from "./edits.ts";
 import { notices } from "./notice.svelte.ts";
+import type { Failure } from "../text/ja.ts";
 
 /** いま写真に当てているレシピ。保存するまで、もとのレシピは変わらない */
 export interface Draft {
@@ -76,6 +77,22 @@ const open = ({ id, builtIn, updatedAt, settings }: Recipe): Draft => ({
 export const presetOf = ({ id }: Recipe): (typeof PRESETS)[number] | undefined =>
   PRESETS.find((preset) => id === BUILT_IN + preset.id);
 
+/** 保存できなかったレシピを、ファイルに書き出すボタン */
+const exportOf = (recipe: Recipe) => ({
+  label: () => i18n.t.recipe.export,
+  run: () => download(`${fileName(recipe.name)}.json`, writeRecipeFile([recipe])),
+});
+
+export interface Imported {
+  added: Array<Recipe>;
+  /** すでに一覧にあった数 */
+  same: number;
+  /** すでに一覧にあったレシピの、お気に入りとタグもすべて付けられた */
+  isComplete: boolean;
+  /** 読み込んで変わったものを、すべて元に戻す。何も変わっていなければ null */
+  undo: (() => Promise<void>) | null;
+}
+
 /** 重なりを避けるために付いた番号を除いた名前 */
 const withoutNumber = (name: string) => name.replace(/ \d+$/, "");
 
@@ -94,6 +111,8 @@ class Recipes {
   #merge = { key: "", at: 0 };
   /** 保存の領域が使えない */
   blocked: boolean = $state(false);
+  /** 保存していない変更を残せないことを、もう知らせた */
+  #isUnkept = false;
 
   readonly all: Array<Recipe> = $derived.by(() => {
     const { t } = i18n;
@@ -166,17 +185,20 @@ class Recipes {
   /** 保存していない編集を読みなおす。ほかのタブで始めた編集も、一覧に出す */
   reloadEdits(): void {
     const drafts = this.#shared.read();
-    if (drafts) {
-      this.#kept = drafts
-        .flatMap((draft) => {
-          try {
-            return [readDraft(draft as Draft)];
-          } catch {
-            // 読めない編集が 1 件あっても、ほかの編集は残す
-            return [];
-          }
-        })
-        .filter(({ source }) => source !== this.draft.source);
+    if (!drafts) {
+      return;
+    }
+    const readable = drafts.flatMap((draft) => {
+      try {
+        return [readDraft(draft as Draft)];
+      } catch {
+        // 読めない編集が 1 件あっても、ほかの編集は残す
+        return [];
+      }
+    });
+    this.#kept = readable.filter(({ source }) => source !== this.draft.source);
+    if (readable.length < drafts.length) {
+      notices.fail(() => i18n.t.failures.editsUnreadable);
     }
   }
 
@@ -188,7 +210,12 @@ class Recipes {
     }
     const { draft, changed } = this;
     const others = this.#kept.filter(({ source }) => source !== draft.source);
-    this.#shared.write(changed && !isBlank(draft) ? [draft, ...others] : others);
+    const isKept = this.#shared.write(changed && !isBlank(draft) ? [draft, ...others] : others);
+    // 保存の領域がまったく使えないときは、画面の上に出しつづけている
+    if (!isKept && !this.#isUnkept && !this.blocked) {
+      notices.fail(() => i18n.t.failures.editsNotKept);
+    }
+    this.#isUnkept = !isKept;
   }
 
   /** ほかのタブで保存した分を読みなおす */
@@ -212,7 +239,6 @@ class Recipes {
   }
 
   #replace(draft: Draft): void {
-    notices.edited();
     const { draft: leaving, changed } = this;
     if (draft.source !== leaving.source) {
       const others = this.#kept.filter(({ source }) => source !== leaving.source && source !== draft.source);
@@ -265,6 +291,7 @@ class Recipes {
 
   /** merge が同じ操作が続く間は、取り消しの 1 回にまとめる */
   change(next: Partial<Draft>, merge = ""): void {
+    notices.edited();
     if (next.source !== undefined && next.source !== this.draft.source) {
       this.#replace({ ...this.draft, ...next });
       return;
@@ -297,6 +324,7 @@ class Recipes {
     if (!last) {
       return;
     }
+    notices.edited();
     this.#past = this.#past.slice(0, -1);
     this.#future = [this.draft, ...this.#future];
     this.#merge.key = "";
@@ -308,6 +336,7 @@ class Recipes {
     if (!next) {
       return;
     }
+    notices.edited();
     this.#future = rest;
     this.#past = [...this.#past, this.draft];
     this.#merge.key = "";
@@ -366,7 +395,10 @@ class Recipes {
     };
   }
 
-  async #store(recipes: ReadonlyArray<Recipe>): Promise<boolean> {
+  async #store(
+    recipes: ReadonlyArray<Recipe>,
+    failure: () => Failure = () => i18n.t.failures.recipeNotAdded,
+  ): Promise<boolean> {
     if (this.blocked) {
       return true;
     }
@@ -376,25 +408,19 @@ class Recipes {
       await db.putAll("recipes", recipes);
       return true;
     } catch {
-      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
+      notices.fail(failure);
       return false;
     }
   }
 
   /** 保存の領域が使えないときは、保存したとは言わず、書き出せるようにする */
-  #announce(recipe: Recipe, text: () => string): void {
+  #announce(recipe: Recipe, text: () => string | ReadonlyArray<string>): void {
     if (!this.blocked) {
       notices.show(text);
       return;
     }
     const plain = $state.snapshot(recipe);
-    notices.show(() => i18n.t.recipe.notStored(plain.name), {
-      kind: "problem",
-      action: {
-        label: () => i18n.t.recipe.export,
-        run: () => download(`${fileName(plain.name)}.json`, writeRecipeFile([plain])),
-      },
-    });
+    notices.show(() => i18n.t.recipe.notStored(plain.name), { kind: "problem", action: exportOf(plain) });
   }
 
   #upsert(recipes: ReadonlyArray<Recipe>): void {
@@ -426,13 +452,14 @@ class Recipes {
       try {
         recipe = await this.#overwrite($state.snapshot(source), draft.base, changes);
       } catch {
-        notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
+        notices.fail(() => i18n.t.failures.recipeNotSaved);
         return;
       }
     }
     // 保存を待つ間に編集していれば、その編集を残す
     const untouched = () => this.draft === draft;
     const apart = source !== null && !source.builtIn && recipe === null;
+    let isGone = false;
     if (recipe) {
       // 保存する前の状態へ取り消しても、同じレシピの続きとして保存できるようにする
       const { id, updatedAt } = recipe;
@@ -446,9 +473,10 @@ class Recipes {
     } else {
       if (apart) {
         await this.refresh().catch(() => undefined);
+        isGone = !this.#mine.some(({ id }) => id === source.id);
       }
       recipe = this.#make(changes.name, changes.settings, this.tags);
-      if (!(await this.#store([recipe]))) {
+      if (!(await this.#store([recipe], () => i18n.t.failures.recipeNotSaved))) {
         return;
       }
       this.#upsert([recipe]);
@@ -464,9 +492,9 @@ class Recipes {
     }
     const { name } = recipe;
     this.#announce(recipe, () => {
-      const { savedApart, savedFrom, saved } = i18n.t.recipe;
+      const { savedAgain, savedApart, savedFrom, saved } = i18n.t.recipe;
       if (apart) {
-        return savedApart(name);
+        return (isGone ? savedAgain : savedApart)(name);
       }
       return builtIn ? savedFrom(builtIn.name, name) : saved(name);
     });
@@ -490,7 +518,7 @@ class Recipes {
     name: string,
     settings: Settings,
     tags: ReadonlyArray<string>,
-    done: () => (name: string) => string,
+    done: () => (name: string) => string | ReadonlyArray<string>,
   ): Promise<void> {
     const recipe = this.#make(cleanName(name) || i18n.t.recipe.unnamed, settings, tags);
     if (!(await this.#store([recipe]))) {
@@ -524,7 +552,7 @@ class Recipes {
   }
 
   /** 同じ内容のレシピは増やさない。保存できなければ null */
-  async import(list: RecipeFile["recipes"]): Promise<{ added: Array<Recipe>; same: number } | null> {
+  async import(list: RecipeFile["recipes"]): Promise<Imported | null> {
     const added: Array<Recipe> = [];
     const starred: Array<Recipe> = [];
     const tagged: Array<[recipe: Recipe, tags: Array<string>]> = [];
@@ -553,24 +581,36 @@ class Recipes {
       return null;
     }
     this.#upsert(added);
+    const isDone: Array<boolean> = [];
     for (const recipe of starred) {
-      await this.favorite(recipe);
+      isDone.push(await this.#favorite(recipe, true));
     }
     for (const [recipe, tags] of tagged) {
-      await this.#tag(recipe, tags);
+      isDone.push(await this.#tag(recipe, tags));
     }
-    return { added, same };
+    const isChanged = added.length > 0 || isDone.includes(true);
+    const undo = async () => {
+      await this.#withdraw(added);
+      const undone = [
+        ...(await Promise.all(starred.map(async (recipe) => this.#favorite(recipe, false)))),
+        ...(await Promise.all(tagged.map(async ([recipe]) => this.#tag(recipe, recipe.tags)))),
+      ];
+      if (undone.includes(false)) {
+        notices.fail(() => i18n.t.failures.favoriteNotSaved);
+      }
+    };
+    return { added, same, isComplete: !isDone.includes(false), undo: isChanged ? undo : null };
   }
 
   /** 読み込んだばかりのレシピを、一覧から外す */
-  async withdraw(list: ReadonlyArray<Recipe>): Promise<void> {
+  async #withdraw(list: ReadonlyArray<Recipe>): Promise<void> {
     const ids = new Set(list.map(({ id }) => id));
     try {
       if (!this.blocked) {
         await Promise.all([...ids].map(async (id) => db.remove("recipes", id)));
       }
     } catch {
-      notices.show(() => i18n.t.library.removeFailed, { kind: "problem" });
+      notices.fail(() => i18n.t.failures.recipeNotDeleted);
       return;
     }
     const { source } = this;
@@ -591,7 +631,7 @@ class Recipes {
         plain = (await db.take("recipes", recipe.id)) ?? plain;
       }
     } catch {
-      notices.show(() => i18n.t.library.removeFailed, { kind: "problem" });
+      notices.fail(() => i18n.t.failures.recipeNotDeleted);
       return;
     }
     const at = this.all.findIndex(({ id }) => id === recipe.id);
@@ -602,29 +642,31 @@ class Recipes {
     // 消したレシピが編集の画面に残らないように、隣のレシピを開く
     const next = this.all[at] ?? this.all[0];
     if (isOpen && next) {
-      this.change(open(next));
+      this.#replace(open(next));
     }
     this.#forgetEdits(recipe.id);
     const { draft } = this;
-    notices.show(() => i18n.t.recipe.deleted(plain.name), {
-      removed: true,
-      action: {
-        label: () => i18n.t.recipe.undone,
-        run: () => {
-          void this.#store([plain]).then((stored) => {
-            if (!stored) {
-              return;
-            }
-            this.#upsert([plain]);
-            if (isOpen && this.draft === draft) {
-              this.#replace(edits ?? open(plain));
-            } else if (edits && this.draft.source !== recipe.id) {
-              this.#keepEdits([edits, ...this.#kept.filter(({ source }) => source !== recipe.id)]);
-            }
-          });
-        },
-      },
-    });
+    const putBack = async () => {
+      try {
+        if (!this.blocked) {
+          await db.put("recipes", plain);
+        }
+      } catch {
+        notices.fail(() => i18n.t.failures.recipeNotPutBack(plain.name), { action: exportOf(plain) });
+        return;
+      }
+      this.#upsert([plain]);
+      if (isOpen && this.draft === draft) {
+        this.#replace(edits ?? open(plain));
+      } else if (edits && this.draft.source !== recipe.id) {
+        this.#keepEdits([edits, ...this.#kept.filter(({ source }) => source !== recipe.id)]);
+      }
+    };
+    notices.removed(
+      () => i18n.t.recipe.deleted(plain.name),
+      () => i18n.t.recipe.undone,
+      () => void putBack(),
+    );
   }
 
   /** まだ保存していないレシピを捨てる */
@@ -634,43 +676,68 @@ class Recipes {
     if (!next) {
       return;
     }
-    this.change(open(next));
+    this.#replace(open(next));
     this.#forgetEdits(draft.source);
-    notices.show(() => i18n.t.recipe.deleted(name), {
-      removed: true,
-      action: { label: () => i18n.t.recipe.undone, run: () => this.#replace(draft) },
-    });
+    notices.removed(
+      () => i18n.t.recipe.deleted(name),
+      () => i18n.t.recipe.undone,
+      () => this.#replace(draft),
+    );
   }
 
   async favorite(recipe: Recipe): Promise<void> {
-    const on = !recipe.favorite;
-    if (!recipe.builtIn) {
-      try {
-        const change = (stored: Recipe): Recipe => ({ ...stored, favorite: on });
-        const next = this.blocked ? change($state.snapshot(recipe)) : await db.amend("recipes", recipe.id, change);
-        if (next) {
-          this.#mine = this.#mine.map((item) => (item.id === next.id ? { ...item, favorite: on } : item));
-        } else {
-          await this.refresh();
-        }
-      } catch {
-        notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
-      }
-      return;
+    if (!(await this.#favorite(recipe, !recipe.favorite))) {
+      notices.fail(() => i18n.t.failures.favoriteNotSaved);
     }
-    await this.#mark(recipe.id, on ? { id: recipe.id } : null);
+  }
+
+  /** 保存できなければ、画面も変えずに false を返す */
+  async #favorite(recipe: Recipe, on: boolean): Promise<boolean> {
+    return recipe.builtIn
+      ? this.#mark(recipe.id, on ? { id: recipe.id } : null)
+      : this.#amend(recipe, (stored) => ({ ...stored, favorite: on }));
+  }
+
+  /** 自分のレシピのお気に入りとタグを、保存していない編集に触れずに変える */
+  async #amend({ id }: Recipe, change: (stored: Recipe) => Recipe): Promise<boolean> {
+    const before = this.#mine;
+    this.#mine = before.map((item) => (item.id === id ? change(item) : item));
+    if (this.blocked) {
+      return true;
+    }
+    try {
+      if (!(await db.amend("recipes", id, change))) {
+        await this.refresh();
+        notices.fail(() => i18n.t.failures.recipeGone);
+      }
+      return true;
+    } catch {
+      const old = before.find((item) => item.id === id);
+      this.#mine = this.#mine.map((item) =>
+        item.id === id && old ? { ...item, favorite: old.favorite, tags: old.tags } : item,
+      );
+      return false;
+    }
   }
 
   /** 付属レシピについての記録を置きかえる。null なら消す */
-  async #mark(id: string, mark: Mark | null): Promise<void> {
-    const others = this.#marks.filter((item) => item.id !== id);
-    this.#marks = mark ? [...others, mark] : others;
+  async #mark(id: string, mark: Mark | null): Promise<boolean> {
+    const before = this.#marks.find((item) => item.id === id);
+    const put = (now: Mark | null | undefined) => {
+      const others = this.#marks.filter((item) => item.id !== id);
+      this.#marks = now ? [...others, now] : others;
+    };
+    put(mark);
     if (this.blocked) {
-      return;
+      return true;
     }
-    await (mark ? db.put("marks", mark) : db.remove("marks", id)).catch(() =>
-      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" }),
-    );
+    try {
+      await (mark ? db.put("marks", mark) : db.remove("marks", id));
+      return true;
+    } catch {
+      put(before);
+      return false;
+    }
   }
 
   /**
@@ -686,7 +753,9 @@ class Recipes {
     if (this.draft.tags) {
       this.#eachFrom(source.id, (draft) => ({ ...draft, tags: null }));
     }
-    await this.#tag(source, tags);
+    if (!(await this.#tag(source, tags))) {
+      notices.fail(() => i18n.t.failures.tagsNotSaved);
+    }
   }
 
   /** 付けたばかりのタグと違い、消したタグは打ち直しになるので、取り消せるようにする */
@@ -694,50 +763,34 @@ class Recipes {
     const before = [...this.tags];
     const { source, draft } = this;
     void this.tag(before.filter((item) => item !== tag));
+    const text = () => i18n.t.recipe.tagRemoved(tag);
+    const label = () => i18n.t.recipe.undone;
     // 保存していない編集のタグは、編集の取り消しで戻る
-    const isEdit = this.draft !== draft && this.draft.tags !== null;
-    notices.show(() => i18n.t.recipe.tagRemoved(tag), {
-      untilEdit: isEdit,
-      removed: !isEdit,
-      action: {
-        label: () => i18n.t.recipe.undone,
-        run: () => {
-          const now = this.all.find(({ id }) => id === source?.id);
-          if (isEdit) {
-            this.undo();
-          } else if (now) {
-            const kept = before.filter((item) => item === tag || now.tags.includes(item));
-            void this.#tag(now, [...new Set([...kept, ...now.tags])]);
-          }
-        },
-      },
+    if (this.draft !== draft && this.draft.tags !== null) {
+      notices.show(text, { untilEdit: true, action: { label, run: () => this.undo() } });
+      return;
+    }
+    notices.removed(text, label, () => {
+      const now = this.all.find(({ id }) => id === source?.id);
+      if (now) {
+        const kept = before.filter((item) => item === tag || now.tags.includes(item));
+        void this.#tag(now, [...new Set([...kept, ...now.tags])]).then(
+          (isSaved) => isSaved || notices.fail(() => i18n.t.failures.tagsNotSaved),
+        );
+      }
     });
   }
 
-  async #tag(recipe: Recipe, tags: Array<string>): Promise<void> {
-    if (recipe.builtIn) {
-      const id = TAGGED + recipe.id;
-      const isPlain =
-        presetOf(recipe)
-          ?.tags.map((tag) => i18n.t.tags[tag])
-          .join("\n") === tags.join("\n");
-      await this.#mark(id, isPlain ? null : { id, tags });
-      return;
+  async #tag(recipe: Recipe, tags: Array<string>): Promise<boolean> {
+    if (!recipe.builtIn) {
+      return this.#amend(recipe, (stored) => ({ ...stored, tags }));
     }
-    const put = (now: Array<string>) =>
-      (this.#mine = this.#mine.map((item) => (item.id === recipe.id ? { ...item, tags: now } : item)));
-    put(tags);
-    if (this.blocked) {
-      return;
-    }
-    try {
-      if (!(await db.amend("recipes", recipe.id, (stored) => ({ ...stored, tags })))) {
-        await this.refresh();
-      }
-    } catch {
-      put([...recipe.tags]);
-      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
-    }
+    const id = TAGGED + recipe.id;
+    const isPlain =
+      presetOf(recipe)
+        ?.tags.map((tag) => i18n.t.tags[tag])
+        .join("\n") === tags.join("\n");
+    return this.#mark(id, isPlain ? null : { id, tags });
   }
 
   /** 共有のリンクから。まだ保存していない新しいレシピとして開く */

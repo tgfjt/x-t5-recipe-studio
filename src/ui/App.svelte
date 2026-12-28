@@ -46,7 +46,7 @@
     try {
       const loaded = await loadFilm();
       try {
-        thumbs.start(loaded);
+        thumbs.start(loaded, () => (fatal = "webgl"));
       } catch {
         fatal = "webgl";
         return;
@@ -64,7 +64,7 @@
     const shared = fromHash(location.hash);
     history.replaceState({ view: ui.view }, "", location.pathname + location.search);
     if (!shared) {
-      notices.show(() => i18n.t.recipe.badLink, { kind: "problem" });
+      notices.fail(() => i18n.t.failures.badLink);
       return;
     }
     recipes.receive(shared.name, shared.settings, shared.tags);
@@ -72,7 +72,13 @@
   }
 
   onMount(() => {
-    void Promise.allSettled([recipes.start(), photos.start(), camera.start()]).then(() => {
+    void Promise.allSettled([recipes.start(), photos.start(), camera.start()]).then(([, album, records]) => {
+      // 保存の領域がまったく使えないときは、画面の上に出しつづけている
+      if (!recipes.blocked && records.status === "rejected") {
+        notices.fail(() => i18n.t.failures.recordsUnreadable);
+      } else if (!recipes.blocked && album.status === "rejected") {
+        notices.fail(() => i18n.t.failures.photosUnreadable);
+      }
       receive();
     });
     void begin();
@@ -131,7 +137,7 @@
       case "t":
         return () => ui.choose("sim");
       case "c":
-        return () => ui.view === "edit" && !ui.choices && (ui.compare || !ui.pair) && (ui.compare = !ui.compare);
+        return () => ui.view === "edit" && !ui.choices && ui.toggleCompare();
       case "+":
       case "=":
       case ";":
@@ -252,6 +258,7 @@
 {#if fatal}
   <main class="fatal">
     <h1>{t.fatal[fatal]}</h1>
+    <p>{t.fatal.kept}</p>
     <p>{fatal === "webgl" ? t.fatal.webglBody : t.fatal.filmBody}</p>
     <button class="primary" onclick={() => (fatal === "webgl" ? location.reload() : begin())}>{t.fatal.reload}</button>
   </main>

@@ -81,55 +81,246 @@ const settings: Record<keyof Settings | "filter" | "shift" | "tint", string> = {
   skin: "スムーススキン・エフェクト",
 };
 
-const problems: Record<CameraProblem, { title: string; body: string }> = {
+/** カメラとの通信の失敗。カメラの設定がどうなっているかは、書き込んだかどうかで変わるので、出す側で足す */
+const problems: Record<CameraProblem, { title: string; next: string }> = {
   "no-webusb": {
     title: "このブラウザではカメラに接続できません",
-    body: "パソコン版のChromeかEdgeで開いてください。レシピの編集とプレビューは、このブラウザでも使えます。",
+    next: "パソコン版のChromeかEdgeで開いてください。レシピの編集とプレビューは、このブラウザでも使えます。",
   },
   cancelled: {
     title: "カメラが選択されていません",
-    body: "一覧にX-\u2060T5が表示されないときは、カメラの電源とUSBケーブルを確認し、カメラの接続モードを「USB RAW現像/設定保存読込」にしてください。",
+    next: "一覧にX-\u2060T5が表示されないときは、カメラの電源とUSBケーブルを確認し、カメラの接続モードを「USB RAW現像/設定保存読込」にしてください。",
   },
   "in-use": {
     title: "カメラに接続できません",
-    body: "macOSの「写真」やFUJIFILM X RAW STUDIOなど、カメラを使用しているアプリと、このアプリを開いているほかのタブを閉じてから、接続し直してください。Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
+    next: "macOSの「写真」やFUJIFILM X RAW STUDIOなど、カメラを使用しているアプリと、このアプリを開いているほかのタブを閉じてから、接続し直してください。Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
   },
   "wrong-mode": {
     title: "カメラの接続モードが違います",
-    body: "カメラの「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選び、接続し直してください。",
+    next: "カメラの「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選び、接続し直してください。",
   },
   "not-fujifilm": {
     title: "FUJIFILMのカメラではありません",
-    body: "X-\u2060T5を接続して、もう一度選択してください。",
+    next: "X-\u2060T5を接続して、もう一度選択してください。",
   },
   timeout: {
     title: "カメラから応答がありません",
-    body: "カメラの電源を入れ直してから、接続し直してください。",
+    next: "カメラの電源を入れ直してから、接続し直してください。",
   },
   disconnected: {
     title: "カメラとの接続が切れました",
-    body: "USBケーブルとカメラの電源を確認して、接続し直してください。",
+    next: "USBケーブルとカメラの電源を確認して、接続し直してください。",
   },
   refused: {
     title: "カメラが操作を受け付けません",
-    body: "カメラのドライブモードを1コマ撮影にしてから、もう一度試してください。",
+    next: "カメラのドライブモードを1コマ撮影にしてから、もう一度試してください。",
   },
   protocol: {
     title: "カメラからの応答を読み取れませんでした",
-    body: "カメラの電源を入れ直してから、接続し直してください。",
+    next: "カメラの電源を入れ直してから、接続し直してください。",
   },
   forbidden: {
     title: "カメラに登録できません",
-    body: "X-\u2060T5での動作が未確認の設定が含まれているため、登録は中止されました。カメラの設定は変更されていません。",
+    next: "レシピに、X-\u2060T5での動作が未確認の設定が含まれています。別のレシピを登録してください。",
   },
 };
 
-const photoProblems: Record<PhotoProblem, (file: string) => string> = {
-  "not-supported": (file) =>
-    `「${file}」は、対応していない形式です。読み込める写真は、FUJIFILMのRAF、JPEG、PNG、WebP、AVIFです。`,
-  broken: (file) => `「${file}」を読み込めません。ファイルが壊れているか、対応していない圧縮形式です。`,
-  "too-large": (file) => `「${file}」は200MBを超えているため、読み込めません。`,
+/** 失敗の知らせ。何が起きたか、今どうなっているか、次に何をすればよいか */
+export interface Failure {
+  title: string;
+  state: string;
+  next: string;
+}
+
+const photoProblems: Record<PhotoProblem, (file: string) => Failure> = {
+  "not-supported": (file) => ({
+    title: `「${file}」を読み込めません`,
+    state: "対応していない形式のため、写真の一覧に追加されていません。",
+    next: "RAF、JPEG、PNG、WebP、AVIFのどれかを選択してください。",
+  }),
+  broken: (file) => ({
+    title: `「${file}」を読み込めません`,
+    state: "ファイルが壊れているか、対応していない圧縮形式のため、写真の一覧に追加されていません。",
+    next: "カメラかメモリーカードから、もう一度コピーしたファイルを試してください。",
+  }),
+  "too-large": (file) => ({
+    title: `「${file}」を読み込めません`,
+    state: "200MBを超えているため、写真の一覧に追加されていません。",
+    next: "200MB以下のファイルを選択してください。",
+  }),
 };
+
+const SPACE = "パソコンの空き容量を確認して、もう一度試してください。";
+const REOPEN = "ページを開き直して、もう一度試してください。";
+const NOT_ADDED = "レシピは追加されていません。";
+const BACKUP_NOT_ADDED = "バックアップは追加されていません。";
+
+const failures = {
+  recipeNotSaved: {
+    title: "レシピをブラウザに保存できませんでした",
+    state: "変更した内容は、編集の画面に残っています。",
+    next: SPACE,
+  },
+  recipeNotAdded: { title: "レシピをブラウザに保存できませんでした", state: NOT_ADDED, next: SPACE },
+  recipeNotPutBack: (name: string): Failure => ({
+    title: `「${name}」の削除を取り消せませんでした`,
+    state: "レシピをブラウザに保存できないため、一覧に戻っていません。",
+    next: "パソコンの空き容量を確認してください。レシピは、下のボタンでファイルに書き出せます。",
+  }),
+  recipeNotDeleted: { title: "レシピを削除できませんでした", state: "レシピは一覧に残っています。", next: REOPEN },
+  recipeGone: {
+    title: "このレシピは、別のタブで削除されています",
+    state: "一覧からも削除されました。編集中の内容は残っています。",
+    next: "残したい場合は、もう一度保存してください。",
+  },
+  favoriteNotSaved: {
+    title: "お気に入りをブラウザに保存できませんでした",
+    state: "お気に入りは、変更前に戻っています。",
+    next: SPACE,
+  },
+  tagsNotSaved: {
+    title: "タグをブラウザに保存できませんでした",
+    state: "タグは、変更前に戻っています。",
+    next: SPACE,
+  },
+  marksNotImported: {
+    title: "お気に入りとタグの一部を読み込めませんでした",
+    state: "すでに一覧にあったレシピのお気に入りとタグは、変わっていないものがあります。",
+    next: SPACE,
+  },
+  editsNotKept: {
+    title: "保存していない変更を、ブラウザに残せません",
+    state: "今の変更は、このページを閉じると失われます。",
+    next: "残したいレシピは「保存」を押すか、ファイルに書き出してください。",
+  },
+  editsUnreadable: {
+    title: "保存していない変更の一部を読み込めませんでした",
+    state: "保存したレシピは変わっていません。",
+    next: "一覧で、変更の途中だったレシピを確認してください。",
+  },
+  linkNotCopied: {
+    title: "リンクをコピーできませんでした",
+    state: "クリップボードの内容は変わっていません。",
+    next: "もう一度試すか、レシピをファイルに書き出してください。",
+  },
+  badLink: {
+    title: "リンクのレシピを読み込めませんでした",
+    state: NOT_ADDED,
+    next: "リンクが途中で切れていないか確認してください。",
+  },
+  photoNotRemoved: {
+    title: "写真を一覧から外せませんでした",
+    state: "写真は一覧に残っています。",
+    next: REOPEN,
+  },
+  photoNotPutBack: {
+    title: "写真をブラウザに保存できませんでした",
+    state: "写真は一覧に戻りましたが、このページを閉じると消えます。",
+    next: "パソコンの空き容量を確認して、写真を読み込み直してください。",
+  },
+  photoDamaged: (name: string): Failure => ({
+    title: `「${name}」は壊れている可能性があります`,
+    state: "写真は一覧に追加されましたが、一部がRAFに含まれるJPEGと大きく違って見えます。",
+    next: "カメラかメモリーカードから、もう一度コピーしたファイルを試してください。",
+  }),
+  photoNotStored: (name: string): Failure => ({
+    title: `「${name}」をブラウザに保存できませんでした`,
+    state: "写真は一覧に追加されましたが、このページを閉じると消えます。",
+    next: "続けて使うには、パソコンの空き容量を確認して、もう一度読み込んでください。",
+  }),
+  photoMissing: {
+    title: "この写真を表示できません",
+    state: "ブラウザに保存した写真のファイルが見つかりません。レシピは変わっていません。",
+    next: "一覧から外して、もう一度読み込んでください。",
+  },
+  sampleFailed: {
+    title: "サンプル写真を表示できません",
+    state: "写真のファイルを読み込めませんでした。レシピは変わっていません。",
+    next: "ネットワークの接続を確認して、もう一度読み込んでください。",
+  },
+  fileUnreadable: (file: string): Failure => ({
+    title: `「${file}」を開けません`,
+    state: "ファイルが移動されたか、開く許可がありません。何も追加されていません。",
+    next: "ファイルの場所を確認して、もう一度選択してください。",
+  }),
+  notJson: (file: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `レシピのファイルではありません。${NOT_ADDED}`,
+    next: "このアプリで書き出したレシピのファイル（.json）を選択してください。",
+  }),
+  newerFile: (file: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。${NOT_ADDED}`,
+    next: "このページを開き直してから、もう一度読み込んでください。",
+  }),
+  emptyFile: (file: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: "ファイルに、レシピが1件も入っていません。",
+    next: "別のファイルを選択してください。",
+  }),
+  noSettings: (file: string, recipe: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `「${recipe}」に、レシピの設定が入っていません。${NOT_ADDED}`,
+    next: "このアプリでもう一度書き出したファイルを選択してください。",
+  }),
+  badValue: (file: string, recipe: string, key: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。${NOT_ADDED}`,
+    next: "このアプリでもう一度書き出したファイルを選択してください。",
+  }),
+  badBackup: (file: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `バックアップのファイルではないか、壊れています。${BACKUP_NOT_ADDED}`,
+    next: "X-\u2060T5 Recipe Studioで書き出したバックアップを選択してください。",
+  }),
+  otherModel: (file: string, model: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `${model}のバックアップです。${BACKUP_NOT_ADDED}`,
+    next: "X-\u2060T5のバックアップを選択してください。",
+  }),
+  simulatedBackup: (file: string): Failure => ({
+    title: `「${file}」を読み込めません`,
+    state: `練習用カメラのバックアップです。${BACKUP_NOT_ADDED}`,
+    next: "読み込むには、先に練習用カメラに接続してください。",
+  }),
+  backupNotAdded: { title: "バックアップをブラウザに保存できませんでした", state: BACKUP_NOT_ADDED, next: SPACE },
+  backupNotDeleted: {
+    title: "バックアップを削除できませんでした",
+    state: "バックアップは一覧に残っています。",
+    next: REOPEN,
+  },
+  backupInUse: {
+    title: "このバックアップは削除できません",
+    state: "カメラの設定を元に戻すために必要なバックアップです。一覧に残っています。",
+    next: "元に戻す操作が終わってから、もう一度削除してください。",
+  },
+  recordNotSaved: {
+    title: "カメラに書き込んだ記録を、ブラウザに保存できませんでした",
+    state: "この画面の表示は、カメラの設定と合っています。ページを開き直すと、古い案内が表示されることがあります。",
+    next: "設定を元に戻す場合は、このページを閉じる前に操作してください。",
+  },
+  recordsUnreadable: {
+    title: "バックアップの一覧を読み込めませんでした",
+    state: "バックアップがあっても、一覧に表示されません。カメラの設定は変わっていません。",
+    next: "ページを開き直してください。",
+  },
+  photosUnreadable: {
+    title: "読み込んだ写真の一覧を開けませんでした",
+    state: "前に読み込んだ写真は、一覧に表示されません。サンプル写真は使えます。",
+    next: "ページを開き直してください。",
+  },
+  developUnreadable: {
+    title: "カメラで現像した画像を表示できません",
+    state: "カメラの設定とレシピは変わっていません。",
+    next: "もう一度「カメラで現像」を押してください。",
+  },
+  developForbidden: {
+    title: "カメラで現像できません",
+    state:
+      "X-\u2060T5での動作が未確認の設定がRAFに含まれているため、現像は中止されました。カメラの設定は変わっていません。",
+    next: "X-\u2060T5で撮影した別のRAFを試してください。",
+  },
+} satisfies Record<string, Failure | ((...names: Array<string>) => Failure)>;
 
 export const ja = {
   lang: "ja",
@@ -160,15 +351,8 @@ export const ja = {
     drop: "ここにドロップして読み込む",
     remove: "この写真を一覧から外す",
     removed: (name: string) => `「${name}」を一覧から外しました`,
-    removeFailed: "写真を一覧から外せませんでした。ページを開き直して、もう一度試してください。",
     loading: "写真を読み込み中",
     loadingRaf: "写真を読み込み中（RAFは数秒かかります）",
-    damaged: (name: string) =>
-      `「${name}」の一部は、RAFに含まれるJPEGと見た目が大きく異なります。ファイルが壊れている可能性があります。`,
-    notStored: (name: string) =>
-      `「${name}」をブラウザに保存できませんでした。このページを閉じると、写真の一覧から消えます。`,
-    failed: "写真を表示できません",
-    missing: "この写真のファイルが見つかりません。一覧から外して、もう一度読み込んでください。",
     retry: "もう一度読み込む",
     fit: "全体を表示",
     actual: "100%で表示",
@@ -191,6 +375,7 @@ export const ja = {
     alt: (photo: string, recipe: string) => `「${photo}」にレシピ「${recipe}」を適用したプレビュー`,
   },
   photoProblems,
+  failures,
   values: {
     compare: (name: string) => `${name}の値を並べて比較`,
     close: "比較を閉じる",
@@ -216,6 +401,7 @@ export const ja = {
     saved: (name: string) => `「${name}」を保存しました`,
     savedFrom: (source: string, name: string) => `「${source}」をもとに、新しいレシピ「${name}」を保存しました`,
     savedApart: (name: string) => `元のレシピが別のタブで変更されていたため、「${name}」として別に保存しました`,
+    savedAgain: (name: string) => `元のレシピは別のタブで削除されていたため、「${name}」として新しく保存しました`,
     revert: "変更を破棄",
     reverted: "変更を破棄しました",
     duplicate: "複製",
@@ -228,14 +414,14 @@ export const ja = {
       `「${name}」は、このページを閉じると失われます。残したい場合は、ファイルに書き出してください。`,
     share: "リンクをコピー",
     shared: "レシピのリンクをコピーしました",
-    shareFailed: "リンクをコピーできませんでした",
-    badLink: "リンクのレシピを読み込めませんでした。リンクが途中で切れていないか確認してください。",
     received: (name: string) => `リンクのレシピ「${name}」を開きました`,
     favorite: "お気に入り",
     tags: "タグ",
     addTag: "タグを追加",
     tagName: "タグ名",
     removeTag: (tag: string) => `タグ「${tag}」を削除`,
+    tagsFull: (max: number) => `タグは${max}個まで付けられます`,
+    favoriteLater: "保存すると、お気に入りに追加できます",
     tagRemoved: (tag: string) => `タグ「${tag}」を削除しました`,
     menu: "レシピの操作",
     undo: "取り消す",
@@ -270,18 +456,6 @@ export const ja = {
     emptyMine: "自分のレシピはまだありません",
     emptyMineHint: "付属のレシピを変更して保存するか、「新規作成」で作ると、ここに表示されます。",
     count: (count: number) => `${count}件`,
-    problems: {
-      of: (file: string, reason: string) => `「${file}」を読み込めません。${reason}`,
-      "not-json": "このアプリで書き出したレシピのファイル（.json）を選択してください。",
-      "not-recipes": "X-\u2060T5 Recipe Studioのレシピのファイルではありません。",
-      "newer-version":
-        "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。このページを開き直してから、もう一度読み込んでください。",
-      empty: "レシピが1件も入っていません。",
-      "no-settings": (recipe: string) => `「${recipe}」に、レシピの設定が入っていません。`,
-      "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。`,
-    },
-    storageFailed: "ブラウザに保存できませんでした。空き容量を確認してください。",
-    removeFailed: "レシピを削除できませんでした。ページを開き直して、もう一度試してください。",
     storageBlocked:
       "ブラウザの保存領域を使用できないため、このページを閉じると変更が失われます。残したいレシピはファイルに書き出してください。",
   },
@@ -307,11 +481,11 @@ export const ja = {
     reading: (done: number, total: number) => `C1〜C7を読み込み中　${done}/${total}`,
     unverified:
       "このアプリが実際のX-\u2060T5で正しく動くかどうかは、まだ確認されていません。大切な設定は、先にFUJIFILM X\u00A0Acquireなどで保存してください。",
-    onWindows: "Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
     disconnect: "接続を解除",
     firmware: (version: string) => `ファームウェア ${version}`,
     unsupported: (model: string) => `${model}には対応していません`,
-    unsupportedBody: "レシピを登録できるのはX-\u2060T5だけです。このカメラの設定は変更されていません。",
+    unsupportedBody: "レシピを登録できるのはX-\u2060T5だけです。このカメラの設定は変わっていません。",
+    unsupportedNext: "接続を解除して、X-\u2060T5を選択してください。",
     slots: "カスタム登録 C1〜C7",
     noName: "名前なし",
     now: (slot: string) => `今の${slot}`,
@@ -325,14 +499,13 @@ export const ja = {
     newName: (slot: string) => `${slot}の新しい登録名`,
     renameCancel: "キャンセル",
     renameDo: "登録名を変更",
-    putCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、先にカメラで保存してください。このまま続けると画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
     take: (slot: string) => `${slot}の設定を新しいレシピとして保存`,
     taken: (name: string) => `「${name}」を新しいレシピとして保存しました`,
     unknownValues: (names: string) =>
       `カメラの${names}に、このアプリが対応していない値が設定されています。プレビューとレシピでは、標準の値に置き換えられます。`,
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを、次のどれかに変更してください。",
+    drChanged: (value: string) => `レシピのダイナミックレンジを${value}に変更しました`,
     drTo: (value: string) => `ダイナミックレンジを${value}に変更`,
     tooOld: (sim: string) =>
       `${sim}の登録には、カメラのファームウェア4.00以降が必要です。ファームウェアを更新するか、別のフィルムシミュレーションを選択してください。`,
@@ -353,7 +526,8 @@ export const ja = {
       "変更前のダイナミックレンジはAUTOです。このアプリではAUTOを登録できないため、カメラでAUTOに設定してください。",
     notRestored: (slot: string) => `${slot}をバックアップの設定に戻せません`,
     unwritableName: (name: string) =>
-      `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変更されていません。`,
+      `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変わっていません。`,
+    unwritableNext: "この設定をレシピとして保存し、使える文字だけの登録名で登録してください。",
     hiddenDr: (slot: string) =>
       `${slot}はDレンジ優先が有効なため、ダイナミックレンジの設定を読み取れません。登録後に${slot}を元に戻しても、ダイナミックレンジだけは、登録したレシピの値のままになります。`,
     losesDr: (slot: string) =>
@@ -366,12 +540,11 @@ export const ja = {
     firstTitle: "初回は登録テストが必要です",
     firstBody: (slot: string) =>
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
-    firstCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
     firstElsewhere: (slot: string, names: string) =>
       `${slot}には、このアプリでは登録できない値があります（${names}）。別の登録先でテストしてください。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました",
+    firstDoneBody: (slot: string) => `${slot}の設定は変わっていません。レシピを登録できます。`,
     writing: {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
@@ -408,7 +581,8 @@ export const ja = {
       "書き込んでいない登録先の設定が変わったため、今は登録できません。変わった設定を元に戻してから接続し直し、もう一度登録テストを実行してください。",
     testFailed: (slot: string) =>
       `登録テストに失敗したため、${slot}には登録できません。${slot}を変更前の設定に戻してからテストし直すか、別の登録先でテストしてください。`,
-    untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
+    unchanged: "カメラの設定は変わっていません。",
+    untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変わっていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
     mismatchRestored: (slot: string) => `${slot}の一部の設定が、変更前の値に戻っていません`,
@@ -434,8 +608,8 @@ export const ja = {
       restored: (slot: string) => `${slot}の設定を戻す操作が中断されました`,
     },
     notBackedUp: (slot: string) => `${slot}への書き込みは中止されました`,
-    notBackedUpBody:
-      "書き込む前のバックアップを、ブラウザに保存できませんでした。カメラの設定は変更されていません。ブラウザの保存領域と、パソコンの空き容量を確認してください。",
+    notBackedUpState: "書き込む前のバックアップを、ブラウザに保存できませんでした。カメラの設定は変わっていません。",
+    notBackedUpNext: "パソコンの空き容量を確認して、もう一度試してください。",
     interruptedBody: (slot: string) =>
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前の設定はバックアップにあります。`,
     refusedSetting: (name: string) => `カメラが「${name}」の設定を受け付けませんでした。`,
@@ -445,8 +619,10 @@ export const ja = {
     refusedTest: "もう一度試しても受け付けられない場合は、別の登録先でテストしてください。",
     refusedAgain: (slot: string) =>
       `カメラのドライブモードが1コマ撮影ではない場合は、1コマ撮影に変更してから、もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻せない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,
+    unknownReplaced: (names: string) =>
+      `${names}は、このアプリが対応していない値のため、標準の値に置き換えられました。`,
     takePrevious: "変更前の設定をレシピとして保存",
-    restoreNow: (button: string) => `「${button}」を押すと、元に戻せます。`,
+    restoreNow: "下のボタンを押すと、変更前の設定に戻せます。",
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string, _slot: string) => `X-\u2060T5を接続すると、${when}のバックアップの設定に戻せます。`,
     pendingLost: (slot: string) =>
@@ -469,6 +645,8 @@ export const ja = {
     chooseAgain: "もう一度選択",
     look: "詳細を表示",
     pick: "登録先を選択してください",
+    pickHint: "カメラで設定を保存したことのある登録先を選んでください。",
+    sameName: "今の登録名と同じです",
     backups: "バックアップ",
     backupsHint: "カメラの設定を変更する前の、C1〜C7の設定です。このブラウザに保存されています。",
     backupsHintSimulated: "練習用カメラのバックアップです。このページを閉じると消えます。",
@@ -483,16 +661,11 @@ export const ja = {
     noBackups: "カメラに書き込む前に、C1〜C7の設定が自動でバックアップされます。",
     downloadBackup: "ファイルに書き出す",
     removeBackup: "削除",
-    backupRemoveFailed: "バックアップを削除できませんでした。ページを開き直して、もう一度試してください。",
     backupRemoved: "バックアップを1つ削除しました",
     loadBackup: "ファイルから読み込む",
-    badBackup: (file: string) =>
-      `「${file}」を読み込めません。X-\u2060T5 Recipe Studioで保存したバックアップを選択してください。`,
     backupLoaded: "バックアップを読み込みました",
     backupKnown: "このバックアップは、すでに一覧にあります",
     backupInUse: "このバックアップは、カメラの設定を元に戻すために必要なため、削除できません。",
-    otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
-    simulatedBackup: "練習用カメラのバックアップです。練習用カメラに接続しているときだけ読み込めます。",
     restoreSlot: "設定を戻す登録先",
     restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",
     restoreNeedsPractice: (button: string) =>
@@ -504,15 +677,13 @@ export const ja = {
     developHint:
       "表示中のRAFをX-\u2060T5で現像し、近似プレビューと並べて比較できます。RAFはUSBでX-\u2060T5に送信されます。",
     developNeedsRaf: "X-\u2060T5で撮影したRAFを読み込むと使えます。",
-    developForbidden:
-      "カメラで現像できません。X-\u2060T5での動作が未確認の設定が含まれているため、現像は中止されました。カメラの設定は変更されていません。",
     developNeedsCamera: "練習用カメラでは使えません。X-\u2060T5を接続すると使えます。",
-    developUnreadable: "カメラで現像した画像を表示できません。もう一度「カメラで現像」を押してください。",
     developStages: {
       sending: "RAFをカメラに送信中",
       developing: "カメラで現像中",
       receiving: "現像した画像を受信中",
     },
+    developDone: "カメラで現像しました",
     developSkipped: (names: string) => `次の設定は、撮影時の値で現像されました: ${names}`,
     props: {
       name: "登録名",
@@ -600,6 +771,7 @@ export const ja = {
   common: { close: "閉じる", dismiss: "メッセージを閉じる", starting: "準備中" },
   fatal: {
     webgl: "写真を表示できません",
+    kept: "保存したレシピと写真は、ブラウザに残っています。",
     webglBody:
       "Chromeの設定の「システム」で「グラフィック アクセラレーションが使用可能な場合は使用する」をオンにして、このページを開き直してください。",
     film: "色のデータを読み込めませんでした",

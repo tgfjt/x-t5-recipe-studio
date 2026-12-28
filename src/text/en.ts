@@ -25,6 +25,174 @@ const settings: Text["settings"] = {
   skin: "Smooth Skin Effect",
 };
 
+const SPACE = "Check your free disk space, then try again.";
+const REOPEN = "Reload the page and try again.";
+const NOT_ADDED = "No recipe was added.";
+const BACKUP_NOT_ADDED = "No backup was added.";
+
+const failures: Text["failures"] = {
+  recipeNotSaved: {
+    title: "The recipe could not be saved in this browser",
+    state: "Your changes are still open in the Edit view.",
+    next: SPACE,
+  },
+  recipeNotAdded: { title: "The recipe could not be saved in this browser", state: NOT_ADDED, next: SPACE },
+  recipeNotPutBack: (name) => ({
+    title: `“${name}” could not be brought back`,
+    state: "The browser could not save the recipe, so it is not in the list.",
+    next: "Check your free disk space. You can export the recipe to a file with the button below.",
+  }),
+  recipeNotDeleted: { title: "The recipe could not be deleted", state: "It is still in the list.", next: REOPEN },
+  recipeGone: {
+    title: "This recipe was deleted in another tab",
+    state: "It is no longer in this list. Any changes you were making are still open.",
+    next: "To keep them, save the recipe again.",
+  },
+  favoriteNotSaved: {
+    title: "The favorite could not be saved in this browser",
+    state: "It is back to how it was before.",
+    next: SPACE,
+  },
+  tagsNotSaved: {
+    title: "The tags could not be saved in this browser",
+    state: "They are back to how they were before.",
+    next: SPACE,
+  },
+  marksNotImported: {
+    title: "Some favorites and tags could not be imported",
+    state: "Some recipes that were already in the list kept their previous favorites and tags.",
+    next: SPACE,
+  },
+  editsNotKept: {
+    title: "The browser cannot keep your unsaved changes",
+    state: "The changes will be lost when you close this page.",
+    next: "Save any recipe you want to keep, or export it to a file.",
+  },
+  editsUnreadable: {
+    title: "Some unsaved changes could not be opened",
+    state: "Your saved recipes have not changed.",
+    next: "In the list, check any recipe you were changing.",
+  },
+  linkNotCopied: {
+    title: "The link could not be copied",
+    state: "Your clipboard has not changed.",
+    next: "Try again, or export the recipe to a file.",
+  },
+  badLink: {
+    title: "The recipe in the link could not be opened",
+    state: NOT_ADDED,
+    next: "Check that the link is complete.",
+  },
+  photoNotRemoved: {
+    title: "The photo could not be removed from the list",
+    state: "It is still in the list.",
+    next: REOPEN,
+  },
+  photoNotPutBack: {
+    title: "The photo could not be saved in this browser",
+    state: "It is back in the list, but will be gone when you close this page.",
+    next: "Check your free disk space, then open the photo again.",
+  },
+  photoDamaged: (name) => ({
+    title: `“${name}” may be damaged`,
+    state: "The photo was added to the list, but parts of it differ greatly from the JPEG in the RAF.",
+    next: "Copy the file again from the camera or memory card, then open it.",
+  }),
+  photoNotStored: (name) => ({
+    title: `“${name}” could not be saved in this browser`,
+    state: "The photo was added to the list, but will be gone when you close this page.",
+    next: "To keep using it, check your free disk space, then open it again.",
+  }),
+  photoMissing: {
+    title: "This photo cannot be shown",
+    state: "Its file is missing from the browser. Your recipes have not changed.",
+    next: "Remove it from the list, then open it again.",
+  },
+  sampleFailed: {
+    title: "The sample photo cannot be shown",
+    state: "Its file could not be loaded. Your recipes have not changed.",
+    next: "Check your network connection, then load it again.",
+  },
+  fileUnreadable: (file) => ({
+    title: `“${file}” could not be opened`,
+    state: "The file was moved, or this browser is not allowed to open it. Nothing was added.",
+    next: "Check where the file is, then choose it again.",
+  }),
+  notJson: (file) => ({
+    title: `“${file}” could not be imported`,
+    state: `It is not a recipe file. ${NOT_ADDED}`,
+    next: "Choose a recipe file (.json) exported from this app.",
+  }),
+  newerFile: (file) => ({
+    title: `“${file}” could not be imported`,
+    state: `It was exported by a newer version of X-\u2060T5 Recipe Studio. ${NOT_ADDED}`,
+    next: "Reload this page, then import it again.",
+  }),
+  emptyFile: (file) => ({
+    title: `“${file}” could not be imported`,
+    state: "It contains no recipes.",
+    next: "Choose another file.",
+  }),
+  noSettings: (file, recipe) => ({
+    title: `“${file}” could not be imported`,
+    state: `“${recipe}” has no recipe settings. ${NOT_ADDED}`,
+    next: "Export the recipes from this app again, then choose that file.",
+  }),
+  badValue: (file, recipe, key) => ({
+    title: `“${file}” could not be imported`,
+    state: `${key} in “${recipe}” has a value the X-\u2060T5 does not offer. ${NOT_ADDED}`,
+    next: "Export the recipes from this app again, then choose that file.",
+  }),
+  badBackup: (file) => ({
+    title: `“${file}” could not be imported`,
+    state: `It is not a backup file, or it is damaged. ${BACKUP_NOT_ADDED}`,
+    next: "Choose a backup exported from X-\u2060T5 Recipe Studio.",
+  }),
+  otherModel: (file, model) => ({
+    title: `“${file}” could not be imported`,
+    state: `It is a backup from another model (${model}). ${BACKUP_NOT_ADDED}`,
+    next: "Choose a backup from an X-\u2060T5.",
+  }),
+  simulatedBackup: (file) => ({
+    title: `“${file}” could not be imported`,
+    state: `It is a backup of the practice camera. ${BACKUP_NOT_ADDED}`,
+    next: "To import it, connect the practice camera first.",
+  }),
+  backupNotAdded: { title: "The backup could not be saved in this browser", state: BACKUP_NOT_ADDED, next: SPACE },
+  backupNotDeleted: { title: "The backup could not be deleted", state: "It is still in the list.", next: REOPEN },
+  backupInUse: {
+    title: "This backup cannot be deleted",
+    state: "It is needed to restore the camera’s settings. It is still in the list.",
+    next: "Delete it after the settings have been restored.",
+  },
+  recordNotSaved: {
+    title: "The record of this camera write could not be saved in this browser",
+    state: "What you see here matches the camera. After a reload, an outdated message may appear.",
+    next: "If you want to restore the settings, do it before you close this page.",
+  },
+  recordsUnreadable: {
+    title: "The list of backups could not be opened",
+    state: "Any backups you have are not shown in the list. The camera’s settings have not changed.",
+    next: "Reload the page.",
+  },
+  photosUnreadable: {
+    title: "The list of your photos could not be opened",
+    state: "Photos you opened before are not shown in the list. The sample photos still work.",
+    next: "Reload the page.",
+  },
+  developUnreadable: {
+    title: "The image developed by the camera cannot be shown",
+    state: "The camera’s settings and the recipe have not changed.",
+    next: "Choose Develop in camera again.",
+  },
+  developForbidden: {
+    title: "The camera cannot develop this RAF",
+    state:
+      "The RAF includes a setting not confirmed to work on the X-\u2060T5, so developing was canceled. The camera’s settings have not changed.",
+    next: "Try another RAF taken with an X-\u2060T5.",
+  },
+};
+
 export const en: Text = {
   lang: "en",
   app: {
@@ -96,14 +264,8 @@ export const en: Text = {
     drop: "Drop to open",
     remove: "Remove this photo from the list",
     removed: (name) => `Removed “${name}” from the list`,
-    removeFailed: "The photo could not be removed from the list. Reload the page and try again.",
     loading: "Opening the photo",
     loadingRaf: "Opening the photo (RAF files take a few seconds)",
-    damaged: (name) => `Parts of “${name}” differ greatly from its camera JPEG. The file may be damaged.`,
-    notStored: (name) =>
-      `“${name}” could not be saved in this browser. It will be gone from the list when you close this page.`,
-    failed: "This photo could not be shown",
-    missing: "The file for this photo is missing. Remove it from the list and open it again.",
     retry: "Try again",
     fit: "Fit to window",
     actual: "Show at 100%",
@@ -126,11 +288,23 @@ export const en: Text = {
     alt: (photo, recipe) => `Preview of “${photo}” with the recipe “${recipe}”`,
   },
   photoProblems: {
-    "not-supported": (file) =>
-      `“${file}” is not a supported format. You can open FUJIFILM RAF, JPEG, PNG, WebP and AVIF photos.`,
-    broken: (file) => `“${file}” could not be opened. It is damaged or uses an unsupported compression.`,
-    "too-large": (file) => `“${file}” is over 200 MB and cannot be opened.`,
+    "not-supported": (file) => ({
+      title: `“${file}” could not be opened`,
+      state: "The format is not supported, so the photo was not added to the list.",
+      next: "Choose a RAF, JPEG, PNG, WebP or AVIF file.",
+    }),
+    broken: (file) => ({
+      title: `“${file}” could not be opened`,
+      state: "It is damaged or uses an unsupported compression, so the photo was not added to the list.",
+      next: "Copy the file again from the camera or memory card, then open it.",
+    }),
+    "too-large": (file) => ({
+      title: `“${file}” could not be opened`,
+      state: "It is over 200 MB, so the photo was not added to the list.",
+      next: "Choose a file of 200 MB or less.",
+    }),
   },
+  failures,
   values: {
     compare: (name) => `Compare ${name} values side by side`,
     close: "Close comparison",
@@ -155,6 +329,7 @@ export const en: Text = {
     save: "Save",
     saved: (name) => `Saved “${name}”`,
     savedFrom: (source, name) => `Saved “${name}” as a new recipe based on “${source}”`,
+    savedAgain: (name) => `The original was deleted in another tab, so this was saved as a new recipe, “${name}”`,
     savedApart: (name) => `The original changed in another tab, so this was saved separately as “${name}”`,
     revert: "Discard changes",
     reverted: "Changes discarded",
@@ -167,14 +342,14 @@ export const en: Text = {
     notStored: (name) => `“${name}” will be lost when you close this page. To keep it, export it to a file.`,
     share: "Copy link",
     shared: "Copied a link to this recipe",
-    shareFailed: "The link could not be copied",
-    badLink: "The recipe in the link could not be opened. Check that the link is complete.",
     received: (name) => `Opened “${name}” from the link`,
     favorite: "Favorite",
     tags: "Tags",
     addTag: "Add tag",
     tagName: "Tag name",
     removeTag: (tag) => `Remove tag “${tag}”`,
+    tagsFull: (max) => `Up to ${max} tags per recipe`,
+    favoriteLater: "Save the recipe to add it to your favorites",
     tagRemoved: (tag) => `Deleted the tag “${tag}”`,
     menu: "Recipe actions",
     undo: "Undo",
@@ -213,18 +388,6 @@ export const en: Text = {
     emptyMine: "No recipes of your own yet",
     emptyMineHint: "Change an included recipe and save it, or start with New recipe. It will appear here.",
     count: (count) => (count === 1 ? "1 recipe" : `${count} recipes`),
-    problems: {
-      of: (file, reason) => `“${file}” could not be imported. ${reason}`,
-      "not-json": "Choose a recipe file (.json) exported from this app.",
-      "not-recipes": "It is not an X-\u2060T5 Recipe Studio recipe file.",
-      "newer-version":
-        "It was exported by a newer version of X-\u2060T5 Recipe Studio. Reload this page, then import it again.",
-      empty: "It contains no recipes.",
-      "no-settings": (recipe) => `“${recipe}” has no recipe settings.`,
-      "bad-value": (recipe, key) => `${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
-    },
-    storageFailed: "The browser could not save this. Check your free disk space.",
-    removeFailed: "The recipe could not be deleted. Reload the page and try again.",
     storageBlocked:
       "Browser storage is unavailable, so changes disappear when you close this page. Export any recipe you want to keep.",
   },
@@ -250,11 +413,11 @@ export const en: Text = {
     reading: (done, total) => `Reading C1–C7  ${done}/${total}`,
     unverified:
       "This app has not yet been tested with a real X-\u2060T5. Save settings you care about first, for example with FUJIFILM X\u00A0Acquire.",
-    onWindows: "On Windows, the camera driver can prevent the connection.",
     disconnect: "Disconnect",
     firmware: (version) => `Firmware ${version}`,
     unsupported: (model) => `The ${model} is not supported`,
     unsupportedBody: "Recipes can only be written to an X-\u2060T5. This camera’s settings have not changed.",
+    unsupportedNext: "Disconnect it, then choose an X-\u2060T5.",
     slots: "Custom settings C1–C7",
     noName: "No name",
     now: (slot) => `${slot} now`,
@@ -268,14 +431,13 @@ export const en: Text = {
     newName: (slot) => `New name for ${slot}`,
     renameCancel: "Cancel",
     renameDo: "Change name",
-    putCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, save them there first. Otherwise, continuing may change its Image Quality, and this app may not be able to restore it.`,
     take: (slot) => `Save ${slot} as a new recipe`,
     taken: (name) => `Saved “${name}” as a new recipe`,
     unknownValues: (names) =>
       `${names}: this app does not support the value on the camera. The preview and the recipe use the default instead.`,
     drAuto:
       "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Change it to one of these values.",
+    drChanged: (value) => `Changed the recipe’s Dynamic Range to ${value}`,
     drTo: (value) => `Change Dynamic Range to ${value}`,
     tooOld: (sim) =>
       `${sim} requires camera firmware 4.00 or later. Update the firmware or choose another film simulation.`,
@@ -294,6 +456,7 @@ export const en: Text = {
     notRestored: (slot) => `${slot} was not restored`,
     unwritableName: (name) =>
       `The name “${name}” in this backup has characters that cannot be sent to the camera. Use unaccented letters, digits and symbols. The camera’s settings have not changed.`,
+    unwritableNext: "Save these settings as a recipe, then write it with a name that uses only those characters.",
     hiddenDr: (slot) =>
       `D Range Priority is on in ${slot}, which hides its Dynamic Range from this app. If you write a recipe and later restore ${slot}, Dynamic Range alone keeps the recipe’s value.`,
     losesDr: (slot) =>
@@ -305,12 +468,11 @@ export const en: Text = {
     firstTitle: "A write test is required the first time",
     firstBody: (slot) =>
       `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
-    firstCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}, and this app may not be able to restore it.`,
     firstElsewhere: (slot, names) =>
       `${slot} holds values this app cannot write (${names}). Run the test on another custom setting.`,
     firstDo: "Run write test",
     firstDone: "The write test succeeded",
+    firstDoneBody: (slot) => `The settings in ${slot} have not changed. You can now write recipes.`,
     writing: {
       written: (slot, recipe) => `Writing “${recipe}” to ${slot}.`,
       checked: (slot) => `Running the write test on ${slot}.`,
@@ -346,6 +508,7 @@ export const en: Text = {
       "A custom setting that was not being written has changed, so you cannot write to this camera now. Restore the changed settings, reconnect, then run the write test again.",
     testFailed: (slot) =>
       `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another custom setting.`,
+    unchanged: "The camera’s settings have not changed.",
     untouched: (slot) => `Writing to ${slot} had not started. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
@@ -372,8 +535,9 @@ export const en: Text = {
       restored: (slot) => `Restoring ${slot} was interrupted`,
     },
     notBackedUp: (slot) => `Writing to ${slot} was canceled`,
-    notBackedUpBody:
-      "The backup made before writing could not be saved in this browser. The camera’s settings have not changed. Check the browser’s storage and your free disk space.",
+    notBackedUpState:
+      "The backup made before writing could not be saved in this browser. The camera’s settings have not changed.",
+    notBackedUpNext: "Check your free disk space, then try again.",
     interruptedBody: (slot) =>
       `Some settings of ${slot} may have changed. The settings from before the write are in Backups.`,
     refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
@@ -383,8 +547,10 @@ export const en: Text = {
     refusedTest: "If the camera still does not accept it, run the test on another custom setting.",
     refusedAgain: (slot) =>
       `If the camera’s drive mode is not single frame, change it to single frame, then choose “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
+    unknownReplaced: (names) =>
+      `This app does not support the value of ${names}, so it was replaced with the standard value.`,
     takePrevious: "Save the previous settings as a recipe",
-    restoreNow: (button) => `Press “${button}” to restore them.`,
+    restoreNow: "The button below restores the settings from before the change.",
     restoreLater: "Connect the X-\u2060T5 to restore them.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the backup from ${when}.`,
     pendingLost: (slot) =>
@@ -407,6 +573,8 @@ export const en: Text = {
     chooseAgain: "Choose again",
     look: "Show details",
     pick: "Choose where to write",
+    pickHint: "Choose one that you have saved settings to on the camera before.",
+    sameName: "Same as the current name",
     backups: "Backups",
     backupsHint: "The settings of C1–C7 from before each write, stored in this browser.",
     backupsHintSimulated: "Backups of the practice camera. They disappear when you close this page.",
@@ -421,16 +589,11 @@ export const en: Text = {
     noBackups: "The settings of C1–C7 are backed up automatically before every write to the camera.",
     downloadBackup: "Export to file",
     removeBackup: "Delete",
-    backupRemoveFailed: "The backup could not be deleted. Reload the page and try again.",
     backupRemoved: "Deleted one backup",
     loadBackup: "Open a file",
-    badBackup: (file) => `“${file}” could not be opened. Choose a backup saved from X-\u2060T5 Recipe Studio.`,
     backupLoaded: "Backup added",
     backupKnown: "This backup is already in the list",
     backupInUse: "This backup cannot be deleted because it is needed to restore the camera’s settings.",
-    otherModel: (model) => `This backup is from another model (${model}) and cannot be used with the X-\u2060T5.`,
-    simulatedBackup:
-      "This backup is from the practice camera. It can only be opened while the practice camera is connected.",
     restoreSlot: "Custom setting to restore",
     restoreNeedsCamera: "To restore settings to the camera, connect the X-\u2060T5.",
     restoreNeedsPractice: (button) => `To restore this backup, choose “${button}” to connect the practice camera.`,
@@ -441,15 +604,13 @@ export const en: Text = {
     developHint:
       "Sends the open RAF to the X-\u2060T5, lets the camera develop it, and shows the result next to the approximate preview.",
     developNeedsRaf: "Open a RAF taken with an X-\u2060T5 to use this.",
-    developForbidden:
-      "The camera cannot develop this. It includes a setting not confirmed to work on the X-\u2060T5, so developing was canceled. The camera’s settings have not changed.",
     developNeedsCamera: "Not available with the practice camera. Connect the X-\u2060T5 to use this.",
-    developUnreadable: "The image developed by the camera could not be shown. Choose Develop in camera again.",
     developStages: {
       sending: "Sending the RAF to the camera",
       developing: "The camera is developing",
       receiving: "Receiving the developed image",
     },
+    developDone: "Developed in camera",
     developSkipped: (names) => `These settings kept the values the photo was shot with: ${names}`,
     props: {
       name: "Name",
@@ -480,37 +641,37 @@ export const en: Text = {
     problems: {
       "no-webusb": {
         title: "This browser cannot connect to a camera",
-        body: "Open this page in Chrome or Edge on a computer. Editing and previewing recipes works here as it is.",
+        next: "Open this page in Chrome or Edge on a computer. Editing and previewing recipes works here as it is.",
       },
       cancelled: {
         title: "No camera was chosen",
-        body: "If the X-\u2060T5 is missing from the list, check that the camera is on and the USB cable is connected, then set the connection mode to USB RAW CONV./BACKUP RESTORE.",
+        next: "If the X-\u2060T5 is missing from the list, check that the camera is on and the USB cable is connected, then set the connection mode to USB RAW CONV./BACKUP RESTORE.",
       },
       "in-use": {
         title: "Cannot connect to the camera",
-        body: "Quit apps that use the camera, such as Photos on macOS or FUJIFILM X RAW STUDIO, and close other tabs with this app, then reconnect. On Windows, the camera driver can prevent the connection.",
+        next: "Quit apps that use the camera, such as Photos on macOS or FUJIFILM X RAW STUDIO, and close other tabs with this app, then reconnect. On Windows, the camera driver can prevent the connection.",
       },
       "wrong-mode": {
         title: "The camera is in a different connection mode",
-        body: "On the camera, open NETWORK/USB SETTING → CONNECTION MODE, choose USB RAW CONV./BACKUP RESTORE, then reconnect.",
+        next: "On the camera, open NETWORK/USB SETTING → CONNECTION MODE, choose USB RAW CONV./BACKUP RESTORE, then reconnect.",
       },
-      "not-fujifilm": { title: "This is not a FUJIFILM camera", body: "Connect the X-\u2060T5 and choose again." },
-      timeout: { title: "The camera stopped responding", body: "Turn the camera off and on, then reconnect." },
+      "not-fujifilm": { title: "This is not a FUJIFILM camera", next: "Connect the X-\u2060T5 and choose again." },
+      timeout: { title: "The camera stopped responding", next: "Turn the camera off and on, then reconnect." },
       disconnected: {
         title: "The camera was disconnected",
-        body: "Check the USB cable and that the camera is on, then reconnect.",
+        next: "Check the USB cable and that the camera is on, then reconnect.",
       },
       refused: {
         title: "The camera refused the operation",
-        body: "Set the camera’s drive mode to single frame, then try again.",
+        next: "Set the camera’s drive mode to single frame, then try again.",
       },
       protocol: {
         title: "The camera’s response could not be read",
-        body: "Turn the camera off and on, then reconnect.",
+        next: "Turn the camera off and on, then reconnect.",
       },
       forbidden: {
         title: "Cannot write to the camera",
-        body: "The recipe includes a setting that has not been confirmed to work on the X-\u2060T5, so writing was canceled. The camera’s settings have not changed.",
+        next: "The recipe includes a setting that has not been confirmed to work on the X-\u2060T5. Write a different recipe.",
       },
     },
   },
@@ -572,6 +733,7 @@ export const en: Text = {
   common: { close: "Close", dismiss: "Dismiss message", starting: "Getting ready" },
   fatal: {
     webgl: "Photos cannot be shown",
+    kept: "Your saved recipes and photos are still in this browser.",
     webglBody:
       "In Chrome’s settings, open System, turn on “Use graphics acceleration when available”, and reopen this page.",
     film: "The color data could not be loaded",

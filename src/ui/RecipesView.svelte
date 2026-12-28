@@ -3,6 +3,7 @@
   import { photos } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
+  import Failed from "./Failed.svelte";
   import Icon from "./Icon.svelte";
   import { isSave } from "./keys.ts";
   import { exportRecipes, importRecipes } from "./library.ts";
@@ -97,7 +98,7 @@
     {#if ui.welcome && ui.shown.length > 0 && !thumbs.failed.has(photos.current.id)}<p class="hint">{t.hint}</p>{/if}
     {#if thumbs.failed.has(photos.current.id)}
       <div class="failed" role="alert">
-        <p>{t.photo.failed}</p>
+        <Failed failure={photos.current.kind === "sample" ? t.failures.sampleFailed : t.failures.photoMissing} />
         <button class="plain" onclick={() => thumbs.retry(photos.current)}>{t.photo.retry}</button>
       </div>
     {/if}
@@ -190,12 +191,6 @@
     min-height: 0;
     padding: 6px 24px 32px;
     overflow-y: auto;
-  }
-  .failed {
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    margin-bottom: 16px;
   }
   .hint {
     margin-bottom: 14px;

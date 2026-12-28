@@ -8,6 +8,7 @@ import { i18n, remember, remembered } from "../text/i18n.svelte.ts";
 import { db, files } from "./db.ts";
 import type { StoredPhoto } from "./db.ts";
 import { notices } from "./notice.svelte.ts";
+import type { Failure } from "../text/ja.ts";
 
 export interface PhotoEntry {
   id: string;
@@ -156,18 +157,15 @@ class Photos {
   }
 
   /** 読み込めなかったファイルなど、知らせる文を返す */
-  async open(list: ReadonlyArray<File>): Promise<Array<() => string>> {
-    const problems: Array<() => string> = [];
+  async open(list: ReadonlyArray<File>): Promise<Array<() => Failure>> {
+    const problems: Array<() => Failure> = [];
     for (const file of list) {
-      const problem = await this.#open(file);
-      if (problem !== null) {
-        problems.push(problem);
-      }
+      problems.push(...(await this.#open(file)));
     }
     return problems;
   }
 
-  async #open(file: File): Promise<(() => string) | null> {
+  async #open(file: File): Promise<Array<() => Failure>> {
     this.adding = /\.raf$/i.test(file.name) ? "raf" : "picture";
     try {
       const loaded = await loadFile(file);
@@ -192,19 +190,15 @@ class Photos {
       if (isKept) {
         this.#unsaved.delete(stored.id);
       }
-      if (isKept && !loaded.damaged) {
-        return null;
-      }
-      return () => {
-        const { damaged, notStored } = i18n.t.photo;
-        const troubles = [loaded.damaged && damaged(file.name), !isKept && notStored(file.name)].filter(Boolean);
-        return troubles.join(i18n.lang === "ja" ? "" : " ");
-      };
+      return [
+        ...(loaded.damaged ? [() => i18n.t.failures.photoDamaged(file.name)] : []),
+        ...(isKept ? [] : [() => i18n.t.failures.photoNotStored(file.name)]),
+      ];
     } catch (error) {
       const problem = error instanceof PhotoError ? error.problem : "broken";
       // 名前が対応している形式なら、形式が違うのではなく中身が壊れている
       const isBroken = problem === "not-supported" && isSupportedName(file.name);
-      return () => i18n.t.photoProblems[isBroken ? "broken" : problem](file.name);
+      return [() => i18n.t.photoProblems[isBroken ? "broken" : problem](file.name)];
     } finally {
       this.adding = null;
     }
@@ -241,8 +235,10 @@ class Photos {
         await db.put("photos", { ...stored, ...change });
       }
     };
-    const failed = () => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
     const putBack = () => {
+      if (this.#mine.some(({ id }) => id === entry.id)) {
+        return;
+      }
       // 外したあとに読みこんだ写真は残し、もとの位置に入れる
       const place = this.#mine.findIndex(({ id }) => id === next?.id);
       this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
@@ -263,25 +259,21 @@ class Photos {
       void db.remove("photos", entry.id).catch(() => undefined);
       void files.remove(entry.id).catch(() => undefined);
     };
-    notices.show(() => i18n.t.photo.removed(this.nameOf(entry)), {
-      removed: true,
-      action: {
-        label: () => i18n.t.recipe.undone,
-        run: () => {
-          putBack();
-          void record({}).catch(failed);
-        },
+    notices.removed(
+      () => i18n.t.photo.removed(this.nameOf(entry)),
+      () => i18n.t.recipe.undone,
+      () => {
+        putBack();
+        void record({}).catch(() => notices.fail(() => i18n.t.failures.photoNotPutBack));
       },
       // 取り消せる間は、ファイルを消さない
-      settled: () => void forget(),
-    });
+      () => void forget(),
+    );
     void record({ removedAt: Date.now() }).catch(() => {
       // 開き直すと一覧に戻ってしまうので、外さなかったことにする
       isKept = true;
-      if (!this.#mine.some(({ id }) => id === entry.id)) {
-        putBack();
-      }
-      notices.show(() => i18n.t.photo.removeFailed, { kind: "problem" });
+      putBack();
+      notices.fail(() => i18n.t.failures.photoNotRemoved);
     });
   }
 

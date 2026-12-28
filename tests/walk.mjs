@@ -458,9 +458,14 @@ const steps = {
     await page.locator(".notice .act").click();
     await page.waitForFunction(() => document.querySelectorAll(".recipes .recipe").length === 15);
     await load(Buffer.from("memo"), "memo.txt");
-    await page
-      .getByText("「memo.txt」を読み込めません。このアプリで書き出したレシピのファイル（.json）を選択してください")
-      .waitFor();
+    const problem = page.locator(".notice.problem");
+    await problem.getByText("「memo.txt」を読み込めません").waitFor();
+    await problem.getByText("このアプリで書き出したレシピのファイル（.json）を選択してください").waitFor();
+    // バックアップのファイルを選んでも、バックアップとして読み込む
+    const values = await page.evaluate(async () => (await import("/src/camera/simulator.ts")).sampleSlots());
+    const backup = { format: "x-t5-recipe-studio/camera-backup", version: 1, model: "X-T5", firmware: "4.32" };
+    await load(Buffer.from(JSON.stringify({ ...backup, takenAt: 1, slots: values })));
+    await page.getByText("バックアップを読み込みました").waitFor();
     data.recipes[2].settings.color = 40;
     await load(Buffer.from(JSON.stringify(data)));
     await page.getByText("X-\u2060T5で設定できない値です").waitFor();
@@ -486,6 +491,24 @@ const steps = {
     ok((await tag.count()) === 0, "タグが消えない");
     await page.keyboard.press("Control+z");
     await tag.waitFor();
+    // 上限の8個目をEnterで追加しても、ほかのタグは消えない
+    const tags = page.locator(".tag");
+    const kept = await tags.count();
+    for (let i = kept; i < 8; i++) {
+      await page.getByRole("button", { name: "タグを追加" }).click();
+      await page.keyboard.type(`追加${i}`);
+      await page.keyboard.press("Enter");
+    }
+    await pause(page, 300);
+    ok((await tags.count()) === 8, "8個目のタグを追加すると、ほかのタグが消える");
+    await page.screenshot({ path: `${SHOTS}/tags-full.png` });
+    // 続けて削除しても、1つずつ元に戻せる
+    for (const name of ["追加7", "追加6"]) await page.getByRole("button", { name: `タグ「${name}」を削除` }).click();
+    ok((await tags.count()) === 6, "続けて削除できない");
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+z");
+    await pause(page, 300);
+    ok((await tags.count()) === 8, "続けて削除したタグを、1つずつ元に戻せない");
     await page.keyboard.press("1");
     await page.getByRole("combobox", { name: "タグ" }).selectOption("");
     ok((await cards.count()) === 15, "タグを付けると、レシピが増える");
@@ -693,7 +716,8 @@ const steps = {
     await page.locator(".photos .remove").first().click();
     await show(page, "2");
     await load({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-    await page.locator(".notice.problem", { hasText: "「notes.txt」は、対応していない形式です" }).waitFor();
+    await page.locator(".notice.problem", { hasText: "「notes.txt」を読み込めません" }).waitFor();
+    await page.locator(".notice.problem", { hasText: "写真の一覧に追加されていません" }).waitFor();
     await load({ name: "切れた.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png.slice(0, 300)) });
     await page.locator(".notice.problem", { hasText: "「切れた.jpg」を読み込めません" }).waitFor();
     await show(page, "3");
@@ -1384,10 +1408,6 @@ const steps = {
     const renaming = page.getByLabel("C3の新しい登録名");
     ok((await renaming.inputValue()) === "PORTRAIT", "今の登録名から始まらない");
     ok((await page.getByRole("button", { name: "C3に登録" }).count()) === 0, "登録名の変更中に、上書きのボタンが出る");
-    ok(
-      (await page.getByText("C3に設定を保存したことがない場合").count()) === 0,
-      "書いて確かめた登録先にも、画質モードの注意が出る",
-    );
     await page.screenshot({ path: `${SHOTS}/camera-rename.png` });
     await page.keyboard.press("Escape");
     await page.locator(".rename:focus").press("Enter");
@@ -1446,7 +1466,7 @@ const steps = {
     await pause(page, 700);
     ok(
       await notRestored.evaluate((item) => {
-        const [text, panel] = [item, item.closest(".body")].map((node) => node.getBoundingClientRect());
+        const [text, panel] = [item, item.closest(".dock")].map((node) => node.getBoundingClientRect());
         return text.top >= panel.top && text.bottom <= Math.min(panel.bottom, innerHeight);
       }),
       "戻せない知らせが見えない",
@@ -1486,12 +1506,31 @@ const steps = {
     await page.getByRole("button", { name: "C2の復元を取り消す" }).click();
     await page.locator(".panel header .icon").click();
     await page.locator(".banner", { hasText: "C2の設定を復元中です" }).waitFor();
-    await page.locator(".notice", { hasText: "C2の復元を取り消しました" }).waitFor({ timeout: 20_000 });
+    await page.locator(".banner", { hasText: "C2の復元を取り消しました" }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: `${SHOTS}/status-done.png` });
-    await page.locator(".notice").getByRole("button", { name: "詳細を表示" }).click();
+    await page.locator(".banner").getByRole("button", { name: "詳細を表示" }).click();
     await page.locator(".message h3", { hasText: "C2の復元を取り消しました" }).waitFor();
+    // 結果は、下の一覧をどこまで送っても見える
+    const done = page.locator(".message h3", { hasText: "C2の復元を取り消しました" });
     await page.locator(".backups h3 button").click();
+    await page.locator(".panel .body").evaluate((body) => (body.scrollTop = body.scrollHeight));
+    ok(
+      await done.evaluate((item) => {
+        const { left, top, height } = item.getBoundingClientRect();
+        return item.contains(document.elementFromPoint(left + 40, top + height / 2));
+      }),
+      "一覧を送ると、結果が見えなくなる",
+    );
+    await page.locator(".message .dismiss").click();
+    await done.waitFor({ state: "detached" });
+    // C2の設定を見ている間でも、元の写真と比べられ、もう一度押せば戻る
+    await page.locator(".slots li > button").nth(1).click();
+    await page.getByRole("button", { name: "元の写真と比較" }).click();
+    await page.locator(".side", { hasText: "元の写真" }).waitFor();
+    await page.getByRole("button", { name: "元の写真と比較" }).click();
+    await page.locator(".side", { hasText: "今のC2" }).waitFor();
     await page.getByRole("button", { name: "接続を解除" }).click();
+    await page.locator(".backups .which").first().click();
     await page.getByText("このバックアップの設定に戻すには、「練習用カメラで試す」を押して").waitFor();
     return page;
   },
@@ -1510,7 +1549,7 @@ const steps = {
         },
       }),
     );
-    const connect = page.locator(".panel .body > .primary");
+    const connect = page.locator(".panel .body > .primary, .panel .message .primary");
     await connect.click();
     await page.getByText("カメラが選択されていません").waitFor();
     for (const [options, text] of [
@@ -1525,7 +1564,7 @@ const steps = {
         (await page.getByRole("button", { name: "変更前の設定に戻す" }).count()) === 0,
         "書けない相手に復元の操作が出る",
       );
-      if (options.model) await page.getByRole("button", { name: "接続を解除" }).click();
+      if (options.model) await page.locator(".about").getByRole("button", { name: "接続を解除" }).click();
     }
     await page.evaluate(() => (globalThis.lastDevice = undefined));
     await plug(page);
@@ -1533,15 +1572,6 @@ const steps = {
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
     await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
-    // 書いても変わらないと確かめた登録先には、画質モードの注意を出さない。ほかの登録先では、ボタンの上に出す
-    const caution = page.locator(".slots .caution");
-    ok((await caution.count()) === 0, "テストに成功した登録先にも、画質モードの注意が出る");
-    await page.locator(".slots li > button").nth(3).click();
-    await caution.filter({ hasText: "C4に設定を保存したことがない場合" }).waitFor();
-    ok(
-      (await caution.boundingBox()).y < (await page.getByRole("button", { name: "C4に登録" }).boundingBox()).y,
-      "注意が、登録のボタンより下にある",
-    );
     await page.getByRole("button", { name: "接続を解除" }).click();
     const before = await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots));
     await plug(page, { unplugAfterWrites: 5 });
@@ -1565,7 +1595,7 @@ const steps = {
       (await page.getByRole("button", { name: "変更前の設定に戻す" }).count()) === 0,
       "対象外の機種に復元の操作が出る",
     );
-    await page.getByRole("button", { name: "接続を解除" }).click();
+    await page.locator(".about").getByRole("button", { name: "接続を解除" }).click();
     ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) !== before, "模擬の中断になっていない");
     // 別のX-T5をつないだら、戻すと失われる値を、押す前に伝える
     const others = slots.map((slot) => ({ ...slot, values: { ...slot.values, dr: 0xff_ff, sharpness: 20 } }));
@@ -1591,6 +1621,23 @@ const steps = {
     await page.getByText("C5の画質モードが変わりました").waitFor({ timeout: 20_000 });
     await page.getByText("カメラで、変更前の値（画質モード FINE+RAW）に設定してください。").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-quality.png` });
+    await page.getByRole("button", { name: "C5を変更前の設定に戻す" }).waitFor();
+    // 画面を閉じている間の失敗も、どの画面にいても分かる
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { delay: 5 });
+    await connect.click();
+    await page.locator(".slots li > button").nth(4).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "C5に登録" }).click();
+    await page.locator(".panel header .icon").click();
+    await page.keyboard.press("1");
+    await page.evaluate(() => globalThis.lastDevice.unplug());
+    await page.locator(".banner", { hasText: "カメラとの接続が切れました" }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: `${SHOTS}/status-failed.png` });
+    await page.getByRole("button", { name: "詳細を表示" }).click();
+    await page.getByText("C5への書き込みは始まっていません。カメラの設定は変わっていません。").waitFor();
+    await plug(page);
+    await connect.click();
+    await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     // 登録していない枠まで変わったら、1 つの知らせの中で、変わった枠を戻せる
     await page.getByRole("button", { name: "接続を解除" }).click();
     await plug(page, { spill: { slot: 3, prop: "color", word: 20 } });
@@ -1599,7 +1646,7 @@ const steps = {
     await page.getByRole("button", { name: "C4に登録" }).click();
     await page.getByText("C4への書き込みで、C3のカラーも変わりました").waitFor({ timeout: 20_000 });
     await page.getByText("C4の設定は、書き込んだ内容と一致しています").waitFor();
-    ok((await page.locator(".body .message").count()) === 1, "同じ出来事の知らせが 2 つ出る");
+    ok((await page.locator(".dock .message").count()) === 1, "同じ出来事の知らせが 2 つ出る");
     await page.screenshot({ path: `${SHOTS}/camera-spill.png` });
     await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).waitFor();
     await page.getByRole("button", { name: "C3を今の設定のままにする" }).click();

@@ -12,7 +12,7 @@ export const isEditKey = (key: string | null): boolean => key === null || key.st
 export class SharedEdits {
   readonly #known = new Map<string, string>();
 
-  /** 保存の領域が使えなければ null */
+  /** 保存の領域が使えなければ null。形の壊れた編集は null として返す */
   read(): Array<unknown> | null {
     try {
       const found = (Object.entries(localStorage) as Array<[string, string]>).filter(([key]) => key.startsWith(PREFIX));
@@ -22,7 +22,7 @@ export class SharedEdits {
         try {
           return [JSON.parse(value) as unknown];
         } catch {
-          return [];
+          return [null];
         }
       });
     } catch {
@@ -30,7 +30,8 @@ export class SharedEdits {
     }
   }
 
-  write(drafts: ReadonlyArray<Draft>): void {
+  /** 残せなければ false */
+  write(drafts: ReadonlyArray<Draft>): boolean {
     try {
       const wanted = new Map(drafts.map((draft) => [PREFIX + draft.source, JSON.stringify(draft)]));
       for (const [key, value] of wanted) {
@@ -48,8 +49,9 @@ export class SharedEdits {
           this.#known.delete(key);
         }
       }
+      return true;
     } catch {
-      // 残せないだけで、今の画面には影響しない
+      return false;
     }
   }
 }
