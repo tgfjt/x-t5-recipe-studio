@@ -235,6 +235,7 @@
                 type="range"
                 aria-labelledby="label-{key}"
                 aria-valuetext={valueText(key, settings, t)}
+                style:--zero={min < 0 ? `${(-min / (max - min)) * 100}%` : null}
                 {min}
                 {max}
                 step={key === "kelvin" ? 50 : step}
@@ -519,7 +520,10 @@
     width: 124px;
     height: 24px;
     appearance: none;
-    background: linear-gradient(var(--track), var(--track)) 0 50% / 100% 2px no-repeat;
+    /* 0 の位置に短い目盛りを置く。つまみの幅のぶん、両端は内側になる */
+    background:
+      linear-gradient(var(--track), var(--track)) calc(7.5px + var(--zero, -99%) * 0.878) 50% / 1px 9px no-repeat,
+      linear-gradient(var(--track), var(--track)) 0 50% / 100% 2px no-repeat;
     cursor: pointer;
   }
   input[type="range"]::-webkit-slider-thumb {

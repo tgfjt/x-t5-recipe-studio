@@ -96,7 +96,7 @@ async function inspect(page, label) {
 const steps = {
   async はじめて開く(browser) {
     const page = await open(browser, { visited: false, view: "1" });
-    await page.getByText("すべてのレシピが適用されています").waitFor();
+    await page.getByText("それぞれのレシピを適用した結果です").waitFor();
     ok((await page.locator(".recipes .recipe").count()) === 15, "レシピが15件並ばない");
     await pause(page, 2500);
     await page.screenshot({ path: `${SHOTS}/first.png` });
@@ -573,8 +573,8 @@ const steps = {
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     await page.locator(".slots li > button").nth(2).click();
     ok(await page.locator(".side", { hasText: "今のC3" }).isVisible(), "今の登録と比較できない");
-    await page.getByRole("button", { name: "書き込みテストを実行" }).click();
-    await page.getByText("書き込みテストに成功しました").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "登録テストを実行" }).click();
+    await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
     await blur(page);
     await page.keyboard.press("ArrowRight");
     await page.locator("#name-hint").waitFor();
@@ -591,7 +591,7 @@ const steps = {
     await page.getByRole("button", { name: "C3を登録前の設定に戻す" }).click();
     await page.getByText("C3を元に戻しました").waitFor({ timeout: 20_000 });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT", "登録名が戻らない");
-    await page.getByRole("button", { name: "レシピとして保存" }).click();
+    await page.getByRole("button", { name: "C3の設定をレシピに保存" }).click();
     await page.getByText("「PORTRAIT」をレシピに保存しました").waitFor();
     await page.locator(".slots li > button").nth(6).click();
     await page.getByRole("button", { name: "C7に登録" }).click();
@@ -649,7 +649,7 @@ const steps = {
     );
     const connect = page.locator(".panel .body > .primary");
     await connect.click();
-    await page.getByText("カメラが選択されませんでした").waitFor();
+    await page.getByText("カメラが選択されていません").waitFor();
     for (const [options, text] of [
       [{ model: "X-H2" }, "X-H2には対応していません"],
       [{ mode: 5 }, "カメラの接続モードが違います"],
@@ -667,8 +667,8 @@ const steps = {
     await plug(page);
     await connect.click();
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
-    await page.getByRole("button", { name: "書き込みテストを実行" }).click();
-    await page.getByText("書き込みテストに成功しました").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "登録テストを実行" }).click();
+    await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
     await page.getByRole("button", { name: "接続を解除" }).click();
     const before = await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots));
     await plug(page, { unplugAfterWrites: 5 });
@@ -676,7 +676,7 @@ const steps = {
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
     await page.keyboard.press("ArrowRight");
     await page.getByRole("button", { name: "C2に登録" }).click();
-    await page.getByText("C2への書き込みが中断されました").waitFor({ timeout: 20_000 });
+    await page.getByText("C2への登録が中断されました").waitFor({ timeout: 20_000 });
     await page.getByText("X-\u2060T5を接続すると元に戻せます").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
     await plug(page, { model: "X-H2" });
@@ -868,7 +868,7 @@ const steps = {
     await page.keyboard.press("Enter");
     await page.locator(".put .primary").focus();
     await page.keyboard.press("Enter");
-    await page.getByText("書き込みテストに成功しました").waitFor({ timeout: 20_000 });
+    await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
     await at(".put .primary", "テストのあと");
     await page.keyboard.press("Enter");
     await page.getByText("C1に登録しました").waitFor({ timeout: 20_000 });

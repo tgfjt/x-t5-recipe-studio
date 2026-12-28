@@ -194,6 +194,10 @@ select {
   cursor: pointer;
 }
 
+input[type="search"]::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
 .quiet {
   color: var(--quiet);
 }

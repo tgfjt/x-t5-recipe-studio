@@ -273,10 +273,10 @@
                     disabled={!nameOk || name.trim() === item.name}
                     onclick={() => camera.rename(item, name.trim())}
                   >
-                    {text.rename}
+                    {text.rename(c(item.number))}
                   </button>
                 {/if}
-                <button class="plain" onclick={() => camera.take(item)}>{text.take}</button>
+                <button class="plain" onclick={() => camera.take(item)}>{text.take(c(item.number))}</button>
               </div>
             {/if}
           </li>
