@@ -50,6 +50,8 @@ class Photos {
   /** 読みこみ中のファイルの種類 */
   adding: "raf" | "picture" | null = $state(null);
   readonly #stored = new Map<string, StoredPhoto>();
+  /** 保存している途中の写真 */
+  readonly #saving = new Map<string, Promise<boolean>>();
   readonly #small = new Map<string, Promise<Pixels>>();
   readonly #full = new Map<string, Promise<LoadedPhoto>>();
 
@@ -173,7 +175,10 @@ class Photos {
       this.#full.set(stored.id, Promise.resolve(loaded));
       this.#mine = [entryOf(stored), ...this.#mine];
       this.select(stored.id);
-      const isKept = await this.#keep(stored, file);
+      const saving = this.#keep(stored, file);
+      this.#saving.set(stored.id, saving);
+      const isKept = await saving;
+      this.#saving.delete(stored.id);
       const { damaged, notStored } = i18n.t.photo;
       const troubles = [loaded.damaged && damaged(file.name), !isKept && notStored(file.name)].filter(Boolean);
       return troubles.length > 0 ? troubles.join(i18n.lang === "ja" ? "" : " ") : null;
@@ -209,11 +214,25 @@ class Photos {
       this.select((this.all[at] ?? this.all[0]).id);
     }
     const instead = this.current.id;
-    const stored = this.#stored.get(entry.id);
+    // 保存が終わる前に外しても、記録が残らないようにする
+    const saving = this.#saving.get(entry.id);
+    const record = async (change: Partial<StoredPhoto>) => {
+      await saving;
+      const stored = this.#stored.get(entry.id);
+      if (stored) {
+        await db.put("photos", { ...stored, ...change });
+      }
+    };
     const failed = () => notices.show(i18n.t.library.storageFailed, { kind: "problem" });
-    if (stored) {
-      void db.put("photos", { ...stored, removedAt: Date.now() }).catch(failed);
-    }
+    void record({ removedAt: Date.now() }).catch(failed);
+    const forget = async () => {
+      await saving;
+      this.#small.delete(entry.id);
+      this.#full.delete(entry.id);
+      this.#stored.delete(entry.id);
+      void db.remove("photos", entry.id).catch(() => undefined);
+      void files.remove(entry.id).catch(() => undefined);
+    };
     const { t } = i18n;
     notices.show(t.photo.removed(this.nameOf(entry)), {
       removed: true,
@@ -223,22 +242,14 @@ class Photos {
           // 外したあとに読みこんだ写真は残し、もとの位置に入れる
           const place = this.#mine.findIndex(({ id }) => id === next?.id);
           this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
-          if (stored) {
-            void db.put("photos", stored).catch(failed);
-          }
+          void record({}).catch(failed);
           if (wasCurrent && this.current.id === instead) {
             this.select(entry.id);
           }
         },
       },
       // 取り消せる間は、ファイルを消さない
-      settled: () => {
-        this.#small.delete(entry.id);
-        this.#full.delete(entry.id);
-        this.#stored.delete(entry.id);
-        void db.remove("photos", entry.id).catch(() => undefined);
-        void files.remove(entry.id).catch(() => undefined);
-      },
+      settled: () => void forget(),
     });
   }
 

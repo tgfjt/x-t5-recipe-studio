@@ -724,13 +724,42 @@ const steps = {
 
   async 外した写真(browser) {
     const page = await open(browser, { view: "3" });
-    const [chooser] = await Promise.all([
-      page.waitForEvent("filechooser"),
-      page.getByRole("button", { name: "写真を読み込む" }).click(),
-    ]);
-    await chooser.setFiles("public/icon-512.png");
     const mine = page.locator(".photos li:has(.remove)");
-    await mine.waitFor();
+    const load = async () => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.getByRole("button", { name: "写真を読み込む" }).click(),
+      ]);
+      await chooser.setFiles("public/icon-512.png");
+      await mine.waitFor();
+    };
+    const records = () =>
+      page.evaluate(async () => {
+        const { db } = await import("/src/store/db.ts");
+        return (await db.all("photos")).map(({ removedAt }) => removedAt !== undefined);
+      });
+    const saved = async (count) => {
+      for (let i = 0; i < 50 && (await records()).length < count; i++) await pause(page, 100);
+    };
+    // 保存が終わる前に外した写真は、開き直しても戻らない
+    await page.evaluate(async () => {
+      const { db } = await import("/src/store/db.ts");
+      const put = db.put.bind(db);
+      db.put = async (...args) => {
+        db.put = put;
+        await new Promise((done) => setTimeout(done, 1500));
+        return put(...args);
+      };
+    });
+    await load();
+    await page.locator(".photos .remove").click();
+    await saved(1);
+    await pause(page, 300);
+    ok((await records()).every(Boolean), "保存が終わる前に外した写真が残る");
+    await reload(page, "3");
+    ok((await mine.count()) === 0, "外した写真が、開き直すと出る");
+    await load();
+    await saved(2);
     // 読み込んでから長くたった写真を外し、取り消せる間に、別のタブを開く
     await page.locator(".photos .remove").focus();
     await page.keyboard.press("Enter");
@@ -744,7 +773,7 @@ const steps = {
     const other = await context.newPage();
     await other.goto(URL_);
     await show(other, "3");
-    await pause(other, 500);
+    await pause(other, 1500);
     ok((await other.locator(".photos .remove").count()) === 0, "外した写真が、別のタブに出る");
     await page.getByRole("button", { name: "取り消す" }).click();
     await mine.waitFor();
