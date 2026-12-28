@@ -51,6 +51,16 @@ function parseSlot(value: unknown, number: number): Slot {
   return { number, name: value.name, values };
 }
 
+/** レシピのファイルと取りちがえて選ばれたとき、バックアップとして読めるように見分ける */
+export function isBackupFile(text: string): boolean {
+  try {
+    const data: unknown = JSON.parse(text);
+    return isRecord(data) && (data.format === FORMAT || data.format === OLD_FORMAT);
+  } catch {
+    return false;
+  }
+}
+
 export function parseBackupFile(text: string): BackupFile {
   let data: unknown;
   try {

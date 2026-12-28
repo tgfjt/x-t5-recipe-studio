@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Failed from "./Failed.svelte";
   import { Developer } from "../engine/developer.ts";
   import type { Finished, Photo } from "../engine/developer.ts";
   import type { Film } from "../engine/film.ts";
@@ -303,6 +304,11 @@
     if (!stage) {
       return;
     }
+    // 狭い画面では写真がほとんどを占めるので、ページを送れるようにする。拡大は Ctrl を押しながら
+    const page = document.documentElement;
+    if (!event.ctrlKey && !ui.onlyPhoto && page.scrollHeight > page.clientHeight) {
+      return;
+    }
     event.preventDefault();
     // ホイールの 1 目盛りとピンチは拡大、トラックパッドの 2 本指は移動
     const isWheel = event.deltaX === 0 && (event.deltaMode !== 0 || Math.abs(event.deltaY) >= 80);
@@ -448,10 +454,10 @@
   {#if phase === "failed"}
     <div class="failed" role="alert">
       {#if photos.current.kind === "sample"}
-        <p>{t.photo.failed}</p>
+        <Failed failure={t.failures.sampleFailed} />
         <button class="plain" onclick={() => attempt++}>{t.photo.retry}</button>
       {:else}
-        <p>{t.photo.missing}</p>
+        <Failed failure={t.failures.photoMissing} />
         <button class="plain" onclick={() => photos.remove(photos.current)}>{t.photo.remove}</button>
       {/if}
     </div>

@@ -99,7 +99,7 @@
   const focusTags = () =>
     void tick().then(() => {
       if (document.activeElement === document.body) {
-        (tagList.querySelector<HTMLElement>(".add") ?? tagList.querySelector<HTMLElement>("button"))?.focus();
+        (tagList.querySelector<HTMLElement>(".add") ?? document.querySelector<HTMLElement>(".panel .more"))?.focus();
       }
     });
   function finishTag(value: string): void {
@@ -160,8 +160,8 @@
       <button
         class="icon"
         aria-pressed={source?.favorite ?? false}
-        aria-label={t.recipe.favorite}
-        title={t.recipe.favorite}
+        aria-label={source ? t.recipe.favorite : t.recipe.favoriteLater}
+        title={source ? t.recipe.favorite : t.recipe.favoriteLater}
         disabled={!source}
         onclick={() => source && recipes.favorite(source)}
       >
@@ -212,11 +212,17 @@
               event.stopPropagation();
               if (event.isComposing) return;
               if (event.key === "Escape") event.currentTarget.value = "";
-              if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+              if (event.key === "Enter" || event.key === "Escape") {
+                // 移した先のボタンを、同じ Enter で押さない
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
             }}
           />
         {:else if recipes.tags.length < TAGS_MAX}
           <button class="add" onclick={() => (adding = true)}><Icon name="plus" />{t.recipe.addTag}</button>
+        {:else}
+          <span class="quiet full">{t.recipe.tagsFull(TAGS_MAX)}</span>
         {/if}
       </li>
     </ul>
@@ -548,13 +554,13 @@
     font-variant-numeric: tabular-nums;
   }
   .number {
-    width: 64px;
+    width: 68px;
     font-weight: 500;
     text-align: right;
     white-space: nowrap;
   }
   .number input {
-    width: 48px;
+    width: 54px;
     height: 26px;
     padding: 0 5px;
     margin-right: 4px;

@@ -27,7 +27,8 @@ class Thumbs {
   /** 表示できなかった写真 */
   readonly failed = new SvelteSet<string>();
 
-  start(film: Film): void {
+  /** onfatal は、写真を描く機能を失って、作り直せないとき */
+  start(film: Film, onfatal: () => void): void {
     const canvas = document.createElement("canvas");
     canvas.width = SIDE;
     canvas.height = SIDE;
@@ -35,7 +36,12 @@ class Thumbs {
     canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
     canvas.addEventListener("webglcontextrestored", () => {
       this.#photos.clear();
-      this.#developer = new Developer(canvas, film);
+      try {
+        this.#developer = new Developer(canvas, film);
+      } catch {
+        onfatal();
+        return;
+      }
       this.#redrawAll();
     });
     this.#wake();
@@ -48,8 +54,13 @@ class Thumbs {
     }
   }
 
-  retry(entry: PhotoEntry): void {
-    this.failed.delete(entry.id);
+  /** entry がなければ、表示できなかった写真をすべて読み直す */
+  retry(entry?: PhotoEntry): void {
+    if (entry) {
+      this.failed.delete(entry.id);
+    } else {
+      this.failed.clear();
+    }
     this.#redrawAll();
   }
 

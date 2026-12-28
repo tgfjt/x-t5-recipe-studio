@@ -1,35 +1,57 @@
+import type { Failure } from "../text/ja.ts";
+
+/** 失敗は、何が起きたか、今の状態、次の操作の 3 つに分けて出す */
+export type NoticePart = string | Failure;
+
 export interface Notice {
   id: number;
   /** 出している間に言語を変えても合うように、文は表示するときに作る */
-  text: () => string;
+  text: () => NoticePart | ReadonlyArray<NoticePart>;
   kind: "done" | "problem";
   action?: { label: () => string; run: () => void };
   /** 次の編集で意味を失う知らせ。残しておくと「元に戻す」が別の編集を取り消してしまう */
   untilEdit: boolean;
-  /** 「元に戻す」を押さないまま、知らせが消えたとき */
-  settled?: () => void;
-  /** 何かを消した知らせ。知らせが消えたあとも、次の編集までは ⌘Z で戻せる */
-  removed: boolean;
+}
+
+/** 取り消せる削除 */
+interface Removal {
+  /** その削除を伝えている知らせ */
+  notice: number;
+  putBack: () => void;
+  /** もう取り消せなくなったとき */
+  settled?: (() => void) | undefined;
+  /** 消したあとに編集した。⌘Z はその編集を取り消すが、知らせのボタンでは、まだ戻せる */
+  isPast: boolean;
+}
+
+interface Options {
+  kind?: Notice["kind"];
+  action?: Notice["action"] | undefined;
+  untilEdit?: boolean;
 }
 
 /** 画面の下に 1 つだけ出す短い知らせ */
 class Notices {
   current: Notice | null = $state(null);
   #id = 0;
-  #restore: (() => void) | null = null;
+  /** 知らせが消えたあとも、次の編集までは、新しい順に ⌘Z で戻せる */
+  #removals: Array<Removal> = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  show(
-    text: () => string,
-    options: Partial<Pick<Notice, "kind" | "action" | "untilEdit" | "settled" | "removed">> = {},
-  ): void {
+  show(text: Notice["text"], { kind = "done", untilEdit = false, action }: Options = {}): void {
     this.close();
-    const { kind = "done", untilEdit = false, action, settled, removed = false } = options;
-    this.current = { id: ++this.#id, text, kind, action, untilEdit, settled, removed };
-    if (removed) {
-      this.#restore = action?.run ?? null;
-    }
+    this.current = { id: ++this.#id, text, kind, ...(action && { action }), untilEdit };
     this.hold(false);
+  }
+
+  fail(text: () => Failure | ReadonlyArray<NoticePart>, options: Omit<Options, "kind"> = {}): void {
+    this.show(text, { ...options, kind: "problem" });
+  }
+
+  /** 何かを消した知らせ。label は取り消すボタンの名前 */
+  removed(text: () => string, label: () => string, putBack: () => void, settled?: () => void): void {
+    this.show(text, { action: { label, run: putBack } });
+    this.#removals.push({ notice: this.#id, putBack, settled, isPast: false });
   }
 
   /** 知らせの中のボタンを押したとき */
@@ -37,22 +59,22 @@ class Notices {
     const { current } = this;
     clearTimeout(this.#timer);
     this.current = null;
-    if (current?.removed) {
-      this.#restore = null;
-    }
+    this.#removals = this.#removals.filter(({ notice }) => notice !== current?.id);
     current?.action?.run();
   }
 
-  /** ⌘Z。最後にしたことが削除なら、消したものを戻す */
+  /** ⌘Z。最後にしたことが削除なら、消したものを戻す。続けて消したものは、1 つずつ戻る */
   restore(): boolean {
-    if (this.current?.removed) {
-      this.act();
-      return true;
+    const last = this.#removals.at(-1);
+    if (!last || last.isPast) {
+      return false;
     }
-    const restore = this.#restore;
-    this.#restore = null;
-    restore?.();
-    return restore !== null;
+    this.#removals = this.#removals.slice(0, -1);
+    if (this.current?.id === last.notice) {
+      this.close();
+    }
+    last.putBack();
+    return true;
   }
 
   /** ポインターやフォーカスが載っている間は消さない */
@@ -66,15 +88,22 @@ class Notices {
     this.#timer = setTimeout(() => this.close(), current.action ? 9000 : 4000);
   }
 
-  /** レシピを編集したとき */
+  /** レシピを編集したとき。これからの ⌘Z は、その編集を取り消す */
   edited(): void {
-    // 削除のあとに編集したら、⌘Z はその編集を取り消す
-    this.#restore = null;
-    if (this.current) {
-      this.current.removed = false;
-    }
+    const shown = this.current?.id;
+    this.#removals = this.#removals.map((removal) => ({ ...removal, isPast: true }));
+    this.#settle(({ notice }) => notice !== shown);
     if (this.current?.untilEdit || this.current?.kind === "problem") {
       this.close();
+    }
+  }
+
+  /** もう取り消せない削除を片づける */
+  #settle(isOver: (removal: Removal) => boolean): void {
+    const over = this.#removals.filter(isOver);
+    this.#removals = this.#removals.filter((removal) => !over.includes(removal));
+    for (const { settled } of over) {
+      settled?.();
     }
   }
 
@@ -86,14 +115,9 @@ class Notices {
   }
 
   close(): void {
-    const { current } = this;
     clearTimeout(this.#timer);
     this.current = null;
-    if (current?.settled) {
-      // ファイルごと消えるので、もう戻せない
-      this.#restore = null;
-    }
-    current?.settled?.();
+    this.#settle(({ isPast }) => isPast);
   }
 }
 

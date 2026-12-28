@@ -26,6 +26,7 @@ import { db } from "./db.ts";
 import type { BackupReason, PendingWrite, StoredBackup } from "./db.ts";
 import { download } from "./download.ts";
 import { notices } from "./notice.svelte.ts";
+import type { NoticePart } from "./notice.svelte.ts";
 import { photos } from "./photos.svelte.ts";
 import type { PhotoEntry } from "./photos.svelte.ts";
 import { recipes } from "./recipes.svelte.ts";
@@ -63,7 +64,7 @@ export type Result =
   | { kind: "unsaved"; slot: number }
   | { kind: "locked"; slot: number; props: ReadonlyArray<SlotProp> }
   /** バックアップの登録名に、カメラへ書けない文字がある */
-  | { kind: "unwritable"; slot: number; name: string };
+  | { kind: "unwritable"; slot: number; name: string; backupId: string };
 
 export interface SlotView extends Slot {
   settings: Settings;
@@ -76,6 +77,13 @@ const WRITING = "test-strip.writing";
 const REALA_ACE_SINCE = 4;
 
 type Purpose = BackupReason["kind"];
+
+/** カメラへの書きこみの記録を保存する。カメラの操作は続けられるので、失敗したら知らせるだけにする */
+const recording = async (saving: Promise<unknown>) =>
+  saving.then(
+    () => undefined,
+    () => notices.fail(() => i18n.t.failures.recordNotSaved),
+  );
 
 /** 同じカメラから同じ時刻に読み取ったバックアップ */
 const sameBackup = (a: StoredBackup, b: StoredBackup) =>
@@ -129,8 +137,6 @@ class CameraStore {
   hasStrayed: boolean = $state(false);
   /** 登録テストに失敗し、まだ元に戻していない登録先 */
   #failed: Array<number> = $state([]);
-  /** 接続してから、書き込んでも画質モードなどが変わらないと確かめた登録先 */
-  #proven: Array<number> = $state([]);
   /** 書きはじめる前に接続が切れた登録先 */
   untouched: number | null = $state(null);
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
@@ -202,6 +208,13 @@ class CameraStore {
     this.problem = problem;
   }
 
+  /** 読みおえた結果を閉じる。元に戻す操作が残っていれば、その案内に替わる */
+  dismiss(): void {
+    this.result = null;
+    this.problem = null;
+    this.untouched = null;
+  }
+
   async disconnect(): Promise<void> {
     this.result = null;
     this.untouched = null;
@@ -215,7 +228,6 @@ class CameraStore {
     this.#drop(null);
     this.hasStrayed = false;
     this.#failed = [];
-    this.#proven = [];
     this.result = null;
     this.untouched = null;
     this.simulated = simulated;
@@ -315,7 +327,7 @@ class CameraStore {
       return;
     }
     this.#unfinished = merge(this.#unfinished);
-    await Promise.all(marks.map(async (mark) => db.put("pending", mark))).catch(() => undefined);
+    await recording(Promise.all(marks.map(async (mark) => db.put("pending", mark))));
   }
 
   async #settle(slot: number): Promise<void> {
@@ -325,7 +337,7 @@ class CameraStore {
     }
     const done = this.#unfinished.filter((item) => item.slot === slot);
     this.#unfinished = this.#unfinished.filter((item) => item.slot !== slot);
-    await Promise.all(done.map(async ({ id }) => db.remove("pending", id))).catch(() => undefined);
+    await recording(Promise.all(done.map(async ({ id }) => db.remove("pending", id))));
   }
 
   async #write(
@@ -380,7 +392,6 @@ class CameraStore {
       this.#slots = outcome.slots;
       this.phase = "ready";
       if (outcome.ok) {
-        this.#proven = [...this.#proven, slot];
         const done = { slot, backupId };
         if (purpose === "written") {
           this.result = { kind: purpose, ...done, recipe, tint };
@@ -424,8 +435,6 @@ class CameraStore {
             before: Object.fromEntries(own.map(({ prop, expected }) => [prop, expected])),
           };
         });
-        const strayed = new Set(slotsOf(differences));
-        this.#proven = this.#proven.filter((number) => !strayed.has(number));
         this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others, stuck };
         if (others.length > 0) {
           this.hasStrayed = true;
@@ -497,6 +506,7 @@ class CameraStore {
     const id = this.#identity();
     this.#checked = [...this.#checked, id];
     if (!this.simulated) {
+      // 残せなければ、開き直したあとにもう一度テストしてもらうことになるだけなので、知らせない
       await db.put("checked", { id, at: Date.now() }).catch(() => undefined);
     }
   }
@@ -506,12 +516,8 @@ class CameraStore {
     const id = this.#identity();
     this.#checked = this.#checked.filter((item) => item !== id);
     if (!this.simulated) {
-      await db.remove("checked", id).catch(() => undefined);
+      await recording(db.remove("checked", id));
     }
-  }
-
-  isProven(slot: number): boolean {
-    return this.#proven.includes(slot);
   }
 
   /** 登録テストに失敗したまま、元に戻していない */
@@ -522,7 +528,13 @@ class CameraStore {
   /** カメラに今入っている内容を同じ値のまま書きもどし、変わらないことを確かめる */
   async check(slot: number): Promise<void> {
     const now = this.#slots.find(({ number }) => number === slot);
-    if (now && this.untestable(now).length === 0 && !this.hasStrayed && !this.hasFailed(slot)) {
+    if (
+      now &&
+      this.untestable(now).length === 0 &&
+      !this.hasStrayed &&
+      !this.hasFailed(slot) &&
+      !this.isUnfinished(slot)
+    ) {
       await this.#write(slot, "checked");
     }
   }
@@ -549,28 +561,37 @@ class CameraStore {
     await this.#write({ number: slot.number, name, values: {} }, "renamed");
   }
 
+  /**
+   * 元に戻すボタンが、何の前に戻すか。画面の文と書き込む内容の両方を、これで決める。
+   * name は登録名の変更だけ、restore はバックアップから戻した操作、all は登録の内容すべて。null は、選んだバックアップの内容に変える
+   */
+  undoing(number: number, backupId: string): Undone | null {
+    // 途中で止まった登録は、直前の操作が何でも、すべての設定を戻す
+    if (this.pending.some((item) => item.slot === number && item.backupId === backupId)) {
+      return "all";
+    }
+    const { result } = this;
+    if (!result || !("backupId" in result) || result.slot !== number || result.backupId !== backupId) {
+      return null;
+    }
+    return result.kind === "renamed" ? "name" : result.kind === "restored" ? "restore" : "all";
+  }
+
   async restore(number: number, backupId: string): Promise<void> {
     const backup = this.backups.find(({ id }) => id === backupId);
     const saved = backup?.slots.find((slot) => slot.number === number);
-    const own =
-      this.pending.some((item) => item.slot === number && item.backupId === backupId) ||
-      (this.result?.slot === number && "backupId" in this.result && backupId === this.result.backupId);
+    const undone = this.undoing(number, backupId);
     if (
       saved &&
       backup?.model === this.info?.model &&
-      (own || (this.isChecked && !this.isUnfinished(number) && unrestorable(saved.values).length === 0))
+      (undone || (this.isChecked && !this.isUnfinished(number) && unrestorable(saved.values).length === 0))
     ) {
       if (!isCameraName(saved.name)) {
-        this.result = { kind: "unwritable", slot: number, name: saved.name };
+        this.result = { kind: "unwritable", slot: number, name: saved.name, backupId };
         return;
       }
-      const isRename = this.result?.kind === "renamed" && own;
-      const isUndoingRestore = this.result?.kind === "restored" && own;
-      const target = isRename ? { number, name: saved.name, values: {} } : saved;
-      await this.#write(target, "restored", {
-        undone: isRename ? "name" : isUndoingRestore ? "restore" : own ? "all" : null,
-        goal: own ? backup : undefined,
-      });
+      const target = undone === "name" ? { number, name: saved.name, values: {} } : saved;
+      await this.#write(target, "restored", { undone, goal: undone ? backup : undefined });
     }
   }
 
@@ -669,7 +690,7 @@ class CameraStore {
     notices.show(() => i18n.t.camera.ignored(`C${slot}`), {
       action: {
         label: () => i18n.t.recipe.undone,
-        run: () => void undo().catch(() => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" })),
+        run: () => void recording(undo()),
       },
     });
   }
@@ -723,26 +744,24 @@ class CameraStore {
       } else {
         if (!(await db.discardBackup(backup.id))) {
           // 一覧を読んだあとに、ほかのタブが書きはじめた
-          notices.show(() => i18n.t.camera.backupInUse, { kind: "problem" });
+          notices.fail(() => i18n.t.failures.backupInUse);
           await this.#recall();
           return;
         }
         this.#kept = drop(this.#kept);
       }
     } catch {
-      notices.show(() => i18n.t.camera.backupRemoveFailed, { kind: "problem" });
+      notices.fail(() => i18n.t.failures.backupNotDeleted);
       return;
     }
     if (this.result && "backupId" in this.result && this.result.backupId === backup.id) {
       this.result = null;
     }
-    notices.show(() => i18n.t.camera.backupRemoved, {
-      removed: true,
-      action: {
-        label: () => i18n.t.recipe.undone,
-        run: () => void undo().catch(() => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" })),
-      },
-    });
+    notices.removed(
+      () => i18n.t.camera.backupRemoved,
+      () => i18n.t.recipe.undone,
+      () => void undo().catch(() => notices.fail(() => i18n.t.failures.backupNotAdded)),
+    );
   }
 
   downloadBackup(backup: StoredBackup): void {
@@ -750,22 +769,24 @@ class CameraStore {
     download(backupFileName(plain, this.simulated), writeBackupFile(plain, this.simulated));
   }
 
-  async loadBackup(file: File): Promise<void> {
+  /** 読み込んだ結果の文を返す。失敗なら Failure */
+  async loadBackup(file: File): Promise<() => NoticePart> {
+    const text = await file.text().catch(() => null);
+    if (text === null) {
+      return () => i18n.t.failures.fileUnreadable(file.name);
+    }
     try {
-      const read = parseBackupFile(await file.text());
+      const read = parseBackupFile(text);
       const backup: StoredBackup = { ...read.backup, id: crypto.randomUUID() };
       // 模擬カメラの設定を、実際のカメラに書かない
       if (read.simulated && !this.simulated) {
-        notices.show(() => i18n.t.camera.simulatedBackup, { kind: "problem" });
-        return;
+        return () => i18n.t.failures.simulatedBackup(file.name);
       }
       if (backup.model !== SUPPORTED_MODEL) {
-        notices.show(() => i18n.t.camera.otherModel(backup.model), { kind: "problem" });
-        return;
+        return () => i18n.t.failures.otherModel(file.name, backup.model);
       }
       if (this.backups.some((item) => sameBackup(item, backup))) {
-        notices.show(() => i18n.t.camera.backupKnown);
-        return;
+        return () => i18n.t.camera.backupKnown;
       }
       if (this.simulated) {
         this.#rehearsed = [backup, ...this.#rehearsed];
@@ -773,18 +794,20 @@ class CameraStore {
         await db.put("backups", backup);
         this.#kept = [backup, ...this.#kept];
       }
-      notices.show(() => i18n.t.camera.backupLoaded);
+      return () => i18n.t.camera.backupLoaded;
     } catch (error) {
       const isBad = error instanceof BackupFileError;
-      notices.show(() => (isBad ? i18n.t.camera.badBackup(file.name) : i18n.t.library.storageFailed), {
-        kind: "problem",
-      });
+      return () => (isBad ? i18n.t.failures.badBackup(file.name) : i18n.t.failures.backupNotAdded);
     }
   }
 
   async take(slot: SlotView): Promise<void> {
     const name = slot.name || `C${slot.number}`;
-    await recipes.add(name, slot.settings, [`C${slot.number}`], () => i18n.t.camera.taken);
+    await recipes.add(name, slot.settings, [`C${slot.number}`], () => (saved) => {
+      const { taken, unknownReplaced, props } = i18n.t.camera;
+      const replaced = slot.unknown.map((prop) => props[prop]).join(i18n.lang === "ja" ? "、" : ", ");
+      return replaced ? [taken(saved), unknownReplaced(replaced)] : [taken(saved)];
+    });
   }
 
   /** 元に戻す操作をカメラが受け付けないとき、手で設定できるように、バックアップの内容をレシピにする */
@@ -808,7 +831,7 @@ class CameraStore {
     const raf = await photos.rafOf(photo).catch(() => null);
     if (!raf) {
       this.phase = "ready";
-      notices.show(() => i18n.t.photo.missing, { kind: "problem" });
+      notices.fail(() => i18n.t.failures.photoMissing);
       return;
     }
     try {
@@ -816,7 +839,7 @@ class CameraStore {
       const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })).catch(() => null);
       this.phase = "ready";
       if (!image) {
-        notices.show(() => i18n.t.camera.developUnreadable, { kind: "problem" });
+        notices.fail(() => i18n.t.failures.developUnreadable);
         return;
       }
       this.developed = { photo: photo.id, recipe, settings, image, skipped };
@@ -824,7 +847,7 @@ class CameraStore {
       const problem = error instanceof CameraError ? error.problem : "protocol";
       if (problem === "forbidden") {
         this.phase = "ready";
-        notices.show(() => i18n.t.camera.developForbidden, { kind: "problem" });
+        notices.fail(() => i18n.t.failures.developForbidden);
       } else if (problem === "refused") {
         this.phase = "ready";
         this.problem = problem;

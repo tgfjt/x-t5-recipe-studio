@@ -6,6 +6,8 @@
 
 加えた変更: 合成済みのDNGを現像前のリニアの画素に変換し、縮小して、10ビットのAVIFにしました。変更後の画像も、CC BY-SA 4.0で提供します。
 
+Changes: The merged DNGs were converted to undeveloped linear pixels, scaled down and saved as 10-bit AVIF. The modified images are also provided under CC BY-SA 4.0.
+
 | ファイル | 元の撮影番号 |
 | --- | --- |
 | peak | 1125_20151220_205849_121 |

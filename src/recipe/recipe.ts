@@ -34,6 +34,7 @@ export type FileProblem =
   | { kind: "newer-version" }
   | { kind: "empty" }
   | { kind: "no-settings"; recipe: string }
+  | { kind: "missing-value"; recipe: string; key: string }
   | { kind: "bad-value"; recipe: string; key: string };
 
 export class RecipeFileError extends Error {
@@ -69,8 +70,11 @@ export function cleanTags(values: ReadonlyArray<string>): Array<string> {
   return [...seen].slice(0, TAGS_MAX);
 }
 
-/** ファイルから来た設定を確かめる。知らない値は推測で直さず、どこが違うかを返す */
-export function parseSettings(value: unknown, recipe: string): Settings {
+/**
+ * ファイルから来た設定を確かめる。知らない値は推測で直さず、どこが違うかを返す。
+ * 標準と違う値だけを入れるリンクでは、足りない設定を標準の値にする
+ */
+export function parseSettings(value: unknown, recipe: string, isPartial = false): Settings {
   if (!isRecord(value)) {
     throw new RecipeFileError({ kind: "no-settings", recipe });
   }
@@ -78,7 +82,10 @@ export function parseSettings(value: unknown, recipe: string): Settings {
   for (const key of SETTING_KEYS) {
     const input = value[key];
     if (input === undefined) {
-      continue;
+      if (isPartial) {
+        continue;
+      }
+      throw new RecipeFileError({ kind: "missing-value", recipe, key });
     }
     const bad = new RecipeFileError({ kind: "bad-value", recipe, key });
     if (key in CHOICES) {
