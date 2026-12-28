@@ -1,10 +1,11 @@
 import { PRESETS } from "../recipe/presets.ts";
-import { NAME_MAX, cleanName, cleanTags, parseSettings, writeRecipeFile } from "../recipe/recipe.ts";
+import { NAME_MAX, TAGS_MAX, cleanName, cleanTags, parseSettings, writeRecipeFile } from "../recipe/recipe.ts";
 import type { Recipe, RecipeFile } from "../recipe/recipe.ts";
 import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
 import { TEXTS, i18n, remember, remembered, rememberedHere, localTags } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
+import type { Mark } from "./db.ts";
 import { download, fileName } from "./download.ts";
 import { SharedEdits } from "./edits.ts";
 import { notices } from "./notice.svelte.ts";
@@ -31,6 +32,8 @@ const MERGE_WITHIN = 900;
 const BUILT_IN = "built-in:";
 /** まだ一度も保存していないレシピ */
 const NEW = "new:";
+/** 付属レシピのタグを変えたときの記録。お気に入りのしるしと同じ場所に置く */
+const TAGGED = "tags:";
 const newSource = () => NEW + crypto.randomUUID();
 
 function readDraft({ source, base, name, tags, settings }: Draft): Draft {
@@ -73,9 +76,12 @@ const open = ({ id, builtIn, updatedAt, settings }: Recipe): Draft => ({
 export const presetOf = ({ id }: Recipe): (typeof PRESETS)[number] | undefined =>
   PRESETS.find((preset) => id === BUILT_IN + preset.id);
 
+/** 重なりを避けるために付いた番号を除いた名前 */
+const withoutNumber = (name: string) => name.replace(/ \d+$/, "");
+
 class Recipes {
   #mine: Array<Recipe> = $state([]);
-  #marks: Array<string> = $state([]);
+  #marks: Array<Mark> = $state.raw([]);
   draft: Draft = $state.raw(firstDraft());
   /** ほかのレシピへ移るときに残した、保存していない編集。レシピごとに 1 つ */
   #kept: ReadonlyArray<Draft> = $state.raw([]);
@@ -96,8 +102,10 @@ class Recipes {
       return {
         id,
         name: t.presets[preset.id],
-        tags: preset.tags.map((tag) => t.tags[tag]),
-        favorite: this.#marks.includes(id),
+        tags: localTags(
+          this.#marks.find((mark) => mark.id === TAGGED + id)?.tags ?? preset.tags.map((tag) => t.tags[tag]),
+        ),
+        favorite: this.#marks.some((mark) => mark.id === id),
         settings: preset.settings,
         builtIn: true,
         createdAt: -i,
@@ -146,7 +154,7 @@ class Recipes {
     try {
       const [mine, marks] = await Promise.all([db.all("recipes"), db.all("marks")]);
       this.#mine = mine;
-      this.#marks = marks.map(({ id }) => id);
+      this.#marks = marks;
     } catch {
       this.blocked = true;
     }
@@ -192,7 +200,7 @@ class Recipes {
     const { source, changed } = this;
     const gone = this.#mine.filter(({ id }) => !mine.some((item) => item.id === id));
     this.#mine = mine;
-    this.#marks = marks.map(({ id }) => id);
+    this.#marks = marks;
     for (const recipe of gone) {
       this.#orphan(recipe);
     }
@@ -324,10 +332,9 @@ class Recipes {
       return;
     }
     this.change(open(source));
-    const { t } = i18n;
-    notices.show(t.recipe.reverted, {
+    notices.show(() => i18n.t.recipe.reverted, {
       untilEdit: true,
-      action: { label: t.recipe.undone, run: () => this.undo() },
+      action: { label: () => i18n.t.recipe.undone, run: () => this.undo() },
     });
   }
 
@@ -369,23 +376,22 @@ class Recipes {
       await db.putAll("recipes", recipes);
       return true;
     } catch {
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
       return false;
     }
   }
 
   /** 保存の領域が使えないときは、保存したとは言わず、書き出せるようにする */
-  #announce(recipe: Recipe, text: string): void {
-    const { t } = i18n;
+  #announce(recipe: Recipe, text: () => string): void {
     if (!this.blocked) {
       notices.show(text);
       return;
     }
     const plain = $state.snapshot(recipe);
-    notices.show(t.recipe.notStored(recipe.name), {
+    notices.show(() => i18n.t.recipe.notStored(plain.name), {
       kind: "problem",
       action: {
-        label: t.recipe.export,
+        label: () => i18n.t.recipe.export,
         run: () => download(`${fileName(plain.name)}.json`, writeRecipeFile([plain])),
       },
     });
@@ -413,15 +419,14 @@ class Recipes {
 
   async #save(): Promise<void> {
     const { source, draft } = this;
-    const { t } = i18n;
-    const changes = { name: this.name, tags: [...this.tags], settings: { ...draft.settings } };
+    const changes = { name: this.name, tags: draft.tags && [...this.tags], settings: { ...draft.settings } };
     let recipe: Recipe | null = null;
     const builtIn = source?.builtIn ? source : null;
     if (source && !source.builtIn) {
       try {
         recipe = await this.#overwrite($state.snapshot(source), draft.base, changes);
       } catch {
-        notices.show(t.library.storageFailed, { kind: "problem" });
+        notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
         return;
       }
     }
@@ -442,7 +447,7 @@ class Recipes {
       if (apart) {
         await this.refresh().catch(() => undefined);
       }
-      recipe = this.#make(changes.name, changes.settings, changes.tags);
+      recipe = this.#make(changes.name, changes.settings, this.tags);
       if (!(await this.#store([recipe]))) {
         return;
       }
@@ -457,23 +462,25 @@ class Recipes {
       this.#histories.delete(draft.source);
       this.#forgetEdits(draft.source);
     }
-    const text = apart
-      ? t.recipe.savedApart(recipe.name)
-      : builtIn
-        ? t.recipe.savedFrom(builtIn.name, recipe.name)
-        : t.recipe.saved(recipe.name);
-    this.#announce(recipe, text);
+    const { name } = recipe;
+    this.#announce(recipe, () => {
+      const { savedApart, savedFrom, saved } = i18n.t.recipe;
+      if (apart) {
+        return savedApart(name);
+      }
+      return builtIn ? savedFrom(builtIn.name, name) : saved(name);
+    });
   }
 
   /** 編集を始めたときから変わっていなければ書きかえる。ほかのタブで変わったか消されていれば null */
   async #overwrite(
     own: Recipe,
     base: number | null,
-    changes: Pick<Recipe, "name" | "tags" | "settings">,
+    { tags, ...changes }: Pick<Recipe, "name" | "settings"> & Pick<Draft, "tags">,
   ): Promise<Recipe | null> {
     const change = (stored: Recipe): Recipe | null =>
       stored.updatedAt === base
-        ? { ...stored, ...changes, updatedAt: Math.max(Date.now(), stored.updatedAt + 1) }
+        ? { ...stored, ...changes, tags: tags ?? stored.tags, updatedAt: Math.max(Date.now(), stored.updatedAt + 1) }
         : null;
     return this.blocked ? change(own) : db.amend("recipes", own.id, change);
   }
@@ -483,14 +490,14 @@ class Recipes {
     name: string,
     settings: Settings,
     tags: ReadonlyArray<string>,
-    done: (name: string) => string,
+    done: () => (name: string) => string,
   ): Promise<void> {
     const recipe = this.#make(cleanName(name) || i18n.t.recipe.unnamed, settings, tags);
     if (!(await this.#store([recipe]))) {
       return;
     }
     this.#upsert([recipe]);
-    this.#announce(recipe, done(recipe.name));
+    this.#announce(recipe, () => done()(recipe.name));
   }
 
   async duplicate(): Promise<void> {
@@ -500,10 +507,10 @@ class Recipes {
     }
     this.#upsert([recipe]);
     this.change(open(recipe));
-    this.#announce(recipe, i18n.t.recipe.duplicated(recipe.name));
+    this.#announce(recipe, () => i18n.t.recipe.duplicated(recipe.name));
   }
 
-  /** 名前、タグ、設定が同じレシピ。付属レシピは、別の言語で書き出したものも同じとみなす */
+  /** 名前、タグ、設定が同じレシピ。名前が重なって番号が付いたものも同じとみなす。付属レシピは、別の言語で書き出したものも同じとみなす */
   #same({ name, tags, settings }: RecipeFile["recipes"][number]): Recipe | undefined {
     return this.all.find((recipe) => {
       if (!sameSettings(recipe.settings, settings)) {
@@ -512,7 +519,7 @@ class Recipes {
       const preset = presetOf(recipe);
       return preset
         ? Object.values(TEXTS).some(({ presets }) => presets[preset.id] === name)
-        : recipe.name === name && recipe.tags.join("\n") === localTags(tags).join("\n");
+        : withoutNumber(recipe.name) === withoutNumber(name) && recipe.tags.join("\n") === localTags(tags).join("\n");
     });
   }
 
@@ -520,6 +527,7 @@ class Recipes {
   async import(list: RecipeFile["recipes"]): Promise<{ added: Array<Recipe>; same: number } | null> {
     const added: Array<Recipe> = [];
     const starred: Array<Recipe> = [];
+    const tagged: Array<[recipe: Recipe, tags: Array<string>]> = [];
     const start = Date.now();
     let same = 0;
     for (const item of list) {
@@ -528,6 +536,10 @@ class Recipes {
         same++;
         if (item.favorite && !existing.favorite) {
           starred.push(existing);
+        }
+        const tags = localTags([...existing.tags, ...item.tags]);
+        if (existing.builtIn && tags.length > existing.tags.length) {
+          tagged.push([existing, tags.slice(0, TAGS_MAX)]);
         }
         continue;
       }
@@ -544,6 +556,9 @@ class Recipes {
     for (const recipe of starred) {
       await this.favorite(recipe);
     }
+    for (const [recipe, tags] of tagged) {
+      await this.#tag(recipe, tags);
+    }
     return { added, same };
   }
 
@@ -555,7 +570,7 @@ class Recipes {
         await Promise.all([...ids].map(async (id) => db.remove("recipes", id)));
       }
     } catch {
-      notices.show(i18n.t.library.removeFailed, { kind: "problem" });
+      notices.show(() => i18n.t.library.removeFailed, { kind: "problem" });
       return;
     }
     const { source } = this;
@@ -576,7 +591,7 @@ class Recipes {
         plain = (await db.take("recipes", recipe.id)) ?? plain;
       }
     } catch {
-      notices.show(i18n.t.library.removeFailed, { kind: "problem" });
+      notices.show(() => i18n.t.library.removeFailed, { kind: "problem" });
       return;
     }
     const at = this.all.findIndex(({ id }) => id === recipe.id);
@@ -591,10 +606,10 @@ class Recipes {
     }
     this.#forgetEdits(recipe.id);
     const { draft } = this;
-    const { t } = i18n;
-    notices.show(t.recipe.deleted(plain.name), {
+    notices.show(() => i18n.t.recipe.deleted(plain.name), {
+      removed: true,
       action: {
-        label: t.recipe.undone,
+        label: () => i18n.t.recipe.undone,
         run: () => {
           void this.#store([plain]).then((stored) => {
             if (!stored) {
@@ -615,15 +630,15 @@ class Recipes {
   /** まだ保存していないレシピを捨てる */
   discard(): void {
     const { name, draft } = this;
-    const { t } = i18n;
     const next = this.all[0];
     if (!next) {
       return;
     }
     this.change(open(next));
     this.#forgetEdits(draft.source);
-    notices.show(t.recipe.deleted(name), {
-      action: { label: t.recipe.undone, run: () => this.#replace(draft) },
+    notices.show(() => i18n.t.recipe.deleted(name), {
+      removed: true,
+      action: { label: () => i18n.t.recipe.undone, run: () => this.#replace(draft) },
     });
   }
 
@@ -639,23 +654,97 @@ class Recipes {
           await this.refresh();
         }
       } catch {
-        notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+        notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
       }
       return;
     }
-    this.#marks = on ? [...this.#marks, recipe.id] : this.#marks.filter((id) => id !== recipe.id);
+    await this.#mark(recipe.id, on ? { id: recipe.id } : null);
+  }
+
+  /** 付属レシピについての記録を置きかえる。null なら消す */
+  async #mark(id: string, mark: Mark | null): Promise<void> {
+    const others = this.#marks.filter((item) => item.id !== id);
+    this.#marks = mark ? [...others, mark] : others;
     if (this.blocked) {
       return;
     }
-    await (on ? db.put("marks", { id: recipe.id }) : db.remove("marks", recipe.id)).catch(() =>
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" }),
+    await (mark ? db.put("marks", mark) : db.remove("marks", id)).catch(() =>
+      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" }),
     );
+  }
+
+  /**
+   * いま開いているレシピのタグ。お気に入りと同じく、付けたらすぐに保存し、付属レシピにも付けられる。
+   * 編集中の付属レシピは新しいレシピとして保存されるので、タグもそちらに付ける
+   */
+  async tag(tags: Array<string>): Promise<void> {
+    const { source } = this;
+    if (!source || (source.builtIn && this.changed)) {
+      this.change({ tags });
+      return;
+    }
+    if (this.draft.tags) {
+      this.#eachFrom(source.id, (draft) => ({ ...draft, tags: null }));
+    }
+    await this.#tag(source, tags);
+  }
+
+  /** 付けたばかりのタグと違い、消したタグは打ち直しになるので、取り消せるようにする */
+  untag(tag: string): void {
+    const before = [...this.tags];
+    const { source, draft } = this;
+    void this.tag(before.filter((item) => item !== tag));
+    // 保存していない編集のタグは、編集の取り消しで戻る
+    const isEdit = this.draft !== draft && this.draft.tags !== null;
+    notices.show(() => i18n.t.recipe.tagRemoved(tag), {
+      untilEdit: isEdit,
+      removed: !isEdit,
+      action: {
+        label: () => i18n.t.recipe.undone,
+        run: () => {
+          const now = this.all.find(({ id }) => id === source?.id);
+          if (isEdit) {
+            this.undo();
+          } else if (now) {
+            const kept = before.filter((item) => item === tag || now.tags.includes(item));
+            void this.#tag(now, [...new Set([...kept, ...now.tags])]);
+          }
+        },
+      },
+    });
+  }
+
+  async #tag(recipe: Recipe, tags: Array<string>): Promise<void> {
+    if (recipe.builtIn) {
+      const id = TAGGED + recipe.id;
+      const isPlain =
+        presetOf(recipe)
+          ?.tags.map((tag) => i18n.t.tags[tag])
+          .join("\n") === tags.join("\n");
+      await this.#mark(id, isPlain ? null : { id, tags });
+      return;
+    }
+    const put = (now: Array<string>) =>
+      (this.#mine = this.#mine.map((item) => (item.id === recipe.id ? { ...item, tags: now } : item)));
+    put(tags);
+    if (this.blocked) {
+      return;
+    }
+    try {
+      if (!(await db.amend("recipes", recipe.id, (stored) => ({ ...stored, tags })))) {
+        await this.refresh();
+      }
+    } catch {
+      put([...recipe.tags]);
+      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
+    }
   }
 
   /** 共有のリンクから。まだ保存していない新しいレシピとして開く */
   receive(name: string, settings: Settings, tags: ReadonlyArray<string>): void {
     this.change({ source: newSource(), base: null, name: cleanName(name) || null, tags: [...tags], settings });
-    notices.show(i18n.t.recipe.received(this.name));
+    const shown = this.name;
+    notices.show(() => i18n.t.recipe.received(shown));
   }
 }
 

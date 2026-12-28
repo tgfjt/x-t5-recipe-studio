@@ -6,3 +6,5 @@
 - **RAFの読み込み**: LibRaw（LGPL 2.1またはCDDL 1.0）。`libraw-wasm-nothread` として使っています。
 - **MakerNoteの番号**: ExifToolの公開資料を参考にしました。
 - **書体**: IBM Plex Sans JP（SIL Open Font License 1.1）。
+
+アプリに含まれるものの著作権表示とライセンスの全文は [public/licenses.txt](public/licenses.txt) にまとめてあります。アプリの「ヘルプ」からも開けます。

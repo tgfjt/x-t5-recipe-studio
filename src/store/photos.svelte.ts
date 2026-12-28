@@ -50,6 +50,10 @@ class Photos {
   /** 読みこみ中のファイルの種類 */
   adding: "raf" | "picture" | null = $state(null);
   readonly #stored = new Map<string, StoredPhoto>();
+  /** 保存している途中の写真 */
+  readonly #saving = new Map<string, Promise<boolean>>();
+  /** ブラウザに保存していない写真の、元のファイル。ページを閉じるまで使えるようにする */
+  readonly #unsaved = new Map<string, Blob>();
   readonly #small = new Map<string, Promise<Pixels>>();
   readonly #full = new Map<string, Promise<LoadedPhoto>>();
 
@@ -88,9 +92,12 @@ class Photos {
   }
 
   #remember(stored: StoredPhoto): void {
-    const { id, small } = stored;
+    const { id, small, shot } = stored;
     this.#stored.set(id, stored);
-    this.#small.set(id, small instanceof Blob ? loadFile(small).then(({ pixels }) => pixels) : Promise.resolve(small));
+    this.#small.set(
+      id,
+      small instanceof Blob ? loadFile(small, shot).then(({ pixels }) => pixels) : Promise.resolve(small),
+    );
   }
 
   nameOf({ id, name }: PhotoEntry): string {
@@ -113,7 +120,7 @@ class Photos {
   async small(entry: PhotoEntry): Promise<Pixels> {
     let loading = this.#small.get(entry.id);
     if (!loading) {
-      loading = loadSample(`/samples/${entry.id}-s.avif`);
+      loading = loadSample(`${import.meta.env.BASE_URL}samples/${entry.id}-s.avif`);
       this.#small.set(entry.id, loading);
       loading.catch(() => this.#small.delete(entry.id));
     }
@@ -136,17 +143,21 @@ class Photos {
     return loading;
   }
 
+  async #file(id: string): Promise<Blob> {
+    return this.#unsaved.get(id) ?? files.get(id);
+  }
+
   async #load({ id, kind, kelvin }: PhotoEntry): Promise<LoadedPhoto> {
     if (kind !== "sample") {
-      return loadFile(await files.get(id));
+      return loadFile(await this.#file(id));
     }
-    const pixels = await loadSample(`/samples/${id}.avif`);
+    const pixels = await loadSample(`${import.meta.env.BASE_URL}samples/${id}.avif`);
     return { pixels, small: pixels, original: null, kelvin, model: null, shot: null };
   }
 
   /** 読み込めなかったファイルなど、知らせる文を返す */
-  async open(list: ReadonlyArray<File>): Promise<Array<string>> {
-    const problems: Array<string> = [];
+  async open(list: ReadonlyArray<File>): Promise<Array<() => string>> {
+    const problems: Array<() => string> = [];
     for (const file of list) {
       const problem = await this.#open(file);
       if (problem !== null) {
@@ -156,7 +167,7 @@ class Photos {
     return problems;
   }
 
-  async #open(file: File): Promise<string | null> {
+  async #open(file: File): Promise<(() => string) | null> {
     this.adding = /\.raf$/i.test(file.name) ? "raf" : "picture";
     try {
       const loaded = await loadFile(file);
@@ -173,16 +184,27 @@ class Photos {
       this.#full.set(stored.id, Promise.resolve(loaded));
       this.#mine = [entryOf(stored), ...this.#mine];
       this.select(stored.id);
-      const isKept = await this.#keep(stored, file);
-      if (loaded.damaged) {
-        return i18n.t.photo.damaged(file.name);
+      this.#unsaved.set(stored.id, file);
+      const saving = this.#keep(stored, file);
+      this.#saving.set(stored.id, saving);
+      const isKept = await saving;
+      this.#saving.delete(stored.id);
+      if (isKept) {
+        this.#unsaved.delete(stored.id);
       }
-      return isKept ? null : i18n.t.photo.notStored(file.name);
+      if (isKept && !loaded.damaged) {
+        return null;
+      }
+      return () => {
+        const { damaged, notStored } = i18n.t.photo;
+        const troubles = [loaded.damaged && damaged(file.name), !isKept && notStored(file.name)].filter(Boolean);
+        return troubles.join(i18n.lang === "ja" ? "" : " ");
+      };
     } catch (error) {
       const problem = error instanceof PhotoError ? error.problem : "broken";
       // 名前が対応している形式なら、形式が違うのではなく中身が壊れている
       const isBroken = problem === "not-supported" && isSupportedName(file.name);
-      return i18n.t.photoProblems[isBroken ? "broken" : problem](file.name);
+      return () => i18n.t.photoProblems[isBroken ? "broken" : problem](file.name);
     } finally {
       this.adding = null;
     }
@@ -210,41 +232,62 @@ class Photos {
       this.select((this.all[at] ?? this.all[0]).id);
     }
     const instead = this.current.id;
-    const stored = this.#stored.get(entry.id);
-    const failed = () => notices.show(i18n.t.library.storageFailed, { kind: "problem" });
-    if (stored) {
-      void db.put("photos", { ...stored, removedAt: Date.now() }).catch(failed);
-    }
-    const { t } = i18n;
-    notices.show(t.photo.removed(this.nameOf(entry)), {
+    // 保存が終わる前に外しても、記録が残らないようにする
+    const saving = this.#saving.get(entry.id);
+    const record = async (change: Partial<StoredPhoto>) => {
+      await saving;
+      const stored = this.#stored.get(entry.id);
+      if (stored) {
+        await db.put("photos", { ...stored, ...change });
+      }
+    };
+    const failed = () => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
+    const putBack = () => {
+      // 外したあとに読みこんだ写真は残し、もとの位置に入れる
+      const place = this.#mine.findIndex(({ id }) => id === next?.id);
+      this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
+      if (wasCurrent && this.current.id === instead) {
+        this.select(entry.id);
+      }
+    };
+    let isKept = false;
+    const forget = async () => {
+      if (isKept) {
+        return;
+      }
+      await saving;
+      this.#small.delete(entry.id);
+      this.#full.delete(entry.id);
+      this.#unsaved.delete(entry.id);
+      this.#stored.delete(entry.id);
+      void db.remove("photos", entry.id).catch(() => undefined);
+      void files.remove(entry.id).catch(() => undefined);
+    };
+    notices.show(() => i18n.t.photo.removed(this.nameOf(entry)), {
+      removed: true,
       action: {
-        label: t.recipe.undone,
+        label: () => i18n.t.recipe.undone,
         run: () => {
-          // 外したあとに読みこんだ写真は残し、もとの位置に入れる
-          const place = this.#mine.findIndex(({ id }) => id === next?.id);
-          this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
-          if (stored) {
-            void db.put("photos", stored).catch(failed);
-          }
-          if (wasCurrent && this.current.id === instead) {
-            this.select(entry.id);
-          }
+          putBack();
+          void record({}).catch(failed);
         },
       },
       // 取り消せる間は、ファイルを消さない
-      settled: () => {
-        this.#small.delete(entry.id);
-        this.#full.delete(entry.id);
-        this.#stored.delete(entry.id);
-        void db.remove("photos", entry.id).catch(() => undefined);
-        void files.remove(entry.id).catch(() => undefined);
-      },
+      settled: () => void forget(),
+    });
+    void record({ removedAt: Date.now() }).catch(() => {
+      // 開き直すと一覧に戻ってしまうので、外さなかったことにする
+      isKept = true;
+      if (!this.#mine.some(({ id }) => id === entry.id)) {
+        putBack();
+      }
+      notices.show(() => i18n.t.photo.removeFailed, { kind: "problem" });
     });
   }
 
   /** カメラに現像させるための、元の RAF */
   async rafOf(entry: PhotoEntry): Promise<Uint8Array> {
-    return new Uint8Array(await (await files.get(entry.id)).arrayBuffer());
+    return new Uint8Array(await (await this.#file(entry.id)).arrayBuffer());
   }
 }
 

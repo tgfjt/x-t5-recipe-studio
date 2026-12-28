@@ -39,7 +39,7 @@ function between(a: Rect, b: Rect, t: number): Rect {
 
 type Mode =
   | { kind: "whole" }
-  | { kind: "pair"; left: Cell; closing: boolean }
+  | { kind: "pair"; left: Cell; right: Cell | null; closing: boolean }
   /** lead は、開くときと閉じるときに 1 枚の写真とつながって見える枠 */
   | { kind: "tiles"; tiles: Tiles; lead: number; closing: boolean };
 
@@ -114,11 +114,12 @@ export class Stage {
     }
   }
 
-  pair(left: Cell, at = 0.5): void {
+  /** right を渡さなければ、右には今の写真を出す */
+  pair(left: Cell, right: Cell | null, at = 0.5): void {
     if (this.#mode.kind !== "pair") {
       this.#split.jump(0);
     }
-    this.#mode = { kind: "pair", left, closing: false };
+    this.#mode = { kind: "pair", left, right, closing: false };
     this.#split.target = at;
     this.#settle();
   }
@@ -337,7 +338,11 @@ export class Stage {
     const width = line - frame.x;
     return [
       { clip: this.#scaled({ ...frame, width }), photo: place, look: mode.left },
-      { clip: this.#scaled({ ...frame, x: line, width: frame.width - width }), photo: place, look: whole },
+      {
+        clip: this.#scaled({ ...frame, x: line, width: frame.width - width }),
+        photo: place,
+        look: (!mode.closing && mode.right) || whole,
+      },
     ];
   }
 

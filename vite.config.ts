@@ -14,6 +14,8 @@ const centeredFont = {
 };
 
 export default defineConfig({
+  // GitHub Pages では、リポジトリの名前が付いた場所で動く
+  base: process.env.SITE_BASE ?? "/",
   lint: {
     options: { typeAware: true, typeCheck: true },
     extends: [cloudflare],

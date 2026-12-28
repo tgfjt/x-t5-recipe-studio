@@ -45,9 +45,10 @@ export interface PendingWrite {
   cause?: "mismatch" | "other";
 }
 
-/** 付属レシピのお気に入り */
-interface Mark {
+/** 付属レシピのお気に入りと、付け直したタグ */
+export interface Mark {
   id: string;
+  tags?: Array<string>;
 }
 
 /** 書きこみを確かめた機種とファームウェアの組 */

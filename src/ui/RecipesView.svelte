@@ -51,7 +51,11 @@
       onkeydown={(event) => {
         if (isSave(event)) return;
         event.stopPropagation();
-        if (event.key === "Escape") event.currentTarget.blur();
+        // ブラウザが欄だけを空にすると、絞り込みが残る
+        if (event.key === "Escape" && !event.isComposing) {
+          event.preventDefault();
+          ui.words = "";
+        }
       }}
     />
     <div class="segments" role="group" aria-label={t.library.filter}>

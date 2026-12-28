@@ -3,13 +3,14 @@ import type { Attachment } from "svelte/attachments";
 import { notices } from "../store/notice.svelte.ts";
 import type { Finished } from "../engine/developer.ts";
 import { NEEDS_CLOSE_UP } from "../engine/look.ts";
-import { matches } from "../recipe/recipe.ts";
+import { OTHER_NAMES, matches } from "../recipe/recipe.ts";
 import type { Recipe } from "../recipe/recipe.ts";
 import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
 import { isGrid, valuesOf } from "../recipe/values.ts";
 import type { RowKey, Step } from "../recipe/values.ts";
 import { camera } from "../store/camera.svelte.ts";
+import type { Result } from "../store/camera.svelte.ts";
 import type { PendingWrite } from "../store/db.ts";
 import { photos } from "../store/photos.svelte.ts";
 import { presetOf, recipes } from "../store/recipes.svelte.ts";
@@ -34,6 +35,8 @@ export interface Choices {
 
 export interface Pair {
   left: Settings | Finished;
+  /** なければ、編集中のレシピ */
+  right?: Settings;
   leftLabel: string;
   rightLabel: string;
 }
@@ -44,6 +47,7 @@ function searchNames(recipe: Recipe): Array<string> {
   return [
     recipe.name,
     ...recipe.tags,
+    ...OTHER_NAMES.flatMap(([sim, words]) => (recipe.settings.sim.startsWith(sim) ? [words] : [])),
     ...Object.values(TEXTS).flatMap(({ sims, presets, tags }) => [
       sims[recipe.settings.sim],
       ...(preset ? [presets[preset.id], ...preset.tags.map((tag) => tags[tag])] : []),
@@ -129,13 +133,23 @@ class Ui {
     }
     const { t } = i18n;
     if (this.panel === "camera") {
-      const { developed, slot } = camera;
+      const { developed, slot, opened } = camera;
       // 別のレシピに変えたら、違うレシピどうしを並べないように、この比較は終える
       if (developed?.photo === photos.current.id && sameSettings(developed.settings, recipes.settings)) {
         return {
           left: "byCamera",
           leftLabel: t.photo.byCamera(developed.recipe),
           rightLabel: t.photo.approximate,
+        };
+      }
+      // 戻す前に、今の設定がどう変わるかを見せる
+      if (opened) {
+        const now = camera.slots.find(({ number }) => number === opened.number);
+        return {
+          left: now ? now.settings : recipes.settings,
+          leftLabel: now ? t.camera.now(`C${opened.number}`) : this.recipeName,
+          right: opened.settings,
+          rightLabel: t.camera.saved(`C${opened.number}`),
         };
       }
       if (slot) {
@@ -298,10 +312,31 @@ class Ui {
     if (cause === "other") {
       return pendingTitles.other(`C${slot}`, reason ? `C${reason.slot}` : null);
     }
+    if (cause && kind === "checked") {
+      return i18n.t.camera.checkFailed(`C${slot}`);
+    }
     if (cause && kind === "restored") {
       return i18n.t.camera.mismatchRestored(`C${slot}`);
     }
     return (cause ? pendingTitles[cause] : interrupted[kind ?? reason?.kind ?? "written"])(`C${slot}`);
+  }
+
+  /** 登録などが終わったときの見出し。終わっていなければ null */
+  doneTitle(result: Result): string | null {
+    const { written, renamed, undone, restored, firstDone } = i18n.t.camera;
+    const at = `C${result.slot}`;
+    switch (result.kind) {
+      case "written":
+        return written(at, result.recipe);
+      case "renamed":
+        return renamed(at);
+      case "restored":
+        return result.undone ? undone[result.undone](at) : restored(at);
+      case "checked":
+        return firstDone;
+      default:
+        return null;
+    }
   }
 
   /** 閉じたときにフォーカスを戻す、カメラの画面を開いたボタン */

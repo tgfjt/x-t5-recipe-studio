@@ -1,8 +1,9 @@
+import { isMono } from "../recipe/settings.ts";
 import type { Sim } from "../recipe/settings.ts";
 import { filmOf } from "./makernote.ts";
 import type { FinishedPixels, Pixels, RawPixels } from "./pixels.ts";
 import { PhotoError, readRafHeader } from "./raf.ts";
-import type { Reply, Request } from "./decode.worker.ts";
+import type { Developed, Inverted, Reply, Request } from "./decode.worker.ts";
 
 export { PhotoError, type PhotoProblem } from "./raf.ts";
 
@@ -29,7 +30,10 @@ let worker: Worker | undefined;
 let next = 0;
 const waiting = new Map<number, (reply: Reply) => void>();
 
-async function ask(request: Request, transfer: Array<Transferable>): Promise<Extract<Reply, { ok: true }>> {
+async function ask<T extends Developed | Inverted = Developed>(
+  request: Request,
+  transfer: Array<Transferable> = [],
+): Promise<T> {
   if (!worker) {
     worker = new Worker(new URL("./decode.worker.ts", import.meta.url), { type: "module" });
     worker.addEventListener("message", ({ data }: MessageEvent<Reply>) => {
@@ -52,7 +56,20 @@ async function ask(request: Request, transfer: Array<Transferable>): Promise<Ext
   if (!reply.ok) {
     throw new PhotoError("broken", { cause: reply.message });
   }
-  return reply;
+  return reply as T;
+}
+
+const inverses = new Map<Sim, Promise<Uint16Array>>();
+
+/** 逆引きの表。計算に 1 秒ほどかかるので、使うときに Worker で作り、同じ表は使い回す */
+async function inverseOf(sim: Sim): Promise<Uint16Array> {
+  let making = inverses.get(sim);
+  if (!making) {
+    making = ask<Inverted>({ id: next++, kind: "inverse", sim }).then(({ inverse }) => inverse);
+    inverses.set(sim, making);
+    making.catch(() => inverses.delete(sim));
+  }
+  return making;
 }
 
 export async function loadSample(url: string, signal?: AbortSignal): Promise<RawPixels> {
@@ -71,13 +88,13 @@ function isRaf(bytes: Uint8Array): boolean {
   return new TextDecoder("latin1").decode(bytes.subarray(0, 8)) === "FUJIFILM";
 }
 
-/** 選ばれた RAF か JPEG を読む。写真はブラウザの中だけで扱う */
-export async function loadFile(file: Blob): Promise<LoadedPhoto> {
+/** 選ばれた RAF か JPEG を読む。写真はブラウザの中だけで扱う。shot は、撮影時の記録が残っていない縮小版を読むときに渡す */
+export async function loadFile(file: Blob, shot: Sim | null = null): Promise<LoadedPhoto> {
   if (file.size > MAX_BYTES) {
     throw new PhotoError("too-large");
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return isRaf(bytes) ? loadRaf(bytes) : loadPicture(new Blob([bytes], { type: file.type }), filmOf(bytes));
+  return isRaf(bytes) ? loadRaf(bytes) : loadPicture(new Blob([bytes], { type: file.type }), filmOf(bytes) ?? shot);
 }
 
 async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
@@ -151,7 +168,10 @@ function readPixels(image: ImageBitmap, edge: number): ImageData {
 }
 
 async function loadPicture(file: Blob, shot: Sim | null): Promise<LoadedPhoto> {
-  const pixels = await decodePicture(file);
-  const small = await decodePicture(file, SMALL_EDGE);
+  // モノクロの表は色を取り戻せないので、明るさだけを PROVIA として戻す
+  const film =
+    shot === null || shot === "provia" || isMono(shot) ? undefined : { sim: shot, inverse: await inverseOf(shot) };
+  const pixels = { ...(await decodePicture(file)), film };
+  const small = { ...(await decodePicture(file, SMALL_EDGE)), film };
   return { pixels, small, original: null, kelvin: DAYLIGHT, model: null, shot };
 }

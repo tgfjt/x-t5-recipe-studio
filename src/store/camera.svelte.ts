@@ -6,11 +6,12 @@ import {
   decodeSettings,
   encodeSettings,
   canBeCameraName,
+  READ_ONLY_PROPS,
   isCameraName,
   toCameraName,
   unrestorable,
 } from "../camera/properties.ts";
-import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
+import type { Difference, SettingProp, Slot, SlotProp, SlotValues } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
 import type { RawStage } from "../camera/raw.ts";
 import { CameraSimulator } from "../camera/simulator.ts";
@@ -31,14 +32,25 @@ import { recipes } from "./recipes.svelte.ts";
 
 export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "writing" | "developing";
 
+type Undone = "all" | "name" | "restore";
+
 export type Result =
   | { kind: "checked" | "renamed"; slot: number; backupId: string }
   /** tint は、レシピにあってカメラの登録と違うモノクロームカラー。書かないので、カメラで設定してもらう */
   | { kind: "written"; slot: number; backupId: string; recipe: string; tint: Settings | null }
-  /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけを戻した。null は、選んだバックアップの内容に変えた */
-  | { kind: "restored"; slot: number; backupId: string; undone: "all" | "name" | null }
+  /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけ、restore はバックアップから戻した操作を取り消した。null は、選んだバックアップの内容に変えた */
+  | { kind: "restored"; slot: number; backupId: string; undone: Undone | null }
   /** others は、書いていないのに変わっていた登録 */
-  | { kind: "mismatch"; slot: number; backupId: string; during: Purpose; props: Array<SlotProp>; others: Array<number> }
+  | {
+      kind: "mismatch";
+      slot: number;
+      backupId: string;
+      during: Purpose;
+      props: Array<SlotProp>;
+      others: Array<{ slot: number; props: Array<SlotProp> }>;
+      /** 変わったのに、このアプリでは元に戻せない設定 */
+      stuck: Array<{ slot: number; props: Array<SettingProp>; before: SlotValues }>;
+    }
   | {
       kind: "interrupted";
       slot: number;
@@ -60,8 +72,14 @@ export interface SlotView extends Slot {
 
 /** 実際のカメラに書いている間だけ持つ鍵。ほかのタブに、途中で止まったのではなく進行中だと伝える */
 const WRITING = "test-strip.writing";
+/** X-T5にREALA ACEが加わったファームウェア。富士フイルムの更新履歴による */
+const REALA_ACE_SINCE = 4;
 
 type Purpose = BackupReason["kind"];
+
+/** 同じカメラから同じ時刻に読み取ったバックアップ */
+const sameBackup = (a: StoredBackup, b: StoredBackup) =>
+  a.takenAt === b.takenAt && JSON.stringify(a.slots) === JSON.stringify(b.slots);
 
 class CameraStore {
   phase: Phase = $state("idle");
@@ -74,6 +92,13 @@ class CameraStore {
   );
   selected: number | null = $state(null);
   readonly slot: SlotView | null = $derived(this.slots.find(({ number }) => number === this.selected) ?? null);
+  /** 一覧の中で開いているバックアップと、その中で選んだ登録の番号 */
+  #open: { id: string; slot: number } | null = $state(null);
+  readonly opened: (SlotView & { id: string }) | null = $derived.by(() => {
+    const open = this.#open;
+    const saved = this.backups.find(({ id }) => id === open?.id)?.slots.find(({ number }) => number === open?.slot);
+    return open && saved ? { id: open.id, ...saved, ...decodeSettings(saved.values, DEFAULTS) } : null;
+  });
   problem: CameraProblem | null = $state(null);
   result: Result | null = $state(null);
   /** 進行中の書きこみ。recipe は、画面に出すレシピの名前 */
@@ -100,6 +125,12 @@ class CameraStore {
   readonly pending: Array<PendingWrite> = $derived(this.#isElsewhere && !this.simulated ? [] : this.#marks);
   #checked: Array<string> = $state([]);
   readonly isChecked: boolean = $derived(this.info !== null && this.#checked.includes(this.#identity()));
+  /** 書いていない登録先まで変わった。同じ値を書き直すテストは、変わったあとなら成功してしまうので、つなぎ直すまで書かせない */
+  hasStrayed: boolean = $state(false);
+  /** 登録テストに失敗し、まだ元に戻していない登録先 */
+  #failed: Array<number> = $state([]);
+  /** 接続してから、書き込んでも画質モードなどが変わらないと確かめた登録先 */
+  #proven: Array<number> = $state([]);
   /** 書きはじめる前に接続が切れた登録先 */
   untouched: number | null = $state(null);
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
@@ -147,6 +178,19 @@ class CameraStore {
     }
   }
 
+  /** 登録先の選択とバックアップは、どちらか 1 つだけを開く。写真で比べる相手を 1 つにする */
+  openBackup(backup: StoredBackup | null, slot = backup?.reason?.slot ?? 1): void {
+    this.#open = backup && { id: backup.id, slot };
+    this.selected = null;
+    this.developed = null;
+  }
+
+  select(number: number | null): void {
+    this.#open = null;
+    this.selected = number;
+    this.developed = null;
+  }
+
   #drop(problem: CameraProblem | null): void {
     void this.#camera?.close();
     this.#camera = null;
@@ -160,6 +204,7 @@ class CameraStore {
 
   async disconnect(): Promise<void> {
     this.result = null;
+    this.untouched = null;
     this.#drop(null);
   }
 
@@ -168,7 +213,11 @@ class CameraStore {
       return;
     }
     this.#drop(null);
+    this.hasStrayed = false;
+    this.#failed = [];
+    this.#proven = [];
     this.result = null;
+    this.untouched = null;
     this.simulated = simulated;
     if (!simulated && !this.available) {
       this.problem = "no-webusb";
@@ -290,7 +339,7 @@ class CameraStore {
     }: {
       recipe?: string;
       tint?: Settings | null;
-      undone?: "all" | "name" | null;
+      undone?: Undone | null;
       goal?: StoredBackup | undefined;
     } = {},
   ): Promise<void> {
@@ -331,6 +380,7 @@ class CameraStore {
       this.#slots = outcome.slots;
       this.phase = "ready";
       if (outcome.ok) {
+        this.#proven = [...this.#proven, slot];
         const done = { slot, backupId };
         if (purpose === "written") {
           this.result = { kind: purpose, ...done, recipe, tint };
@@ -341,11 +391,14 @@ class CameraStore {
         }
         if (purpose !== "checked") {
           // 登録先の選択を閉じ、終わったことが分かるようにする
-          this.selected = null;
+          this.select(null);
         }
         // 書きかけの登録は、確かめたり名前を変えたりしても書きかけのまま
         if (!wasPending || purpose === "written" || purpose === "restored") {
           await this.#settle(slot);
+        }
+        if (purpose === "restored") {
+          this.#failed = this.#failed.filter((number) => number !== slot);
         }
         if (purpose === "checked") {
           await this.#markChecked();
@@ -353,9 +406,40 @@ class CameraStore {
       } else {
         const { differences } = outcome;
         const props = differences.filter((item) => item.slot === slot).map(({ prop }) => prop);
-        const others = [...new Set(differences.map((item) => item.slot))].filter((number) => number !== slot);
-        this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others };
-        await this.#markMismatch(slot, backupId, purpose, props.length > 0, { slots: others, taken });
+        const slotsOf = (list: typeof differences) => [...new Set(list.map((item) => item.slot))];
+        const others = slotsOf(differences)
+          .filter((number) => number !== slot)
+          .map((number) => ({
+            slot: number,
+            props: differences.filter((item) => item.slot === number).map(({ prop }) => prop),
+          }));
+        const isStuck = (item: Difference): item is Difference & { prop: SettingProp } =>
+          item.prop !== "name" && READ_ONLY_PROPS.has(item.prop);
+        const changed = differences.filter(isStuck);
+        const stuck = slotsOf(changed).map((number) => {
+          const own = changed.filter((item) => item.slot === number);
+          return {
+            slot: number,
+            props: own.map(({ prop }) => prop),
+            before: Object.fromEntries(own.map(({ prop, expected }) => [prop, expected])),
+          };
+        });
+        const strayed = new Set(slotsOf(differences));
+        this.#proven = this.#proven.filter((number) => !strayed.has(number));
+        this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others, stuck };
+        if (others.length > 0) {
+          this.hasStrayed = true;
+          await this.#unmarkChecked();
+        }
+        if (purpose === "checked" && props.length > 0) {
+          this.#failed = [...this.#failed, slot];
+        }
+        // 戻す操作を残すのは、このアプリで戻せる設定が変わった登録だけ
+        const wrong = slotsOf(differences.filter((item) => !isStuck(item)));
+        await this.#markMismatch(slot, backupId, purpose, wrong.includes(slot), {
+          slots: wrong.filter((number) => number !== slot),
+          taken,
+        });
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
@@ -372,12 +456,15 @@ class CameraStore {
       } else if (error instanceof CannotRestore) {
         this.result = { kind: "locked", slot, props: error.props };
         this.phase = "ready";
-      } else if (error instanceof CameraError && error.problem !== "refused") {
-        this.#drop(error.problem);
-        this.untouched = slot;
       } else {
-        this.phase = "ready";
-        this.problem = error instanceof CameraError ? error.problem : null;
+        // 読み取れない返事は、CameraError にならないことがある。黙って終わらせない
+        const problem = error instanceof CameraError ? error.problem : "protocol";
+        if (problem === "refused") {
+          this.phase = "ready";
+          this.problem = problem;
+        } else {
+          this.#drop(problem);
+        }
         this.untouched = slot;
       }
     } finally {
@@ -414,14 +501,38 @@ class CameraStore {
     }
   }
 
+  /** 前に成功していても、テストからやり直してもらう */
+  async #unmarkChecked(): Promise<void> {
+    const id = this.#identity();
+    this.#checked = this.#checked.filter((item) => item !== id);
+    if (!this.simulated) {
+      await db.remove("checked", id).catch(() => undefined);
+    }
+  }
+
+  isProven(slot: number): boolean {
+    return this.#proven.includes(slot);
+  }
+
+  /** 登録テストに失敗したまま、元に戻していない */
+  hasFailed(slot: number): boolean {
+    return this.#failed.includes(slot);
+  }
+
   /** カメラに今入っている内容を同じ値のまま書きもどし、変わらないことを確かめる */
   async check(slot: number): Promise<void> {
-    await this.#write(slot, "checked");
+    const now = this.#slots.find(({ number }) => number === slot);
+    if (now && this.untestable(now).length === 0 && !this.hasStrayed && !this.hasFailed(slot)) {
+      await this.#write(slot, "checked");
+    }
   }
 
   /** recipe は、画面に出すレシピの名前 */
   async put(number: number, name: string, settings: Settings, recipe: string): Promise<void> {
     // ダイナミックレンジの AUTO は書けない。黙って抜かずに止める
+    if (this.isTooOldFor(settings)) {
+      return;
+    }
     if (!this.isChecked || this.isUnfinished(number) || (settings.dr === "auto" && settings.priority === "off")) {
       return;
     }
@@ -454,17 +565,41 @@ class CameraStore {
         return;
       }
       const isRename = this.result?.kind === "renamed" && own;
+      const isUndoingRestore = this.result?.kind === "restored" && own;
       const target = isRename ? { number, name: saved.name, values: {} } : saved;
       await this.#write(target, "restored", {
-        undone: isRename ? "name" : own ? "all" : null,
+        undone: isRename ? "name" : isUndoingRestore ? "restore" : own ? "all" : null,
         goal: own ? backup : undefined,
       });
     }
   }
 
-  /** 書くと元に戻せなくなる、今の登録の内容。設定を渡さなければ、登録テストで同じ内容を書く場合 */
-  lostBy(slot: Slot, settings?: Settings): Array<SlotProp> {
-    return lostBy(settings ? encodeSettings(settings) : slot.values, slot);
+  /** 書くと元に戻せなくなる、今の登録の内容 */
+  lostBy(slot: Slot, settings: Settings): Array<SlotProp> {
+    return lostBy(encodeSettings(settings), slot);
+  }
+
+  /** 書きかけの登録を戻すと失われる、今の値。別のカメラをつないだか、カメラで設定を変えたときにだけある */
+  lostByRestoring(backupId: string, number: number): Array<SlotProp> {
+    const isSlot = (slot: Slot) => slot.number === number;
+    const saved = this.backups.find(({ id }) => id === backupId)?.slots.find(isSlot);
+    const now = this.#slots.find(isSlot);
+    if (!saved || !now) {
+      return [];
+    }
+    return lostBy(saved.values, now, true).filter((prop) =>
+      prop === "name" ? saved.name !== now.name : saved.values[prop] !== now.values[prop],
+    );
+  }
+
+  /** このアプリで書けない値。あれば、同じ内容を書くだけの登録テストにも使わない */
+  untestable(slot: Slot): Array<SlotProp> {
+    return [...(isCameraName(slot.name) ? [] : ["name" as const]), ...unrestorable(slot.values)];
+  }
+
+  /** カメラのファームウェアが古く、レシピのフィルムシミュレーションがまだない */
+  isTooOldFor({ sim }: Settings): boolean {
+    return sim === "reala-ace" && Number.parseFloat(this.info?.firmware ?? "") < REALA_ACE_SINCE;
   }
 
   /** レシピのモノクロームカラーが、登録に入っている値と違う */
@@ -519,7 +654,6 @@ class CameraStore {
     if (!mark) {
       return;
     }
-    const { t } = i18n;
     const undo = async () => {
       // 取り消すまでに、同じ登録へ書いていたら戻さない
       if (this.isUnfinished(slot) || this.simulated !== simulated) {
@@ -532,10 +666,10 @@ class CameraStore {
       await db.put("pending", mark);
       this.#unfinished = [...this.#unfinished, mark];
     };
-    notices.show(t.camera.ignored(`C${slot}`), {
+    notices.show(() => i18n.t.camera.ignored(`C${slot}`), {
       action: {
-        label: t.recipe.undone,
-        run: () => void undo().catch(() => notices.show(t.library.storageFailed, { kind: "problem" })),
+        label: () => i18n.t.recipe.undone,
+        run: () => void undo().catch(() => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" })),
       },
     });
   }
@@ -548,6 +682,11 @@ class CameraStore {
       return item.number !== slot && now !== undefined && compareSlot(item, now).length > 0;
     });
     return differing.length >= 3;
+  }
+
+  /** ほかの登録先への書きこみで変わったまま */
+  isAffected(slot: number): boolean {
+    return this.pending.some((item) => item.slot === slot && item.cause === "other");
   }
 
   /** 書きこみが途中で止まったか、意図しない変化が残っている。登録より先に、元に戻してもらう */
@@ -564,11 +703,13 @@ class CameraStore {
     if (this.isNeeded(backup)) {
       return;
     }
-    const { t } = i18n;
     const { simulated } = this;
     const put = (list: Array<StoredBackup>) => [...list, backup].toSorted((a, b) => b.takenAt - a.takenAt);
     const drop = (list: Array<StoredBackup>) => list.filter(({ id }) => id !== backup.id);
     const undo = async () => {
+      if (this.backups.some((item) => sameBackup(item, backup))) {
+        return;
+      }
       if (simulated) {
         this.#rehearsed = put(this.#rehearsed);
         return;
@@ -582,23 +723,24 @@ class CameraStore {
       } else {
         if (!(await db.discardBackup(backup.id))) {
           // 一覧を読んだあとに、ほかのタブが書きはじめた
-          notices.show(t.camera.backupInUse, { kind: "problem" });
+          notices.show(() => i18n.t.camera.backupInUse, { kind: "problem" });
           await this.#recall();
           return;
         }
         this.#kept = drop(this.#kept);
       }
     } catch {
-      notices.show(t.library.storageFailed, { kind: "problem" });
+      notices.show(() => i18n.t.camera.backupRemoveFailed, { kind: "problem" });
       return;
     }
     if (this.result && "backupId" in this.result && this.result.backupId === backup.id) {
       this.result = null;
     }
-    notices.show(t.camera.backupRemoved, {
+    notices.show(() => i18n.t.camera.backupRemoved, {
+      removed: true,
       action: {
-        label: t.recipe.undone,
-        run: () => void undo().catch(() => notices.show(t.library.storageFailed, { kind: "problem" })),
+        label: () => i18n.t.recipe.undone,
+        run: () => void undo().catch(() => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" })),
       },
     });
   }
@@ -609,34 +751,40 @@ class CameraStore {
   }
 
   async loadBackup(file: File): Promise<void> {
-    const { t } = i18n;
     try {
       const read = parseBackupFile(await file.text());
       const backup: StoredBackup = { ...read.backup, id: crypto.randomUUID() };
       // 模擬カメラの設定を、実際のカメラに書かない
       if (read.simulated && !this.simulated) {
-        notices.show(t.camera.simulatedBackup, { kind: "problem" });
+        notices.show(() => i18n.t.camera.simulatedBackup, { kind: "problem" });
         return;
       }
       if (backup.model !== SUPPORTED_MODEL) {
-        notices.show(t.camera.otherModel(backup.model), { kind: "problem" });
+        notices.show(() => i18n.t.camera.otherModel(backup.model), { kind: "problem" });
+        return;
+      }
+      if (this.backups.some((item) => sameBackup(item, backup))) {
+        notices.show(() => i18n.t.camera.backupKnown);
         return;
       }
       if (this.simulated) {
         this.#rehearsed = [backup, ...this.#rehearsed];
-        return;
+      } else {
+        await db.put("backups", backup);
+        this.#kept = [backup, ...this.#kept];
       }
-      await db.put("backups", backup);
-      this.#kept = [backup, ...this.#kept];
+      notices.show(() => i18n.t.camera.backupLoaded);
     } catch (error) {
-      const text = error instanceof BackupFileError ? t.camera.badBackup(file.name) : t.library.storageFailed;
-      notices.show(text, { kind: "problem" });
+      const isBad = error instanceof BackupFileError;
+      notices.show(() => (isBad ? i18n.t.camera.badBackup(file.name) : i18n.t.library.storageFailed), {
+        kind: "problem",
+      });
     }
   }
 
   async take(slot: SlotView): Promise<void> {
     const name = slot.name || `C${slot.number}`;
-    await recipes.add(name, slot.settings, [`C${slot.number}`], i18n.t.camera.taken);
+    await recipes.add(name, slot.settings, [`C${slot.number}`], () => i18n.t.camera.taken);
   }
 
   /** 元に戻す操作をカメラが受け付けないとき、手で設定できるように、バックアップの内容をレシピにする */
@@ -654,12 +802,13 @@ class CameraStore {
       return;
     }
     this.phase = "developing";
+    this.untouched = null;
     this.problem = null;
     this.result = null;
     const raf = await photos.rafOf(photo).catch(() => null);
     if (!raf) {
       this.phase = "ready";
-      notices.show(i18n.t.photo.missing, { kind: "problem" });
+      notices.show(() => i18n.t.photo.missing, { kind: "problem" });
       return;
     }
     try {
@@ -667,13 +816,16 @@ class CameraStore {
       const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })).catch(() => null);
       this.phase = "ready";
       if (!image) {
-        notices.show(i18n.t.camera.developUnreadable, { kind: "problem" });
+        notices.show(() => i18n.t.camera.developUnreadable, { kind: "problem" });
         return;
       }
       this.developed = { photo: photo.id, recipe, settings, image, skipped };
     } catch (error) {
       const problem = error instanceof CameraError ? error.problem : "protocol";
-      if (problem === "refused" || problem === "forbidden") {
+      if (problem === "forbidden") {
+        this.phase = "ready";
+        notices.show(() => i18n.t.camera.developForbidden, { kind: "problem" });
+      } else if (problem === "refused") {
         this.phase = "ready";
         this.problem = problem;
       } else {

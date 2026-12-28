@@ -27,9 +27,9 @@ function explain(file: File, { problem }: RecipeFileError): string {
 /** レシピのファイルを読み込み、結果の文と、増えたレシピを返す */
 async function readRecipes(
   files: ReadonlyArray<File>,
-): Promise<{ done: string; failed: Array<string>; added: Array<Recipe> }> {
+): Promise<{ done: (() => string) | null; failed: Array<() => string>; added: Array<Recipe> }> {
   const added: Array<Recipe> = [];
-  const failed: Array<string> = [];
+  const failed: Array<() => string> = [];
   let same = 0;
   for (const file of files) {
     try {
@@ -38,23 +38,24 @@ async function readRecipes(
         added.push(...result.added);
         same += result.same;
       } else {
-        failed.push(i18n.t.library.storageFailed);
+        failed.push(() => i18n.t.library.storageFailed);
       }
     } catch (error) {
       if (!(error instanceof RecipeFileError)) {
         throw error;
       }
-      failed.push(explain(file, error));
+      failed.push(() => explain(file, error));
     }
   }
-  const { imported, importedSame, importedNothing } = i18n.t.library;
-  let done = "";
-  if (added.length > 0) {
-    done = same > 0 ? importedSame(added.length, same) : imported(added.length);
-  } else if (same > 0) {
-    done = importedNothing(same);
-  }
-  return { done, failed, added };
+  const isEmpty = added.length === 0 && same === 0;
+  const done = () => {
+    const { imported, importedSame, importedNothing } = i18n.t.library;
+    if (added.length === 0) {
+      return importedNothing(same);
+    }
+    return same > 0 ? importedSame(added.length, same) : imported(added.length);
+  };
+  return { done: isEmpty ? null : done, failed, added };
 }
 
 /** レシピと写真のファイルを読み込む。onlyRecipes なら、すべてレシピとして読む。いくつあっても、結果は 1 つの知らせにまとめる */
@@ -69,11 +70,12 @@ export async function openFiles(files: ReadonlyArray<File>, onlyRecipes = false)
   if (pictures.length > 0) {
     failed.push(...(await photos.open(pictures)));
   }
-  const text = [done, ...failed].filter(Boolean).join("\n");
-  if (text) {
-    notices.show(text, {
+  const lines = [done, ...failed].filter((line) => line !== null);
+  if (lines.length > 0) {
+    notices.show(() => lines.map((line) => line()).join("\n"), {
       kind: failed.length > 0 ? "problem" : "done",
-      action: added.length > 0 ? { label: i18n.t.recipe.undone, run: () => void recipes.withdraw(added) } : undefined,
+      action:
+        added.length > 0 ? { label: () => i18n.t.recipe.undone, run: () => void recipes.withdraw(added) } : undefined,
     });
   }
 }
@@ -103,13 +105,12 @@ export function currentRecipe(): Recipe {
 }
 
 export async function copyLink(): Promise<void> {
-  const { t } = i18n;
   const url = new URL(location.href);
   url.hash = toHash(currentRecipe());
   try {
     await navigator.clipboard.writeText(url.href);
-    notices.show(t.recipe.shared);
+    notices.show(() => i18n.t.recipe.shared);
   } catch {
-    notices.show(t.recipe.shareFailed, { kind: "problem" });
+    notices.show(() => i18n.t.recipe.shareFailed, { kind: "problem" });
   }
 }

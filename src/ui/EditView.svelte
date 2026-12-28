@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { Film } from "../engine/film.ts";
+  import { isMono } from "../recipe/settings.ts";
   import type { RowKey } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
@@ -37,7 +38,11 @@
       {:else}
         <PhotoPicker />
         <button class="about" onclick={() => (ui.dialog = "about")}>
-          {photos.current.kind === "picture" ? t.photo.fromJpeg : t.photo.approximate}
+          {photos.current.kind !== "picture"
+            ? t.photo.approximate
+            : photos.current.shot && isMono(photos.current.shot)
+              ? t.photo.fromMono
+              : t.photo.fromJpeg}
         </button>
         <button
           class="plain end versus"
@@ -117,6 +122,7 @@
     padding: 0 24px;
   }
   .tools h2 {
+    flex: none;
     font-size: 15px;
   }
   .end {

@@ -1,10 +1,62 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vite-plus/test";
 import { CELLS, filmTable, sample } from "../src/engine/film.ts";
+import { DEVELOP } from "../src/engine/shaders.ts";
 import { lookOf, neutral, whiteBalanceGain } from "../src/engine/look.ts";
 import { fromHalf, toHalf } from "../src/photo/pixels.ts";
 import { brighten, isDamaged, reduce } from "../src/photo/raf.ts";
 import { DEFAULTS, SIMS } from "../src/recipe/settings.ts";
+import type { Settings } from "../src/recipe/settings.ts";
+
+/** シェーダーの中の関数を、割り算や累乗を規格どおりに計算する JavaScript として動かす。GPU では、0 で割った結果が決まっていない */
+function fromShader(name: string, uniforms: Record<string, unknown> = {}): (...args: Array<number>) => number {
+  const [, params = "", body = ""] = new RegExp(`float ${name}\\((.*?)\\) \\{\\n(.*?)\\n\\}`, "s").exec(DEVELOP) ?? [];
+  const helpers = {
+    ...uniforms,
+    min: Math.min,
+    max: Math.max,
+    // GLSL では、負の数の累乗の結果は決まっていない
+    pow: (x: number, y: number) => (x < 0 ? Number.NaN : x ** y),
+    mix: (a: number, b: number, t: number) => a * (1 - t) + b * t,
+    smoothstep: (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    },
+  };
+  const code = body.replaceAll("float ", "let ");
+  const make = new Function(...Object.keys(helpers), `return (${params.replaceAll("float ", "")}) => {${code}}`) as (
+    ...values: Array<unknown>
+  ) => (...args: Array<number>) => number;
+  return make(...Object.values(helpers));
+}
+
+describe("現像の計算", () => {
+  const ranges = [
+    { dr: "auto" },
+    { dr: "100" },
+    { dr: "200" },
+    { dr: "400" },
+    { priority: "weak" },
+    { priority: "strong" },
+  ];
+  it.each(ranges)("白飛びした画素も、0 で割らずに 1 までに収める: %o", (change) => {
+    const [start = 0, limit = 0] = lookOf({ ...DEFAULTS, ...change } as Settings, 5300).range;
+    const shoulder = fromShader("shoulder");
+    const lights = Array.from({ length: 401 }, (_, i) => i / 100);
+    const seen = lights.map((light) => shoulder(light, start, limit));
+    expect(seen.every((light) => light >= 0 && light <= 1 + 1e-9)).toBe(true);
+    expect(seen).toEqual(seen.toSorted((a, b) => a - b));
+    expect(seen.at(-1)).toBeCloseTo(1, 6);
+  });
+
+  it("明るさが丸めの誤差で 1 をわずかに超えても、階調の計算が壊れない", () => {
+    for (const tone of [0.5, 1, 2]) {
+      const curve = fromShader("tone", { u_tone: { x: tone, y: tone } });
+      expect(curve(1 + 1e-6)).toBeCloseTo(1, 3);
+      expect(curve(0)).toBeCloseTo(0, 6);
+    }
+  });
+});
 
 async function table(path: string): Promise<Uint16Array> {
   const bytes = await readFile(path);

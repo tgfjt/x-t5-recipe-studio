@@ -110,7 +110,7 @@
       .map((tag) => tag.replace(/^#/, ""))
       .filter(Boolean);
     if (tags.length > 0) {
-      recipes.change({ tags: [...new Set([...recipes.tags, ...tags])].slice(0, TAGS_MAX) });
+      recipes.tag([...new Set([...recipes.tags, ...tags])].slice(0, TAGS_MAX));
     }
   }
 
@@ -185,16 +185,18 @@
     <ul class="tags" aria-label={t.recipe.tags} bind:this={tagList}>
       {#each recipes.tags as tag (tag)}
         <li>
-          <button
-            aria-label={t.recipe.removeTag(tag)}
-            title={t.recipe.removeTag(tag)}
-            onclick={() => {
-              recipes.change({ tags: recipes.tags.filter((item) => item !== tag) });
-              focusTags();
-            }}
-          >
-            {tag}<Icon name="close" />
-          </button>
+          <span class="tag">
+            {tag}<button
+              aria-label={t.recipe.removeTag(tag)}
+              title={t.recipe.removeTag(tag)}
+              onclick={() => {
+                recipes.untag(tag);
+                focusTags();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </span>
         </li>
       {/each}
       <li>
@@ -202,6 +204,7 @@
           <input
             bind:this={tagInput}
             aria-label={t.recipe.addTag}
+            placeholder={t.recipe.tagName}
             maxlength={TAG_MAX}
             onblur={(event) => finishTag(event.currentTarget.value)}
             onkeydown={(event) => {
@@ -335,12 +338,13 @@
     {/each}
   </div>
 
+  <!-- 押したあとに使えなくなっても、キーボードの位置を失わないように、disabled にしない -->
   <footer>
     <button
       class="icon"
       aria-label={t.recipe.undo}
       title="{t.recipe.undo}  {KEY_NAMES.undo}"
-      disabled={!recipes.canUndo}
+      aria-disabled={!recipes.canUndo}
       onclick={() => recipes.undo()}
     >
       <Icon name="undo" />
@@ -349,12 +353,17 @@
       class="icon"
       aria-label={t.recipe.redo}
       title="{t.recipe.redo}  {KEY_NAMES.redo}"
-      disabled={!recipes.canRedo}
+      aria-disabled={!recipes.canRedo}
       onclick={() => recipes.redo()}
     >
       <Icon name="redo" />
     </button>
-    <button class="plain" title={KEY_NAMES.save} disabled={!recipes.changed && !typing} onclick={() => recipes.save()}>
+    <button
+      class="plain"
+      title={KEY_NAMES.save}
+      aria-disabled={!recipes.changed && !typing}
+      onclick={() => recipes.changed && recipes.save()}
+    >
       {t.recipe.save}
     </button>
     <button class="primary register" onclick={() => ui.openCamera()}>{t.camera.register}</button>
@@ -411,6 +420,7 @@
     margin-top: 5px;
     font-size: 12px;
   }
+  .tag,
   .tags button,
   .tags input {
     display: flex;
@@ -425,7 +435,15 @@
   .tags input {
     width: 96px;
   }
-  .tags button:hover {
+  .tag {
+    padding-right: 0;
+  }
+  .tag button {
+    justify-content: center;
+    width: 24px;
+    padding: 0;
+  }
+  .tag button:hover {
     background: #dcdcdc;
   }
   .tags .add {

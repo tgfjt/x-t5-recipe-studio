@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { photos } from "../store/photos.svelte.ts";
+  import type { PhotoEntry } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import { PHOTO_TYPES, chooseFiles } from "./files.ts";
@@ -11,22 +13,38 @@
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
+  let list: HTMLUListElement;
+  /** 一覧の下のほうを見ていても、読み込んだ写真が見えるようにする */
+  async function add(): Promise<void> {
+    const before = photos.current.id;
+    await openFiles(await chooseFiles(PHOTO_TYPES, true));
+    await tick();
+    if (photos.current.id !== before) {
+      list?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    }
+  }
+  /** 押したボタンが消えるので、キーボードの位置を、同じ場所に来た写真へ移す */
+  async function remove(entry: PhotoEntry): Promise<void> {
+    const at = photos.all.indexOf(entry);
+    photos.remove(entry);
+    await tick();
+    if (document.activeElement === document.body) {
+      const left = list.querySelectorAll<HTMLElement>(".photo");
+      left[Math.min(at, left.length - 1)]?.focus();
+    }
+  }
 </script>
 
 <section class="photos" aria-label={t.views.photos}>
   <div class="tools">
     <h2>{t.photo.applied(ui.recipeName)}</h2>
     <p class="quiet">{t.photo.local}<br />{t.photo.types}</p>
-    <button
-      class="primary"
-      disabled={photos.adding !== null}
-      onclick={async () => openFiles(await chooseFiles(PHOTO_TYPES, true))}
-    >
+    <button class="primary" disabled={photos.adding !== null} onclick={add}>
       {t.photo.add}
     </button>
   </div>
   <div class="scroll" {@attach ui.keepPlace("photos", () => photos.current.id)}>
-    <ul>
+    <ul bind:this={list}>
       {#each photos.all as entry (entry.id)}
         {const name = $derived(photos.nameOf(entry))}
         <li style:--ratio={ratioOf(entry)}>
@@ -47,7 +65,7 @@
               class="icon remove"
               aria-label="{t.photo.remove}: {name}"
               title={t.photo.remove}
-              onclick={() => photos.remove(entry)}
+              onclick={() => remove(entry)}
             >
               <Icon name="close" />
             </button>
@@ -71,7 +89,7 @@
     align-items: center;
     min-height: 34px;
     flex-wrap: wrap;
-    padding: 4px 24px 14px;
+    padding: 4px 24px 12px;
   }
   h2 {
     flex: 1;
@@ -82,7 +100,7 @@
     font-size: 12px;
   }
   .scroll {
-    padding: 4px 24px 24px;
+    padding: 6px 24px 24px;
     overflow-y: auto;
   }
   ul {

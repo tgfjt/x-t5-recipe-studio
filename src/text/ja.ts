@@ -84,7 +84,7 @@ const settings: Record<keyof Settings | "filter" | "shift" | "tint", string> = {
 const problems: Record<CameraProblem, { title: string; body: string }> = {
   "no-webusb": {
     title: "このブラウザではカメラに接続できません",
-    body: "WebUSBに対応した、パソコン版のChromeかEdgeで開いてください。レシピの編集とプレビューは、このブラウザでも使えます。",
+    body: "パソコン版のChromeかEdgeで開いてください。レシピの編集とプレビューは、このブラウザでも使えます。",
   },
   cancelled: {
     title: "カメラが選択されていません",
@@ -160,6 +160,7 @@ export const ja = {
     drop: "ここにドロップして読み込む",
     remove: "この写真を一覧から外す",
     removed: (name: string) => `「${name}」を一覧から外しました`,
+    removeFailed: "写真を一覧から外せませんでした。ページを開き直して、もう一度試してください。",
     loading: "写真を読み込み中",
     loadingRaf: "写真を読み込み中（RAFは数秒かかります）",
     damaged: (name: string) =>
@@ -171,7 +172,7 @@ export const ja = {
     retry: "もう一度読み込む",
     fit: "全体を表示",
     actual: "100%で表示",
-    reduced: "長辺4096pxに縮小した写真を拡大しています",
+    reduced: "長辺4096pxの縮小版のため、細部は元の写真と異なります",
     zoomIn: "拡大",
     zoomOut: "縮小",
     compare: "元の写真と比較",
@@ -181,6 +182,7 @@ export const ja = {
     originalSample: "元の写真（PROVIA）",
     approximate: "近似プレビュー",
     fromJpeg: "画像ファイルからの近似プレビュー",
+    fromMono: "モノクロの画像のため、色は付きません",
     byCamera: (recipe: string) => `カメラで現像（${recipe}）`,
     about: "プレビューについて",
     onlyPhoto: "写真だけを表示",
@@ -201,7 +203,7 @@ export const ja = {
     },
     sameAs: (value: string, other: string) => `「${value}」は、プレビューでは「${other}」と同じ色で表示されます。`,
     drAuto: "カメラに登録するには、100%、200%、400%のどれかに変更してください。",
-    closeUp: "写真の一部を拡大しています",
+    closeUp: "写真の一部を拡大した表示です",
   },
   recipe: {
     list: "レシピの一覧",
@@ -221,9 +223,9 @@ export const ja = {
     delete: "削除",
     builtInStays: "付属のレシピは削除できません",
     deleted: (name: string) => `「${name}」を削除しました`,
-    export: "JSONに書き出す",
+    export: "ファイルに書き出す",
     notStored: (name: string) =>
-      `「${name}」は、このページを閉じると失われます。残したい場合は、JSONに書き出してください。`,
+      `「${name}」は、このページを閉じると失われます。残したい場合は、ファイルに書き出してください。`,
     share: "リンクをコピー",
     shared: "レシピのリンクをコピーしました",
     shareFailed: "リンクをコピーできませんでした",
@@ -232,7 +234,9 @@ export const ja = {
     favorite: "お気に入り",
     tags: "タグ",
     addTag: "タグを追加",
+    tagName: "タグ名",
     removeTag: (tag: string) => `タグ「${tag}」を削除`,
+    tagRemoved: (tag: string) => `タグ「${tag}」を削除しました`,
     menu: "レシピの操作",
     undo: "取り消す",
     redo: "やり直す",
@@ -251,8 +255,8 @@ export const ja = {
     filter: "絞り込み",
     allTags: "すべてのタグ",
     files: "レシピの読み込みと書き出し",
-    import: "JSONからレシピを読み込む",
-    exportShown: (count: number) => `表示中の${count}件をJSONに書き出す`,
+    import: "ファイルからレシピを読み込む",
+    exportShown: (count: number) => `表示中の${count}件をファイルに書き出す`,
     imported: (count: number) => `${count}件のレシピを読み込みました`,
     importedSame: (count: number, same: number) =>
       `${count}件のレシピを読み込みました。すでに一覧にある${same}件は、追加されていません。`,
@@ -268,9 +272,10 @@ export const ja = {
     count: (count: number) => `${count}件`,
     problems: {
       of: (file: string, reason: string) => `「${file}」を読み込めません。${reason}`,
-      "not-json": "レシピを書き出したJSONファイルを選択してください。",
+      "not-json": "このアプリで書き出したレシピのファイル（.json）を選択してください。",
       "not-recipes": "X-\u2060T5 Recipe Studioのレシピのファイルではありません。",
-      "newer-version": "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。",
+      "newer-version":
+        "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。このページを開き直してから、もう一度読み込んでください。",
       empty: "レシピが1件も入っていません。",
       "no-settings": (recipe: string) => `「${recipe}」に、レシピの設定が入っていません。`,
       "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。`,
@@ -278,7 +283,7 @@ export const ja = {
     storageFailed: "ブラウザに保存できませんでした。空き容量を確認してください。",
     removeFailed: "レシピを削除できませんでした。ページを開き直して、もう一度試してください。",
     storageBlocked:
-      "ブラウザの保存領域を使用できないため、このページを閉じると変更が失われます。残したいレシピはJSONに書き出してください。",
+      "ブラウザの保存領域を使用できないため、このページを閉じると変更が失われます。残したいレシピはファイルに書き出してください。",
   },
   camera: {
     title: "カメラ",
@@ -291,17 +296,17 @@ export const ja = {
     steps: [
       "X-\u2060T5の電源を入れ、「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
       "X-\u2060T5をUSBケーブルでパソコンに接続します。",
-      "下のボタンを押し、表示された一覧からX-\u2060T5を選びます。",
     ],
+    chooseStep: (button: string) => `「${button}」を押し、表示された一覧からX-\u2060T5を選びます。`,
     connect: "X-\u2060T5を選択",
-    simulate: "模擬カメラで試す",
-    simulated: "模擬カメラ",
-    simulatedNote: "練習用の模擬カメラです。登録しても、実際のカメラの設定は変わりません。",
+    simulate: "練習用カメラで試す",
+    simulated: "練習用カメラ",
+    simulatedNote: "練習用カメラです。登録しても、実際のカメラの設定は変わりません。",
     waiting: "ブラウザの一覧でカメラを選択してください",
     connecting: "カメラに接続中",
     reading: (done: number, total: number) => `C1〜C7を読み込み中　${done}/${total}`,
     unverified:
-      "このアプリは、X-\u2060T5の実機での動作確認がまだ済んでいません。大切な設定は、先にFUJIFILM X\u00A0Acquireなどで保存してください。",
+      "このアプリが実際のX-\u2060T5で正しく動くかどうかは、まだ確認されていません。大切な設定は、先にFUJIFILM X\u00A0Acquireなどで保存してください。",
     onWindows: "Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
     disconnect: "接続を解除",
     firmware: (version: string) => `ファームウェア ${version}`,
@@ -310,25 +315,42 @@ export const ja = {
     slots: "カスタム登録 C1〜C7",
     noName: "名前なし",
     now: (slot: string) => `今の${slot}`,
+    saved: (slot: string) => `バックアップの${slot}`,
     nameLabel: "カメラでの登録名",
     nameHint: "半角の英数字と記号で25文字まで",
     nameBad: (characters: string) => `使えない文字が含まれています: ${characters}`,
     nameEmpty: "登録名を入力してください",
     put: (slot: string) => `${slot}に登録`,
     rename: (slot: string) => `${slot}の登録名だけを変更`,
+    newName: (slot: string) => `${slot}の新しい登録名`,
+    renameCancel: "キャンセル",
+    renameDo: "登録名を変更",
+    putCaution: (slot: string) =>
+      `カメラで${slot}に設定を保存したことがない場合は、先にカメラで保存してください。このまま続けると画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
     take: (slot: string) => `${slot}の設定を新しいレシピとして保存`,
     taken: (name: string) => `「${name}」を新しいレシピとして保存しました`,
     unknownValues: (names: string) =>
       `カメラの${names}に、このアプリが対応していない値が設定されています。プレビューとレシピでは、標準の値に置き換えられます。`,
     drAuto:
-      "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
+      "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを、次のどれかに変更してください。",
+    drTo: (value: string) => `ダイナミックレンジを${value}に変更`,
+    tooOld: (sim: string) =>
+      `${sim}の登録には、カメラのファームウェア4.00以降が必要です。ファームウェアを更新するか、別のフィルムシミュレーションを選択してください。`,
     drLocked: (slot: string) =>
-      `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更し、接続し直してください。`,
+      `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更して${slot}に保存し、接続し直してください。`,
     locked: (slot: string, names: string) =>
       `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラでこの設定を別の値に変更して${slot}に保存し、接続し直してください。`,
     cannotPut: (slot: string) => `${slot}に登録できません`,
-    unwritableValues: (names: string) =>
-      `バックアップの${names}には、このアプリで登録できない値が入っています。カメラで設定してください。`,
+    /** 書きかけの登録を戻すと、今の値が失われるとき */
+    losesNow: (slot: string, names: string) =>
+      `変更前の設定に戻すと、${slot}の今の設定のうち、次のものはこのアプリでは元に戻せなくなります: ${names}`,
+    /** バックアップに戻せないわけ */
+    unwritableDr: (slot: string) =>
+      `${slot}のダイナミックレンジはAUTOです。このアプリではAUTOを登録できないため、${slot}をこの設定に戻せません。`,
+    unwritableValues: (slot: string, names: string) =>
+      `${slot}の${names}には、このアプリで登録できない値が入っています。そのため、${slot}をこの設定に戻せません。`,
+    drWasAuto:
+      "変更前のダイナミックレンジはAUTOです。このアプリではAUTOを登録できないため、カメラでAUTOに設定してください。",
     notRestored: (slot: string) => `${slot}をバックアップの設定に戻せません`,
     unwritableName: (name: string) =>
       `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変更されていません。`,
@@ -345,14 +367,16 @@ export const ja = {
     firstBody: (slot: string) =>
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
     firstCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わる可能性があります。`,
+      `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
+    firstElsewhere: (slot: string, names: string) =>
+      `${slot}には、このアプリでは登録できない値があります（${names}）。別の登録先でテストしてください。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました",
     writing: {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
       renamed: (slot: string) => `${slot}の登録名を変更中です。`,
-      restored: (slot: string) => `${slot}の設定を戻しています。`,
+      restored: (slot: string) => `${slot}の設定を復元中です。`,
     },
     keepCable: "USBケーブルを抜かないでください。",
     backingUp: "C1〜C7をバックアップ中",
@@ -369,22 +393,40 @@ export const ja = {
     undone: {
       all: (slot: string) => `${slot}を変更前の設定に戻しました`,
       name: (slot: string) => `${slot}の登録名を元に戻しました`,
+      restore: (slot: string) => `${slot}の復元を取り消しました`,
     },
     restored: (slot: string) => `${slot}をバックアップの設定に戻しました`,
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
     undoRestore: (slot: string) => `${slot}の復元を取り消す`,
     decideFirst: (slot: string) =>
       `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
+    decideFirstOther: (slot: string) =>
+      `ほかの登録先への書き込みで、${slot}の設定が変わったままです。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
+    /** ほかの登録先の設定。後ろに「も変わりました」が続く */
+    settingsOf: (slot: string, names: string) => `${slot}の${names}`,
+    strayed:
+      "書き込んでいない登録先の設定が変わったため、今は登録できません。変わった設定を元に戻してから接続し直し、もう一度登録テストを実行してください。",
+    testFailed: (slot: string) =>
+      `登録テストに失敗したため、${slot}には登録できません。${slot}を変更前の設定に戻してからテストし直すか、別の登録先でテストしてください。`,
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
-    mismatchRestored: (slot: string) => `${slot}に、変更前に戻らなかった設定があります`,
-    leftBody: (names: string) => `戻らなかった設定: ${names}`,
-    mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}の設定も変わりました`,
+    mismatchRestored: (slot: string) => `${slot}の一部の設定が、変更前の値に戻っていません`,
+    mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}も変わりました`,
+    mismatchOnlyOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}が変わりました。`,
     matched: (slot: string) => `${slot}の設定は、書き込んだ内容と一致しています。`,
-    mismatchBody: (names: string) => `一致しなかった設定: ${names}`,
-    mismatchOnCamera: (names: string) => `${names}は、このアプリでは変更できません。カメラで設定してください。`,
-    mismatchElsewhere: (slots: string) => `この書き込みで、${slots}の設定も変わりました。`,
+    checkFailed: (slot: string) => `${slot}の登録テストに失敗しました`,
+    mismatchBody: {
+      written: (names: string) => `書き込んだ内容と一致しない設定: ${names}`,
+      checked: (names: string) => `テストの前後で変わった設定: ${names}`,
+      restored: (names: string) => `戻らなかった設定: ${names}`,
+    },
+    mismatchOnCamera: (slot: string, names: string) => `${slot}の${names}は、このアプリでは元に戻せません。`,
+    originalValues: (values: string) => `カメラで、変更前の値（${values}）に設定してください。`,
+    originalUnknown: "変更前の値を表示できないため、カメラで設定を確認してください。",
+    changedOnCamera: (slot: string, names: string) => `${slot}の${names}が変わりました`,
+    othersMatched: (slot: string) => `${slot}のほかの設定は、書き込んだ内容と一致しています。`,
+    mismatchElsewhere: (slots: string) => `この書き込みで、${slots}も変わりました。`,
     interrupted: {
       written: (slot: string) => `${slot}への登録が中断されました`,
       checked: (slot: string) => `${slot}の登録テストが中断されました`,
@@ -398,13 +440,15 @@ export const ja = {
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前の設定はバックアップにあります。`,
     refusedSetting: (name: string) => `カメラが「${name}」の設定を受け付けませんでした。`,
     refusedAdvice:
-      "カメラのドライブモードが1コマ撮影ではない場合は、元に戻したあとに1コマ撮影に変更して、もう一度試してください。",
+      "カメラのドライブモードが1コマ撮影ではない場合は、先に1コマ撮影に変更してください。元に戻したあと、もう一度試してください。",
+    refusedSim: "もう一度試しても受け付けられない場合は、別のフィルムシミュレーションを選択してください。",
+    refusedTest: "もう一度試しても受け付けられない場合は、別の登録先でテストしてください。",
     refusedAgain: (slot: string) =>
       `カメラのドライブモードが1コマ撮影ではない場合は、1コマ撮影に変更してから、もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻せない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,
     takePrevious: "変更前の設定をレシピとして保存",
-    restoreNow: "下のボタンで元に戻せます。",
+    restoreNow: (button: string) => `「${button}」を押すと、元に戻せます。`,
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
-    pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
+    pendingLater: (when: string, _slot: string) => `X-\u2060T5を接続すると、${when}のバックアップの設定に戻せます。`,
     pendingLost: (slot: string) =>
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前のバックアップが見つからないため、このアプリでは元に戻せません。カメラで${slot}の設定を確認してください。`,
     pendingTitles: {
@@ -414,8 +458,9 @@ export const ja = {
           ? `${target}への書き込みで変わった${slot}の設定が、まだ元に戻っていません`
           : `${slot}の設定が変わったまま、まだ元に戻っていません`,
     },
-    pendingBody: (when: string) => `${when}のバックアップに戻せます。`,
-    pendingEarlier: (when: string) => `${when}に接続していたX-\u2060T5であれば、そのときのバックアップに戻せます。`,
+    pendingBody: (when: string, _slot: string) => `${when}のバックアップの設定に戻せます。`,
+    pendingEarlier: (when: string, slot: string) =>
+      `今接続しているX-\u2060T5が、${when}に接続していたものと同じなら、そのときのバックアップの設定に戻せます。別のX-\u2060T5の場合は、「${slot}を今の設定のままにする」を選択してください。`,
     otherCamera:
       "接続しているカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
     ignore: (slot: string) => `${slot}を今の設定のままにする`,
@@ -426,7 +471,7 @@ export const ja = {
     pick: "登録先を選択してください",
     backups: "バックアップ",
     backupsHint: "カメラの設定を変更する前の、C1〜C7の設定です。このブラウザに保存されています。",
-    backupsHintSimulated: "模擬カメラのバックアップです。このページを閉じると消えます。",
+    backupsHintSimulated: "練習用カメラのバックアップです。このページを閉じると消えます。",
     backupReasons: {
       written: (slot: string, name: string) => `${slot}に「${name}」を登録する前`,
       restored: (slot: string) => `${slot}の設定を戻す前`,
@@ -435,18 +480,23 @@ export const ja = {
     },
     half: (slot: string) => `${slot}の変更に失敗した直後の設定です`,
     fromFile: "ファイルから読み込み",
-    noBackups: "カメラに登録する前に、自動で保存されます。",
-    downloadBackup: "ファイルに保存",
+    noBackups: "カメラに書き込む前に、C1〜C7の設定が自動でバックアップされます。",
+    downloadBackup: "ファイルに書き出す",
     removeBackup: "削除",
+    backupRemoveFailed: "バックアップを削除できませんでした。ページを開き直して、もう一度試してください。",
     backupRemoved: "バックアップを1つ削除しました",
     loadBackup: "ファイルから読み込む",
     badBackup: (file: string) =>
       `「${file}」を読み込めません。X-\u2060T5 Recipe Studioで保存したバックアップを選択してください。`,
+    backupLoaded: "バックアップを読み込みました",
+    backupKnown: "このバックアップは、すでに一覧にあります",
     backupInUse: "このバックアップは、カメラの設定を元に戻すために必要なため、削除できません。",
     otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
-    simulatedBackup: "模擬カメラのバックアップです。模擬カメラに接続しているときだけ読み込めます。",
-    restoreSlot: "戻す登録先",
+    simulatedBackup: "練習用カメラのバックアップです。練習用カメラに接続しているときだけ読み込めます。",
+    restoreSlot: "設定を戻す登録先",
     restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",
+    restoreNeedsPractice: (button: string) =>
+      `このバックアップの設定に戻すには、「${button}」を押して、練習用カメラに接続してください。`,
     restoreNeedsTest:
       "カメラの設定を戻すには、登録テストが必要です。上の一覧でC1〜C7のどれかを選んで、テストを実行してください。",
     restoreFrom: (slot: string) => `${slot}をこの設定に戻す`,
@@ -454,7 +504,9 @@ export const ja = {
     developHint:
       "表示中のRAFをX-\u2060T5で現像し、近似プレビューと並べて比較できます。RAFはUSBでX-\u2060T5に送信されます。",
     developNeedsRaf: "X-\u2060T5で撮影したRAFを読み込むと使えます。",
-    developNeedsCamera: "模擬カメラでは使えません。X-\u2060T5を接続すると使えます。",
+    developForbidden:
+      "カメラで現像できません。X-\u2060T5での動作が未確認の設定が含まれているため、現像は中止されました。カメラの設定は変更されていません。",
+    developNeedsCamera: "練習用カメラでは使えません。X-\u2060T5を接続すると使えます。",
     developUnreadable: "カメラで現像した画像を表示できません。もう一度「カメラで現像」を押してください。",
     developStages: {
       sending: "RAFをカメラに送信中",
@@ -499,19 +551,19 @@ export const ja = {
       },
       {
         name: "そのほかの設定",
-        body: "実測値がないため、効果は推定です。変化の方向と強さは、カメラでの仕上がりと違うことがあります。",
+        body: "公開された実測値が見つからなかったため、効果は推定です。変化の方向と強さは、カメラでの仕上がりと違うことがあります。",
       },
       {
         name: "プレビューに反映されない設定",
-        body: "高感度ノイズ低減とスムーススキン・エフェクトです。ホワイトバランスのカスタム1〜3はAUTO、ダイナミックレンジのAUTOは100%、Dレンジ優先のAUTOは弱と同じ色で表示されます。カメラには、プレビューの色ではなく、レシピの設定が登録されます。ただし、ダイナミックレンジがAUTOのレシピは登録できず、モノクロームカラーは登録されません。",
+        body: "高感度ノイズ低減とスムーススキン・エフェクトです。また、次の値は、別の値と同じ色で表示されます。ホワイトバランスの「カスタム1〜3」は「AUTO」と、ダイナミックレンジの「AUTO」は「100%」と、Dレンジ優先の「AUTO」は「弱」と同じです。カメラには、プレビューの色ではなく、レシピの設定が登録されます。ただし、ダイナミックレンジがAUTOのレシピは登録できず、モノクロームカラーは登録されません。",
       },
       {
         name: "RAF",
-        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。ホワイトバランスがAUTOのときは、撮影時の設定に関係なく、カメラがRAFに記録したAUTOの値で表示されます。",
+        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。ホワイトバランスがAUTOのときは、カメラがRAFに記録したAUTOの値で表示されます。その値が記録されていないRAFは、撮影時のホワイトバランスで表示されます。",
       },
       {
         name: "JPEGなどの画像ファイル",
-        body: "PROVIA/スタンダードを使い、昼の光（5300 K）の下で撮影した写真として扱われます。ほかのフィルムシミュレーションで撮影した写真では、その色にレシピの色が重なります。電球などの下で撮影した写真では、ホワイトバランスの効果がカメラと違います。",
+        body: "FUJIFILMのカメラで撮影したJPEGは、記録されているフィルムシミュレーションの色を取り除いてから、レシピが適用されます。フィルムシミュレーションの記録がない画像は、PROVIA/スタンダードで撮影した写真として扱われます。色は推定で、ハイライトやカラーなど、撮影時のほかの設定は取り除かれません。モノクロの画像に、色は付きません。どの画像も、昼の光（5300 K）の下で撮影した写真として扱われます。電球などの下で撮影した写真では、ホワイトバランスの効果がカメラと違います。",
       },
       {
         name: "大きな写真",
@@ -524,6 +576,7 @@ export const ja = {
     ],
     privacy: "写真とレシピは、このブラウザの中に保存されます。外部のサーバーには送信されません。",
     credit: "サンプル写真: Google「HDR+ dataset」（CC BY-SA 4.0）のRAWを加工したものです。",
+    licenses: "使用しているソフトウェアと素材のライセンス",
     trademark:
       "FUJIFILMとは関係のない個人制作のアプリです。フィルムシミュレーション名は富士フイルム株式会社の商標です。",
   },
@@ -531,7 +584,7 @@ export const ja = {
     title: "キーボード操作",
     items: {
       views: "レシピ / 編集 / 写真",
-      photo: "前の写真 / 次の写真",
+      photo: "編集の画面で、前の写真 / 次の写真",
       recipe: "前のレシピ / 次のレシピ",
       sims: "フィルムシミュレーションを並べて比較",
       compare: "元の写真と比較",
@@ -546,7 +599,7 @@ export const ja = {
   },
   common: { close: "閉じる", dismiss: "メッセージを閉じる", starting: "準備中" },
   fatal: {
-    webgl: "WebGL 2を使用できないため、写真を表示できません",
+    webgl: "写真を表示できません",
     webglBody:
       "Chromeの設定の「システム」で「グラフィック アクセラレーションが使用可能な場合は使用する」をオンにして、このページを開き直してください。",
     film: "色のデータを読み込めませんでした",
@@ -567,16 +620,16 @@ export const ja = {
   presets: {
     standard: "標準",
     westSun: "夕方の暖かい光",
-    dryTown: "くすんだ色の街",
-    beech: "深い緑の森",
-    ridge: "鮮やかな山",
+    dryTown: "くすんだ色",
+    beech: "深い緑",
+    ridge: "鮮やかな色",
     album: "色あせたプリント",
-    skin: "やわらかい肌",
+    skin: "やわらかい肌色",
     matinee: "映画のような色",
-    firstSnow: "青白い雪景色",
-    lastTrain: "青い夜の街",
-    counter: "温かい料理",
-    harbor: "曇りの海辺",
+    firstSnow: "青白い色",
+    lastTrain: "夜の深い青",
+    counter: "料理向けの暖かい色",
+    harbor: "曇りの日の渋い色",
     blackForest: "コントラストの強いモノクロ",
     softMono: "やわらかいモノクロ",
     newsprint: "粒子の粗いモノクロ",

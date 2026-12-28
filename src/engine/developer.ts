@@ -1,7 +1,7 @@
 import { SIMS } from "../recipe/settings.ts";
 import type { Sim } from "../recipe/settings.ts";
 import { fromHalf, halfTable } from "../photo/pixels.ts";
-import type { Pixels, RawPixels } from "../photo/pixels.ts";
+import type { FinishedPixels, Pixels, RawPixels } from "../photo/pixels.ts";
 import { GRID, filmTable } from "./film.ts";
 import type { Film, FilmTables } from "./film.ts";
 import type { Look } from "./look.ts";
@@ -40,7 +40,9 @@ export interface Photo {
 }
 
 const BASE = 96;
-const NOISE = 256;
+const NOISE = 512;
+/** 粒の丸み（粒の画像の画素） */
+const GRAIN_BLUR = 1.1;
 
 function must<T>(value: T | null, what: string): T {
   if (value === null) {
@@ -60,7 +62,7 @@ export class Developer {
   readonly #films = new Map<Sim, WebGLTexture>();
   readonly #grain: WebGLTexture;
   readonly #empty: WebGLVertexArrayObject;
-  #inverse: WebGLTexture | null = null;
+  readonly #inverses = new Map<Sim, WebGLTexture>();
 
   constructor(canvas: HTMLCanvasElement, { tables, inverse }: Film) {
     this.canvas = canvas;
@@ -171,22 +173,22 @@ export class Developer {
       return seed / 2 ** 32;
     };
     const white = Float32Array.from({ length: NOISE * NOISE }, () => random() + random() + random() - 1.5);
-    const data = new Uint8Array(NOISE * NOISE);
-    for (let y = 0; y < NOISE; y++) {
-      for (let x = 0; x < NOISE; x++) {
+    // 1 粒を何画素かに分けておく。引きのばして描いても、画素の格子が見えない
+    const weights = [-3, -2, -1, 0, 1, 2, 3].map((d) => [d, Math.exp(-(d * d) / (2 * GRAIN_BLUR ** 2))] as const);
+    const energy = Math.sqrt(weights.reduce((sum, [, weight]) => sum + weight * weight, 0));
+    const blur = (from: Float32Array, stepX: number, stepY: number) =>
+      from.map((_, i) => {
+        const x = i % NOISE;
+        const y = (i - x) / NOISE;
         let sum = 0;
-        for (const [dx, dy, weight] of [
-          [0, 0, 0.7],
-          [1, 0, 0.25],
-          [0, 1, 0.25],
-          [NOISE - 1, 0, 0.25],
-          [0, NOISE - 1, 0.25],
-        ] as const) {
-          sum += weight * (white[((y + dy) % NOISE) * NOISE + ((x + dx) % NOISE)] ?? 0);
+        for (const [d, weight] of weights) {
+          sum += weight * (from[((y + d * stepY + NOISE) % NOISE) * NOISE + ((x + d * stepX + NOISE) % NOISE)] ?? 0);
         }
-        data[y * NOISE + x] = Math.round(Math.min(1, Math.max(0, 0.5 + sum * 0.42)) * 255);
-      }
-    }
+        return sum / energy;
+      });
+    const data = Uint8Array.from(blur(blur(white, 1, 0), 0, 1), (value) =>
+      Math.round(Math.min(1, Math.max(0, 0.5 + value * 0.33)) * 255),
+    );
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, NOISE, NOISE, 0, gl.RED, gl.UNSIGNED_BYTE, data);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
@@ -205,7 +207,7 @@ export class Developer {
       small = pixels;
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      small = this.#undevelop(pixels.image, texture, width, height);
+      small = this.#undevelop(pixels, texture);
     }
     const first = original ?? (pixels.kind === "finished" ? pixels.image : null);
     return {
@@ -233,9 +235,14 @@ export class Developer {
   }
 
   /** 出来上がった画像をカメラRGBへ戻して texture に入れ、縮めた写しを返す */
-  #undevelop(image: ImageBitmap, texture: WebGLTexture, width: number, height: number): RawPixels {
+  #undevelop({ image, width, height, film }: FinishedPixels, texture: WebGLTexture): RawPixels {
     const gl = this.#gl;
-    this.#inverse ??= this.#cube(this.#inverseTable);
+    const { sim, inverse: table } = film ?? { sim: "provia" as const, inverse: this.#inverseTable };
+    let inverse = this.#inverses.get(sim);
+    if (!inverse) {
+      inverse = this.#cube(table);
+      this.#inverses.set(sim, inverse);
+    }
     const program = this.#program(UNDEVELOP);
     const picture = this.#picture(image);
     const target = gl.createFramebuffer();
@@ -246,10 +253,10 @@ export class Developer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, picture);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_3D, this.#inverse);
-    const provia = this.#film(0);
+    gl.bindTexture(gl.TEXTURE_3D, inverse);
+    const forward = this.#film(SIMS.indexOf(sim));
     gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_3D, provia);
+    gl.bindTexture(gl.TEXTURE_3D, forward);
     gl.uniform1i(gl.getUniformLocation(program, "u_photo"), 0);
     gl.uniform1i(gl.getUniformLocation(program, "u_inverse"), 1);
     gl.uniform1i(gl.getUniformLocation(program, "u_film"), 3);
@@ -449,13 +456,17 @@ export class Developer {
     return result;
   }
 
-  /** 写真の中で、ピントが合っていて細部の多い場所。左上を (0, 0)、右下を (1, 1) とする */
-  detail(photo: Photo, look: Look): [number, number] {
+  /**
+   * 写真の中で、差の見えやすい場所。左上を (0, 0)、右下を (1, 1) とする。
+   * 細部の差はピントが合った細かい模様で、粒の差は模様の少ない中間の明るさで見える
+   */
+  closeUp(photo: Photo, look: Look, wanted: "detail" | "plain"): [number, number] {
     const width = Math.min(1500, photo.width);
     const { pixels, height } = this.#measure(photo, look, width);
     const across = 24;
     const down = Math.max(1, Math.round((across * height) / width));
     const energy = new Float64Array(across * down);
+    const light = new Float64Array(across * down);
     const green = (x: number, y: number) => pixels[(y * width + x) * 4 + 1] ?? 0;
     for (let y = 1; y < height - 1; y++) {
       for (let x = 1; x < width - 1; x++) {
@@ -464,13 +475,28 @@ export class Developer {
         // 白や黒につぶれた場所の強い縁 1 本より、細かい模様が続く場所を選ぶ
         const fine = Math.min(40, Math.abs(edge));
         energy[tile] = (energy[tile] ?? 0) + fine;
+        light[tile] = (light[tile] ?? 0) + green(x, y);
       }
     }
-    let best = 0;
+    const area = (width * height) / (across * down);
+    /** まわりの 8 マスも含めた平均 */
+    const around = (list: Float64Array, row: number, column: number) => {
+      let sum = 0;
+      for (let y = row - 1; y <= row + 1; y++) {
+        for (let x = column - 1; x <= column + 1; x++) {
+          sum += list[y * across + x] ?? 0;
+        }
+      }
+      return sum / 9 / area;
+    };
+    let best = -Infinity;
     let at: [number, number] = [0.5, 0.5];
     for (let row = 1; row < down - 1; row++) {
       for (let column = 1; column < across - 1; column++) {
-        const value = energy[row * across + column] ?? 0;
+        const value =
+          wanted === "detail"
+            ? (energy[row * across + column] ?? 0)
+            : -around(energy, row, column) - Math.abs(around(light, row, column) - 120) / 8;
         if (value > best) {
           best = value;
           at = [(column + 0.5) / across, 1 - (row + 0.5) / down];

@@ -10,7 +10,7 @@
 
 ## 次にすること
 
-- 審査の続き。結果は [REVIEWS.md](REVIEWS.md) にあります。
+- 審査の進め方の見直し。23回目まで不合格で、結果は [REVIEWS.md](REVIEWS.md) にあります。
 - X-T5の実機での確認（NEEDS_HUMAN.md）。
 
 ## 動かし方
@@ -20,17 +20,17 @@ pnpm install
 pnpm run dev --port 5199 --host 127.0.0.1
 pnpm run check
 pnpm test
-node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、RAFの読み込みも確かめる
+node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、実際のRAFでも確かめる
 ```
 
-`tests/walk.mjs` は、開発サーバーを先に起動して使います。`node tests/walk.mjs カメラ` のように、項目名の一部で絞れます。
+`tests/walk.mjs` は、開発サーバーを先に起動して使います。`pnpm run walk` なら、サーバーの起動も含めてすべて実行します。GitHubでは、PRを作ったときと公開する前に実行されます。`node tests/walk.mjs カメラ` のように、項目名の一部で絞れます。
 
 ## ファイルの場所
 
 - `src/recipe/` レシピの型、JSON、リンク、付属レシピ、設定ごとの値
 - `src/engine/` 現像（WebGL 2のシェーダーと色の表）
 - `src/photo/` 写真とRAFの読み込み
-- `src/camera/` USBの通信、書き込みの制限、模擬カメラ
+- `src/camera/` USBの通信、書き込みの制限、練習用カメラ
 - `src/store/` 画面が使う状態と保存
 - `src/ui/` 画面
 - `src/text/` 日本語と英語の文言

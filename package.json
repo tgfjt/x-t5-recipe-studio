@@ -9,6 +9,7 @@
     "preview": "vp preview",
     "check": "vp check && svelte-check --tsconfig ./tsconfig.svelte.json --fail-on-warnings",
     "test": "vp test run",
+    "walk": "sh tests/walk.sh",
     "lint": "vp lint",
     "format": "vp fmt",
     "postinstall": "void prepare"

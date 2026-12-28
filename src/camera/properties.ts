@@ -292,6 +292,8 @@ export type SlotProp = SettingProp | "name";
 export interface Difference {
   slot: number;
   prop: SlotProp;
+  /** あるはずだった値。名前の違いには付けない */
+  expected?: number;
 }
 
 export function compareSlot(expected: Slot, seen: Slot): Array<Difference> {
@@ -304,7 +306,7 @@ export function compareSlot(expected: Slot, seen: Slot): Array<Difference> {
       continue;
     }
     if (!sameValue(prop, expected.values[prop], seen.values[prop])) {
-      result.push({ slot: seen.number, prop });
+      result.push({ slot: seen.number, prop, expected: expected.values[prop] });
     }
   }
   return result;

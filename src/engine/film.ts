@@ -26,11 +26,14 @@ async function loadWords(url: string, count: number): Promise<Uint16Array> {
 }
 
 export async function loadTables(): Promise<FilmTables> {
-  return loadWords("/film/x100vi.bin", SIMS.length * CELLS * 3);
+  return loadWords(`${import.meta.env.BASE_URL}film/x100vi.bin`, SIMS.length * CELLS * 3);
 }
 
 export async function loadFilm(): Promise<Film> {
-  const [tables, inverse] = await Promise.all([loadTables(), loadWords("/film/provia-inverse.bin", CELLS * 3)]);
+  const [tables, inverse] = await Promise.all([
+    loadTables(),
+    loadWords(`${import.meta.env.BASE_URL}film/provia-inverse.bin`, CELLS * 3),
+  ]);
   return { tables, inverse };
 }
 

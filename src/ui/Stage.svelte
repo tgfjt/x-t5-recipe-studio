@@ -11,6 +11,7 @@
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import type { Pixels } from "../photo/pixels.ts";
+  import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { Stage } from "./stage.ts";
   import type { Cell, Layout } from "./stage.ts";
@@ -181,7 +182,8 @@
     if (choices && boxes && photo) {
       const entry = photos.current;
       const cells = choices.steps.map(({ settings }) => cell(settings, entry));
-      const at = choices.closeUp ? developer.detail(photo, lookOf(DEFAULTS, entry.kelvin)) : null;
+      const wanted = choices.key === "grain" ? "plain" : "detail";
+      const at = choices.closeUp ? developer.closeUp(photo, lookOf(DEFAULTS, entry.kelvin), wanted) : null;
       engine.tiles({ cells, boxes, at }, choices.current);
       last = choices;
     } else if (!choices && last) {
@@ -216,7 +218,8 @@
   // ── 2 つに分けて比べる
 
   let dividerAt = $state(50);
-  let paired = false;
+  /** 2 つに分けている Stage。描画が作り直されると、別のものになる */
+  let paired: Stage | null = null;
   $effect(() => {
     const engine = stage;
     const { pair } = ui;
@@ -224,12 +227,14 @@
       return;
     }
     if (pair) {
-      engine.pair(cell(pair.left, photos.current), paired ? engine.divider : 0.5);
+      const right = pair.right ? cell(pair.right, photos.current) : null;
+      const kept = paired === engine ? engine.divider : untrack(() => dividerAt) / 100;
+      engine.pair(cell(pair.left, photos.current), right, paired ? kept : 0.5);
       dividerAt = Math.round(engine.divider * 100);
-      paired = true;
+      paired = engine;
     } else if (paired) {
       engine.endPair();
-      paired = false;
+      paired = null;
     }
   });
 
@@ -428,6 +433,18 @@
     <p class="side reduced">{t.photo.reduced}</p>
   {/if}
 
+  {#if phase === "loading" && !ui.choices && layout}
+    {const { frame } = $derived(layout)}
+    <p
+      class="side waiting"
+      role="status"
+      style:left="{frame.x + 10}px"
+      style:bottom="{room.height - frame.y - frame.height + 10}px"
+    >
+      {photos.current.kind === "raf" ? t.photo.loadingRaf : t.photo.loading}
+    </p>
+  {/if}
+
   {#if phase === "failed"}
     <div class="failed" role="alert">
       {#if photos.current.kind === "sample"}
@@ -518,6 +535,15 @@
     pointer-events: none;
     background: rgb(0 0 0 / 66%);
     border-radius: 5px;
+  }
+  /* すぐに出る写真では、文をちらつかせない */
+  .waiting {
+    animation: appear 0.01s 0.4s both;
+  }
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
   }
   .reduced {
     bottom: 10px;
