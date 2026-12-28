@@ -8,8 +8,8 @@ import { isGrid, valuesOf } from "../recipe/values.ts";
 import type { RowKey, Step } from "../recipe/values.ts";
 import { camera } from "../store/camera.svelte.ts";
 import { photos } from "../store/photos.svelte.ts";
-import { recipes } from "../store/recipes.svelte.ts";
-import { i18n, remember, remembered } from "../text/i18n.svelte.ts";
+import { presetOf, recipes } from "../store/recipes.svelte.ts";
+import { TEXTS, i18n, remember, remembered } from "../text/i18n.svelte.ts";
 
 const VISITED = "test-strip.visited";
 
@@ -34,6 +34,19 @@ export interface Pair {
   rightLabel: string;
 }
 
+/** 日本語と英語のどちらの名前でも探せるようにする */
+function searchNames(recipe: Recipe): Array<string> {
+  const preset = presetOf(recipe);
+  return [
+    recipe.name,
+    ...recipe.tags,
+    ...Object.values(TEXTS).flatMap(({ sims, presets, tags }) => [
+      sims[recipe.settings.sim],
+      ...(preset ? [presets[preset.id], ...preset.tags.map((tag) => tags[tag])] : []),
+    ]),
+  ];
+}
+
 class Ui {
   view: View = $state("recipes");
   /** 初めて開いたときだけ、最初の画面に使い方を 1 行出す。レシピを 1 つ開いたら終わり */
@@ -52,15 +65,17 @@ class Ui {
   filter: LibraryFilter = $state("all");
   tag: string = $state("");
 
+  /** まだ保存していないレシピも含めた一覧 */
+  readonly all: Array<Recipe> = $derived([...recipes.unsaved, ...recipes.all]);
   readonly shown: Array<Recipe> = $derived(
-    recipes.all.filter(
+    this.all.filter(
       (recipe) =>
         (this.filter === "all" ||
           (this.filter === "favorites" && recipe.favorite) ||
           (this.filter === "mine" && !recipe.builtIn) ||
           (this.filter === "builtIn" && recipe.builtIn)) &&
         (this.tag === "" || recipe.tags.includes(this.tag)) &&
-        matches(recipe, this.words, i18n.t.sims[recipe.settings.sim]),
+        matches(searchNames(recipe), this.words),
     ),
   );
   readonly allTags: Array<string> = $derived([...new Set(recipes.all.flatMap(({ tags }) => tags))]);
@@ -158,9 +173,21 @@ class Ui {
     this.endChoosing();
   }
 
+  /** 一覧に出す名前と設定。保存していない編集があれば、その内容で出す */
+  look(recipe: Recipe): { name: string; settings: Settings } {
+    const { t } = i18n;
+    const edits = recipes.editsOf(recipe);
+    if (recipes.unsaved.some(({ id }) => id === recipe.id)) {
+      return { name: t.recipe.unsaved(recipe.name), settings: recipe.settings };
+    }
+    return edits
+      ? { name: t.recipe.edited(edits.name ?? recipe.name), settings: edits.settings }
+      : { name: recipe.name, settings: recipe.settings };
+  }
+
   stepRecipe(direction: 1 | -1): void {
-    const at = recipes.all.findIndex(({ id }) => id === recipes.draft.source);
-    const next = at === -1 ? recipes.all[0] : recipes.all[at + direction];
+    const at = this.all.findIndex(({ id }) => id === recipes.draft.source);
+    const next = at === -1 ? this.all[0] : this.all[at + direction];
     if (next) {
       recipes.select(next);
     }

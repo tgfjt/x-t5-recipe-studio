@@ -31,7 +31,10 @@ import { recipes } from "./recipes.svelte.ts";
 export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "writing" | "developing";
 
 export type Result =
-  | { kind: Purpose; slot: number; backupId: string }
+  | { kind: "checked" | "renamed"; slot: number; backupId: string }
+  | { kind: "written"; slot: number; backupId: string; recipe: string }
+  /** undone は、この登録の直前の書きこみを取り消したとき。そうでなければ、選んだバックアップの内容に変えた */
+  | { kind: "restored"; slot: number; backupId: string; undone: boolean }
   /** others は、書いていないのに変わっていた登録 */
   | { kind: "mismatch"; slot: number; backupId: string; props: Array<SlotProp>; others: Array<number> }
   | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem }
@@ -59,8 +62,9 @@ class CameraStore {
   readonly slot: SlotView | null = $derived(this.slots.find(({ number }) => number === this.selected) ?? null);
   problem: CameraProblem | null = $state(null);
   result: Result | null = $state(null);
-  /** 書いている登録の番号 */
-  target: number | null = $state(null);
+  /** 進行中の書きこみ。recipe は、画面に出すレシピの名前 */
+  job: { kind: Purpose; slot: number; recipe: string } | null = $state(null);
+  #connectedAt = 0;
   stage: RawStage | null = $state(null);
   developed: { photo: string; image: ImageBitmap; skipped: Array<SettingProp> } | null = $state.raw(null);
   #kept: Array<StoredBackup> = $state.raw([]);
@@ -144,6 +148,7 @@ class CameraStore {
       }
       this.#camera = await Camera.identify(await openTransport(device));
       this.info = this.#camera.info;
+      this.#connectedAt = Date.now();
       if (this.info.supported) {
         await this.#read();
       }
@@ -221,13 +226,17 @@ class CameraStore {
     await Promise.all(done.map(async ({ id }) => db.remove("pending", id))).catch(() => undefined);
   }
 
-  async #write(target: Slot, restoring: boolean, purpose: Purpose): Promise<void> {
+  async #write(
+    target: Slot,
+    purpose: Purpose,
+    { recipe = "", undone = false }: { recipe?: string; undone?: boolean } = {},
+  ): Promise<void> {
     const camera = this.#camera;
     if (!camera || this.phase !== "ready") {
       return;
     }
     this.phase = "writing";
-    this.target = target.number;
+    this.job = { kind: purpose, slot: target.number, recipe };
     this.result = null;
     this.problem = null;
     this.progress = { done: 0, total: 15 };
@@ -236,7 +245,8 @@ class CameraStore {
     let backupId = "";
     try {
       const outcome = await camera.write(target, {
-        restoring,
+        restoring: purpose === "restored",
+        recovering: purpose === "restored" && wasPending,
         save: async (backup) => {
           try {
             backupId = await this.#keep(backup, { slot, kind: purpose, name: target.name });
@@ -250,7 +260,14 @@ class CameraStore {
       this.#slots = outcome.slots;
       this.phase = "ready";
       if (outcome.ok) {
-        this.result = { kind: purpose, slot, backupId };
+        const done = { slot, backupId };
+        if (purpose === "written") {
+          this.result = { kind: purpose, ...done, recipe };
+        } else if (purpose === "restored") {
+          this.result = { kind: purpose, ...done, undone };
+        } else {
+          this.result = { kind: purpose, ...done };
+        }
         // 書きかけの登録は、確かめたり名前を変えたりしても書きかけのまま
         if (!wasPending || purpose === "written" || purpose === "restored") {
           await this.#settle(slot);
@@ -284,7 +301,7 @@ class CameraStore {
         this.problem = error instanceof CameraError ? error.problem : null;
       }
     } finally {
-      this.target = null;
+      this.job = null;
     }
   }
 
@@ -312,21 +329,22 @@ class CameraStore {
 
   /** 今の内容を同じ値のまま書きもどし、変わらないことを確かめる */
   async check(slot: Slot): Promise<void> {
-    await this.#write({ number: slot.number, name: slot.name, values: slot.values }, false, "checked");
+    await this.#write({ number: slot.number, name: slot.name, values: slot.values }, "checked");
   }
 
-  async put(number: number, name: string, settings: Settings): Promise<void> {
+  /** recipe は、画面に出すレシピの名前 */
+  async put(number: number, name: string, settings: Settings, recipe: string): Promise<void> {
     if (!this.isChecked) {
       return;
     }
-    await this.#write({ number, name, values: encodeSettings(settings) }, false, "written");
+    await this.#write({ number, name, values: encodeSettings(settings) }, "written", { recipe });
   }
 
   async rename(slot: Slot, name: string): Promise<void> {
     if (!this.isChecked) {
       return;
     }
-    await this.#write({ number: slot.number, name, values: {} }, false, "renamed");
+    await this.#write({ number: slot.number, name, values: {} }, "renamed");
   }
 
   async restore(number: number, backupId: string): Promise<void> {
@@ -340,8 +358,13 @@ class CameraStore {
         this.result = { kind: "unwritable", slot: number, name: saved.name };
         return;
       }
-      await this.#write(saved, true, "restored");
+      await this.#write(saved, "restored", { undone: own });
     }
+  }
+
+  /** 接続する前に起きたこと。別のカメラをつないだ見こみがある */
+  isEarlier(backupId: string): boolean {
+    return (this.backups.find(({ id }) => id === backupId)?.takenAt ?? 0) < this.#connectedAt;
   }
 
   async ignorePending(slot: number): Promise<void> {

@@ -31,7 +31,7 @@
         {const name = $derived(photos.nameOf(entry))}
         <li style:--ratio={ratioOf(entry)}>
           <button
-            class="photo"
+            class="photo pick-photo frame"
             aria-current={entry.id === photos.current.id}
             aria-label={name}
             title={name}
@@ -108,8 +108,7 @@
     outline: 2px solid var(--track);
     outline-offset: 3px;
   }
-  .photo[aria-current="true"],
-  .photo:focus-visible {
+  .photo[aria-current="true"] {
     outline: 2px solid var(--ink);
     outline-offset: 3px;
   }

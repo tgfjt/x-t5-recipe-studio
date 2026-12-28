@@ -73,10 +73,22 @@
     event.currentTarget.blur();
     return true;
   }
+  /** 名前の欄に入力中で、まだ確定していない変更がある */
+  let typing = $state(false);
   function finishName(event: Event): void {
+    typing = false;
     const input = event.currentTarget as HTMLInputElement;
     recipes.rename(input.value);
     input.value = recipes.name;
+  }
+
+  /** 範囲の外の数は、いちばん近い値にする */
+  function finishKelvin({ currentTarget: input }: Event & { currentTarget: HTMLInputElement }): void {
+    const { min, max, step } = RANGES.kelvin;
+    if (Number.isFinite(input.valueAsNumber)) {
+      apply({ kelvin: Math.min(max, Math.max(min, Math.round(input.valueAsNumber / step) * step)) });
+    }
+    input.value = String(settings.kelvin);
   }
 
   let adding = $state(false);
@@ -133,7 +145,9 @@
         value={recipes.name}
         maxlength={NAME_MAX}
         spellcheck="false"
+        oninput={(event) => (typing = !["", recipes.name].includes(event.currentTarget.value.trim()))}
         onchange={finishName}
+        onblur={() => (typing = false)}
         onkeydown={(event) => {
           if (finishAndSave(event)) return;
           event.stopPropagation();
@@ -155,12 +169,12 @@
       <button class="icon more" popovertarget="recipe-menu" aria-label={t.recipe.menu} title={t.recipe.menu}>
         <Icon name="more" />
       </button>
-      <div id="recipe-menu" popover bind:this={menu}>
+      <div id="recipe-menu" class="actions" popover bind:this={menu}>
         <button onclick={act(() => recipes.duplicate())}>{t.recipe.duplicate}</button>
         <button onclick={act(copyLink)}>{t.recipe.share}</button>
         <button onclick={act(() => exportRecipes([currentRecipe()]))}>{t.recipe.export}</button>
         <button disabled={!source || !recipes.changed} onclick={act(() => recipes.revert())}>{t.recipe.revert}</button>
-        <button disabled={!source || source.builtIn} onclick={act(() => (source ? recipes.remove(source) : undefined))}>
+        <button disabled={source?.builtIn} onclick={act(() => (source ? recipes.remove(source) : recipes.discard()))}>
           {t.recipe.delete}
         </button>
       </div>
@@ -267,12 +281,31 @@
                 style:--zero={min < 0 ? `${(-min / (max - min)) * 100}%` : null}
                 {min}
                 {max}
-                step={key === "kelvin" ? 50 : step}
+                {step}
                 disabled={off}
                 value={settings[key]}
                 oninput={(event) => apply({ [key]: event.currentTarget.valueAsNumber }, key)}
               />
-              <output>{off ? "—" : valueText(key, settings, t)}</output>
+              {#if key === "kelvin"}
+                <span class="number">
+                  <input
+                    type="number"
+                    aria-labelledby="label-kelvin"
+                    {min}
+                    {max}
+                    {step}
+                    value={settings.kelvin}
+                    onchange={finishKelvin}
+                    onkeydown={(event) => {
+                      if (finishAndSave(event)) return;
+                      event.stopPropagation();
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                  />K
+                </span>
+              {:else}
+                <output>{off ? "—" : valueText(key, settings, t)}</output>
+              {/if}
             {:else}
               {const name = $derived(key as SegmentKey)}
               <div class="segments" role="radiogroup" aria-labelledby="label-{key}">
@@ -318,7 +351,7 @@
     >
       <Icon name="redo" />
     </button>
-    <button class="plain" title={KEY_NAMES.save} disabled={!recipes.changed} onclick={() => recipes.save()}>
+    <button class="plain" title={KEY_NAMES.save} disabled={!recipes.changed && !typing} onclick={() => recipes.save()}>
       {t.recipe.save}
     </button>
     <button class="primary" onclick={() => ui.openCamera()}>{t.camera.register}</button>
@@ -361,23 +394,7 @@
     anchor-name: --recipe-menu;
   }
   #recipe-menu {
-    top: anchor(bottom);
-    right: anchor(right);
-    min-width: 190px;
-    padding: 5px;
     position-anchor: --recipe-menu;
-  }
-  #recipe-menu button {
-    display: block;
-    width: 100%;
-    padding: 6px 12px;
-    border-radius: 6px;
-  }
-  #recipe-menu button:disabled {
-    color: #a0a0a0;
-  }
-  #recipe-menu button:not(:disabled):hover {
-    background: var(--fill);
   }
   .tags {
     display: flex;
@@ -504,8 +521,26 @@
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
-  .row:has(#label-kelvin) output {
-    width: 58px;
+  .number {
+    width: 64px;
+    font-weight: 500;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .number input {
+    width: 48px;
+    height: 26px;
+    padding: 0 5px;
+    margin-right: 4px;
+    text-align: right;
+    appearance: textfield;
+    background: var(--fill);
+    border: 0;
+    border-radius: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .number input::-webkit-inner-spin-button {
+    display: none;
   }
   .row select {
     height: 28px;

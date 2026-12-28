@@ -182,9 +182,15 @@ export class Camera {
    */
   async write(
     target: Slot,
-    options: { restoring: boolean; save: (backup: Backup) => Promise<void>; progress?: Progress },
+    options: {
+      restoring: boolean;
+      /** 書きかけの登録を戻すとき。元に戻せない値が入っていても止めない */
+      recovering?: boolean;
+      save: (backup: Backup) => Promise<void>;
+      progress?: Progress;
+    },
   ): Promise<WriteOutcome> {
-    const { restoring, save, progress } = options;
+    const { restoring, recovering = false, save, progress } = options;
     if (!isCameraName(target.name)) {
       throw new CameraError("forbidden", "name");
     }
@@ -196,9 +202,8 @@ export class Camera {
         throw new CameraError("forbidden", `C${target.number}`);
       }
       const steps = planWrites(target.values, current.values, restoring);
-      // 復元は、書きかけの状態から抜けるためのものなので止めない
-      const lost = restoring ? [] : unrestorable(current.values);
-      const nameLost = !restoring && !isCameraName(current.name);
+      const lost = recovering ? [] : unrestorable(current.values);
+      const nameLost = !recovering && !isCameraName(current.name);
       // Dレンジ優先を切りかえると、読めないまま DR の AUTO が失われるおそれがある
       const { priority } = target.values;
       const rangeLost = lost.includes("dr") && priority !== undefined && priority !== current.values.priority;

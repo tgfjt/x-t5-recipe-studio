@@ -102,7 +102,7 @@ function reduce(image: { width: number; height: number; colors: number; data: Ui
       data[to + 3] = one;
     }
   }
-  return { kind: "camera", width, height, data };
+  return { kind: "camera", width, height, sourceWidth: w, data };
 }
 
 /**

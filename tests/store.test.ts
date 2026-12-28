@@ -15,6 +15,13 @@ beforeEach(async () => {
   for (const { id } of await db.all("recipes")) await db.remove("recipes", id);
   for (const { id } of await db.all("marks")) await db.remove("marks", id);
   await recipes.refresh();
+  for (const recipe of [...recipes.unsaved, ...recipes.all]) {
+    if (recipes.editsOf(recipe) || recipes.unsaved.includes(recipe)) {
+      recipes.select(recipe);
+      if (recipes.source) recipes.revert();
+      else recipes.discard();
+    }
+  }
   const standard = recipes.all.find(({ id }) => id === "built-in:standard");
   if (standard) recipes.select(standard);
 });
@@ -147,8 +154,7 @@ describe("レシピの管理", () => {
 
   it("次の編集をしたら、前の編集を戻す知らせは消える", () => {
     recipes.set({ ...DEFAULTS, color: 4 });
-    const other = recipes.all.find(({ id }) => id === "built-in:ridge");
-    if (other) recipes.select(other);
+    recipes.revert();
     expect(notices.current?.action).toBeDefined();
     recipes.set({ ...recipes.settings, shadow: 1 });
     expect(notices.current).toBeNull();
@@ -167,13 +173,56 @@ describe("レシピの管理", () => {
     expect(recipes.settings).toMatchObject({ color: 2, shadow: 1 });
   });
 
-  it("保存していない変更があるまま別のレシピを選んでも、知らせから戻せる", () => {
+  it("別のレシピを選んでも、保存していない編集はレシピごとに残る。保存すると消える", async () => {
+    const [standard, ridge] = ["built-in:standard", "built-in:ridge"].map((id) =>
+      recipes.all.find((recipe) => recipe.id === id),
+    );
+    if (!standard || !ridge) throw new Error("付属レシピがない");
     recipes.set({ ...DEFAULTS, color: 4 });
-    const other = recipes.all.find(({ id }) => id === "built-in:ridge");
-    if (other) recipes.select(other);
+    recipes.select(ridge);
     expect(recipes.settings.sim).toBe("velvia");
-    notices.current?.action?.run();
+    expect(recipes.editsOf(standard)?.settings.color).toBe(4);
+    recipes.set({ ...recipes.settings, shadow: 3 });
+    recipes.select(standard);
     expect(recipes.settings.color).toBe(4);
+    expect(recipes.editsOf(ridge)?.settings.shadow).toBe(3);
+    await recipes.save();
+    expect(recipes.editsOf(standard)).toBeNull();
+    expect(recipes.unsaved).toEqual([]);
+  });
+
+  it("新しく作ったレシピは、保存する前に離れても一覧に残り、削除できる", () => {
+    const [standard] = recipes.all.filter(({ id }) => id === "built-in:standard");
+    if (!standard) throw new Error("付属レシピがない");
+    recipes.create();
+    recipes.select(standard);
+    expect(recipes.unsaved).toEqual([]);
+    recipes.create();
+    recipes.set({ ...recipes.settings, grain: "strong-large" });
+    recipes.select(standard);
+    const [made] = recipes.unsaved;
+    if (!made) throw new Error("一覧にない");
+    recipes.select(made);
+    expect(recipes.settings.grain).toBe("strong-large");
+    recipes.discard();
+    expect(recipes.unsaved).toEqual([]);
+    notices.current?.action?.run();
+    expect(recipes.unsaved).toHaveLength(1);
+    expect(recipes.settings.grain).toBe("strong-large");
+  });
+
+  it("削除したレシピの編集は、未保存のレシピとして残らない。取り消せば編集ごと戻る", async () => {
+    await recipes.duplicate();
+    const [item] = mine();
+    const [standard] = recipes.all.filter(({ id }) => id === "built-in:standard");
+    if (!item || !standard) throw new Error("保存されていない");
+    recipes.set({ ...recipes.settings, color: 3 });
+    recipes.select(standard);
+    await recipes.remove(item);
+    expect(recipes.unsaved).toEqual([]);
+    notices.current?.action?.run();
+    await vi.waitFor(() => expect(mine()).toHaveLength(1));
+    expect(recipes.editsOf(item)?.settings.color).toBe(3);
   });
 
   it("削除は取り消せて、データベースにも戻る", async () => {
@@ -241,7 +290,7 @@ describe("カメラへの転送", () => {
     const device = plug({ firmware: "4.31" });
     await camera.connect(false);
     expect(camera.phase).toBe("ready");
-    await camera.put(2, "TEST", DEFAULTS);
+    await camera.put(2, "TEST", DEFAULTS, "テスト");
     expect(device.writes).toHaveLength(0);
     await camera.disconnect();
   });
@@ -255,7 +304,7 @@ describe("カメラへの転送", () => {
     await camera.check(slot);
     expect(camera.result?.kind).toBe("checked");
     expect(device.slots).toEqual(before);
-    await camera.put(2, "TEST", { ...DEFAULTS, sim: "classic-neg", color: 3 });
+    await camera.put(2, "TEST", { ...DEFAULTS, sim: "classic-neg", color: 3 }, "テスト");
     expect(camera.result?.kind).toBe("written");
     expect(device.slots[1]?.name).toBe("TEST");
     expect(await db.all("backups")).toHaveLength(2);
@@ -269,7 +318,7 @@ describe("カメラへの転送", () => {
     const device = plug({ firmware: "4.32" });
     await camera.connect(false);
     vi.spyOn(db, "begin").mockRejectedValueOnce(new DOMException("full", "QuotaExceededError"));
-    await camera.put(2, "TEST", { ...DEFAULTS, color: 3 });
+    await camera.put(2, "TEST", { ...DEFAULTS, color: 3 }, "テスト");
     expect(device.writes.filter(({ data }) => data.length > 0 && camera.slots.length > 0)).toHaveLength(0);
     expect(camera.phase).toBe("ready");
     await camera.disconnect();
@@ -279,7 +328,7 @@ describe("カメラへの転送", () => {
     const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });
     const before = structuredClone(first.slots);
     await camera.connect(false);
-    await camera.put(3, "HALF", { ...DEFAULTS, sim: "velvia", color: 4, shadow: 2 });
+    await camera.put(3, "HALF", { ...DEFAULTS, sim: "velvia", color: 4, shadow: 2 }, "テスト");
     expect(camera.result?.kind).toBe("interrupted");
     expect((await db.all("pending"))[0]?.slot).toBe(3);
     const second = plug({ firmware: "4.32", slots: first.slots });
@@ -297,7 +346,7 @@ describe("カメラへの転送", () => {
     const first = plug({ firmware: "4.32", unplugAfterWrites: 6 });
     const before = structuredClone(first.slots);
     await camera.connect(false);
-    await camera.put(3, "HALF", half);
+    await camera.put(3, "HALF", half, "テスト");
     const original = camera.pending[0]?.backupId ?? "";
     const second = plug({ firmware: "4.32", slots: first.slots, unplugAfterWrites: 3 });
     await camera.connect(false);
@@ -317,7 +366,7 @@ describe("カメラへの転送", () => {
     const first = plug({ firmware: "4.32", refuse: "clarity" });
     const before = structuredClone(first.slots);
     await camera.connect(false);
-    await camera.put(3, "HALF", half);
+    await camera.put(3, "HALF", half, "テスト");
     expect(camera.phase).toBe("ready");
     expect(camera.slots[2]?.settings.sim).toBe("velvia");
     const original = camera.pending[0]?.backupId ?? "";
@@ -327,7 +376,7 @@ describe("カメラへの転送", () => {
 
     const second = plug({ firmware: "4.32", slots: first.slots });
     await camera.connect(false);
-    await camera.put(2, "OTHER", DEFAULTS);
+    await camera.put(2, "OTHER", DEFAULTS, "テスト");
     expect(camera.result?.kind).toBe("written");
     expect(camera.pending).toMatchObject([{ slot: 3, backupId: original }]);
     await camera.restore(3, original);
@@ -339,7 +388,7 @@ describe("カメラへの転送", () => {
   it("書けない枠だったときは、書きかけの印を残さない", { timeout: 20_000 }, async () => {
     const device = plug({ firmware: "4.32" });
     await camera.connect(false);
-    await camera.put(7, "NO", DEFAULTS);
+    await camera.put(7, "NO", DEFAULTS, "テスト");
     expect(camera.result).toMatchObject({ kind: "locked", props: ["dr"] });
     expect(camera.pending).toEqual([]);
     expect(device.writes).toEqual([]);
@@ -402,7 +451,7 @@ describe("カメラへの転送", () => {
       device.slots[1].values.color = 30;
       return begin(...args);
     });
-    await camera.put(2, "TEST", DEFAULTS);
+    await camera.put(2, "TEST", DEFAULTS, "テスト");
     expect(camera.problem ?? camera.result?.kind).toBe("protocol");
     expect(device.writes).toEqual([]);
     expect(await db.all("pending")).toEqual([]);
@@ -430,10 +479,26 @@ describe("カメラへの転送", () => {
   it("照合で違いが出たことを、中断と区別して覚える", { timeout: 20_000 }, async () => {
     plug({ firmware: "4.32", ignore: "clarity" });
     await camera.connect(false);
-    await camera.put(3, "CLARITY", { ...DEFAULTS, clarity: 3 });
+    await camera.put(3, "CLARITY", { ...DEFAULTS, clarity: 3 }, "テスト");
     expect(camera.result).toMatchObject({ kind: "mismatch", props: ["clarity"] });
     expect(await db.all("pending")).toMatchObject([{ slot: 3, cause: "mismatch" }]);
     await camera.ignorePending(3);
+    await camera.disconnect();
+  });
+
+  it("バックアップから戻すときも、元に戻せない値のある枠は上書きしない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    const slots = structuredClone(device.slots);
+    slots[6].values.dr = 200;
+    await db.put("backups", { id: "older", model: "X-T5", firmware: "4.32", takenAt: 2, slots });
+    await camera.connect(false);
+    await camera.restore(7, "older");
+    expect(camera.result).toEqual({ kind: "locked", slot: 7, props: ["dr"] });
+    expect(device.writes).toEqual([]);
+    expect(await db.all("pending")).toEqual([]);
+    // 直前の登録を取り消したのか、選んだバックアップに変えたのかを区別する
+    await camera.restore(1, "older");
+    expect(camera.result).toMatchObject({ kind: "restored", slot: 1, undone: false });
     await camera.disconnect();
   });
 
@@ -450,7 +515,7 @@ describe("カメラへの転送", () => {
   it("バックアップは削除でき、取り消せる。書きかけを戻すためのものは消せない", { timeout: 20_000 }, async () => {
     plug({ firmware: "4.32", refuse: "clarity" });
     await camera.connect(false);
-    await camera.put(3, "HALF", half);
+    await camera.put(3, "HALF", half, "テスト");
     const needed = camera.backups.find(({ id }) => id === camera.pending[0]?.backupId);
     const other = camera.backups.find(({ id }) => id !== needed?.id);
     if (!needed || !other) throw new Error("バックアップがない");

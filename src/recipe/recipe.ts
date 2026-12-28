@@ -141,8 +141,8 @@ export function writeRecipeFile(recipes: ReadonlyArray<Recipe>): string {
 }
 
 /** 一覧の検索。語を空白で区切ると、すべての語を含むものだけを残す */
-export function matches(recipe: Pick<Recipe, "name" | "tags">, words: string, simName: string): boolean {
-  const haystack = [recipe.name, simName, ...recipe.tags].join(" ").normalize("NFKC").toLowerCase();
+export function matches(names: ReadonlyArray<string>, words: string): boolean {
+  const haystack = names.join(" ").normalize("NFKC").toLowerCase();
   return words
     .normalize("NFKC")
     .toLowerCase()

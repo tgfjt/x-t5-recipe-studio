@@ -10,6 +10,8 @@
   import type { PhotoEntry } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
+  import type { Pixels } from "../photo/pixels.ts";
+  import Icon from "./Icon.svelte";
   import { Stage } from "./stage.ts";
   import type { Cell, Layout } from "./stage.ts";
   import { CAPTION, arrange } from "./tiles.ts";
@@ -36,6 +38,8 @@
   let layout = $state.raw<Layout | null>(null);
   let room = $state.raw({ width: 0, height: 0 });
   let zoomed = $state(false);
+  /** 縮めて読みこんだ写真では 1 より小さい。元の写真の 1 画素が、手元の何画素か */
+  let detail = $state(1);
 
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -96,13 +100,18 @@
     }
     let gone = false;
     phase = "loading";
-    const swap = (next: Photo, keepView: boolean) => {
+    const swap = (pixels: Pixels, keepView: boolean, original: ImageBitmap | null = null) => {
+      if (!developer) {
+        return;
+      }
+      const next = developer.add(pixels, original);
       const old = photo;
       photo = next;
       photoOf = entry.id;
-      engine.setPhoto(next, keepView);
+      detail = pixels.width / (pixels.sourceWidth ?? pixels.width);
+      engine.setPhoto(next, keepView, detail);
       if (old) {
-        developer?.remove(old);
+        developer.remove(old);
       }
     };
     void (async () => {
@@ -111,12 +120,12 @@
         if (gone || !developer) {
           return;
         }
-        swap(developer.add(small), false);
+        swap(small, false);
         const full = await photos.full(entry);
         if (gone || !developer) {
           return;
         }
-        swap(developer.add(full.pixels, full.original), true);
+        swap(full.pixels, true, full.original);
         phase = "ready";
       } catch {
         if (!gone) {
@@ -357,8 +366,10 @@
             style:height="{box.height + CAPTION}px"
             onclick={() => ui.pick(step)}
           >
-            <span class="photo" style:height="{box.height}px"></span>
-            <span class="caption" title={step.label}>{step.label}</span>
+            <span class="photo frame" style:height="{box.height}px"></span>
+            <span class="caption" title={step.label}>
+              {#if i === current}<Icon name="check" />{/if}{step.label}
+            </span>
           </button>
         {/if}
       {/each}
@@ -401,6 +412,10 @@
     ></div>
   {/if}
 
+  {#if phase === "ready" && detail < 1 && layout && layout.scale > detail * 1.01 && !ui.choices}
+    <p class="side reduced">{t.photo.reduced}</p>
+  {/if}
+
   {#if phase === "failed"}
     <div class="failed" role="alert">
       <p>{t.photo.failed}</p>
@@ -441,8 +456,7 @@
     outline: 2px solid var(--track);
     outline-offset: 2px;
   }
-  .tiles [aria-current="true"] .photo,
-  .tiles button:focus-visible .photo {
+  .tiles [aria-current="true"] .photo {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
   }
@@ -459,6 +473,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     animation: appear 0.3s 0.12s both;
+  }
+  .caption :global(svg) {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 3px;
+    vertical-align: -2px;
   }
   [aria-current="true"] .caption {
     color: var(--ink);
@@ -480,6 +501,10 @@
     pointer-events: none;
     background: rgb(0 0 0 / 66%);
     border-radius: 5px;
+  }
+  .reduced {
+    bottom: 10px;
+    left: 10px;
   }
   .divider {
     position: absolute;

@@ -18,14 +18,15 @@
 
 <nav aria-label={i18n.t.recipe.list}>
   <ul bind:this={list} style:--ratio={ratio}>
-    {#each recipes.all as recipe (recipe.id)}
+    {#each ui.all as recipe (recipe.id)}
       {const on = $derived(recipe.id === recipes.draft.source)}
+      {const { name, settings } = $derived(ui.look(recipe))}
       <li>
-        <button aria-current={on} onclick={() => recipes.select(recipe)} title={on ? ui.recipeName : recipe.name}>
-          <span class="photo">
-            <Thumb entry={photos.current} settings={on ? recipes.settings : recipe.settings} />
+        <button aria-current={on} onclick={() => recipes.select(recipe)} title={name}>
+          <span class="photo frame">
+            <Thumb entry={photos.current} {settings} />
           </span>
-          <span class="name">{on ? ui.recipeName : recipe.name}</span>
+          <span class="name">{name}</span>
         </button>
       </li>
     {/each}
@@ -61,8 +62,7 @@
     outline: 2px solid var(--track);
     outline-offset: 2px;
   }
-  button[aria-current="true"] .photo,
-  button:focus-visible .photo {
+  button[aria-current="true"] .photo {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
   }

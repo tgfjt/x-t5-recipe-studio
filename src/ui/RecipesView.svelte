@@ -30,6 +30,11 @@
     search?.focus();
   }
   let search: HTMLInputElement | undefined = $state();
+  let menu: HTMLElement;
+  const act = (run: () => void | Promise<void>) => () => {
+    menu.hidePopover();
+    void run();
+  };
 </script>
 
 <section class="recipes" aria-label={t.views.recipes}>
@@ -57,10 +62,15 @@
       {#each ui.allTags as tag (tag)}<option>{tag}</option>{/each}
     </select>
     <div class="files">
-      <button class="plain" onclick={() => importRecipes()}>{t.library.import}</button>
-      <button class="plain" disabled={ui.shown.length === 0} onclick={() => exportRecipes(ui.shown)}>
-        {t.library.exportShown(ui.shown.length)}
+      <button class="icon menu" popovertarget="files-menu" aria-label={t.library.files} title={t.library.files}>
+        <Icon name="more" />
       </button>
+      <div id="files-menu" class="actions" popover bind:this={menu}>
+        <button onclick={act(importRecipes)}>{t.library.import}</button>
+        <button disabled={ui.shown.length === 0} onclick={act(() => exportRecipes(ui.shown))}>
+          {t.library.exportShown(ui.shown.length)}
+        </button>
+      </div>
       <button
         class="primary"
         onclick={() => {
@@ -77,23 +87,28 @@
     {#if ui.welcome && ui.shown.length > 0}<p class="hint">{t.hint}</p>{/if}
     <ul style:--ratio={ratio}>
       {#each ui.shown as recipe (recipe.id)}
-        {const on = $derived(recipe.id === recipes.draft.source)}
-        {const settings = $derived(on ? recipes.settings : recipe.settings)}
+        {const { name, settings } = $derived(ui.look(recipe))}
         <li>
-          <button class="recipe" aria-current={on} onclick={() => ui.edit(recipe)}>
-            <span class="photo"><Thumb entry={photos.current} {settings} /></span>
-            <span class="name">{on ? ui.recipeName : recipe.name}</span>
+          <button
+            class="recipe"
+            aria-current={!ui.welcome && recipe.id === recipes.draft.source}
+            onclick={() => ui.edit(recipe)}
+          >
+            <span class="photo frame"><Thumb entry={photos.current} {settings} /></span>
+            <span class="name">{name}</span>
             <span class="sim">{t.sims[settings.sim]}</span>
           </button>
-          <button
-            class={["icon star", { on: recipe.favorite }]}
-            aria-pressed={recipe.favorite}
-            aria-label="{t.recipe.favorite}: {recipe.name}"
-            title={t.recipe.favorite}
-            onclick={() => recipes.favorite(recipe)}
-          >
-            <Icon name={recipe.favorite ? "starred" : "star"} />
-          </button>
+          {#if !recipes.unsaved.includes(recipe)}
+            <button
+              class={["icon star", { on: recipe.favorite }]}
+              aria-pressed={recipe.favorite}
+              aria-label="{t.recipe.favorite}: {recipe.name}"
+              title={t.recipe.favorite}
+              onclick={() => recipes.favorite(recipe)}
+            >
+              <Icon name={recipe.favorite ? "starred" : "star"} />
+            </button>
+          {/if}
         </li>
       {:else}
         <li class="empty">
@@ -117,15 +132,23 @@
     flex-wrap: wrap;
     gap: 10px 12px;
     align-items: center;
-    padding: 4px 28px 14px;
+    padding: 4px 28px 12px;
+  }
+  .menu {
+    anchor-name: --files-menu;
+  }
+  #files-menu {
+    position-anchor: --files-menu;
   }
   .files {
     display: flex;
+    align-items: center;
     gap: 8px;
     margin-left: auto;
   }
   input {
-    flex: 1 1 220px;
+    flex: 1 1 120px;
+    min-width: 0;
     max-width: 330px;
     height: 34px;
     padding: 0 12px;
@@ -145,7 +168,7 @@
   .scroll {
     flex: 1;
     min-height: 0;
-    padding: 4px 28px 32px;
+    padding: 6px 28px 32px;
     overflow-y: auto;
   }
   .hint {
@@ -178,8 +201,7 @@
     outline: 2px solid var(--track);
     outline-offset: 3px;
   }
-  .recipe[aria-current="true"] .photo,
-  .recipe:focus-visible .photo {
+  .recipe[aria-current="true"] .photo {
     outline: 2px solid var(--ink);
     outline-offset: 3px;
   }
@@ -208,6 +230,23 @@
   }
   .star.on {
     color: var(--ink);
+  }
+  @media (width < 1120px) {
+    .tools {
+      gap: 8px;
+      padding-inline: 24px;
+    }
+    .scroll {
+      padding-inline: 24px;
+    }
+  }
+  @media (width < 1040px) {
+    .tools > :global(.open) {
+      max-width: 150px;
+    }
+    .segments button {
+      padding-inline: 8px;
+    }
   }
   .empty {
     display: grid;

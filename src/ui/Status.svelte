@@ -14,7 +14,10 @@
 <div class="banner">
   {#if camera.phase === "writing" && !isCameraOpen}
     <p role="status">
-      <span>{t.camera.writing(c(camera.target ?? 0))}</span>
+      <span>
+        {camera.job && t.camera.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}
+        {t.camera.keepCable}
+      </span>
       <progress max={SLOT_COUNT * 2 + 1} value={camera.progress.done} aria-label={t.camera.title}></progress>
       <button class="plain" onclick={() => ui.showCamera()}>{t.camera.look}</button>
     </p>

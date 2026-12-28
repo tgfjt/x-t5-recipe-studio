@@ -79,10 +79,10 @@ describe("リンク", () => {
 
 describe("検索", () => {
   it("名前、タグ、フィルムシミュレーション名を、語ごとに探す", () => {
-    const item = recipe({ sim: "velvia" }, "Morning Alley");
-    expect(matches(item, "alley", "Velvia/ビビッド")).toBe(true);
-    expect(matches(item, "velvia 雨", "Velvia/ビビッド")).toBe(true);
-    expect(matches(item, "velvia 晴", "Velvia/ビビッド")).toBe(false);
+    const names = ["Morning Alley", "雨", "Velvia/ビビッド"];
+    expect(matches(names, "alley")).toBe(true);
+    expect(matches(names, "velvia 雨")).toBe(true);
+    expect(matches(names, "velvia 晴")).toBe(false);
   });
 });
 

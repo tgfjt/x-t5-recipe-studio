@@ -42,12 +42,13 @@
       ? isTinted(recipes.settings)
       : recipes.settings.monoWarm !== item.settings.monoWarm ||
         recipes.settings.monoMagenta !== item.settings.monoMagenta);
+  /** 登録名に使えない文字 */
+  const badCharacters = $derived([...new Set(name)].filter((character) => !isCameraName(character)).join(" "));
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
-  const pending = $derived(
-    camera.pending.filter(
-      ({ slot: number }) => result?.slot !== number || (result.kind !== "interrupted" && result.kind !== "mismatch"),
-    ),
+  const told = $derived(
+    result?.kind === "mismatch" ? [result.slot, ...result.others] : result?.kind === "interrupted" ? [result.slot] : [],
   );
+  const pending = $derived(camera.pending.filter(({ slot: number }) => !told.includes(number)));
   const sendable = $derived(recipes.settings.dr !== "auto" || recipes.settings.priority !== "off");
   const isXt5Raf = $derived(photos.current.kind === "raf" && photos.current.model === SUPPORTED_MODEL);
 
@@ -65,12 +66,8 @@
     await tick();
     panel.querySelector<HTMLElement>(".backups h3 button")?.focus();
   }
-  const writingText = $derived(
-    progress.done < SLOT_COUNT
-      ? text.backingUp
-      : progress.done <= SLOT_COUNT
-        ? text.writing(c(camera.target ?? 0))
-        : text.verifying,
+  const stepText = $derived(
+    progress.done < SLOT_COUNT ? text.backingUp : progress.done <= SLOT_COUNT ? text.sending : text.verifying,
   );
   /** 一覧の下のほうで操作していても、結果が見えるようにする */
   const show = (message: HTMLElement) => message.scrollIntoView({ block: "nearest" });
@@ -132,22 +129,34 @@
         {const at = $derived(c(result.slot))}
         <div class="message" role="alert" tabindex="-1" {@attach show}>
           {#if result.kind === "written"}
-            <h3>{text.written(at)}</h3>
+            <h3>{text.written(at, result.recipe)}</h3>
             <p>{text.writtenBody}</p>
           {:else if result.kind === "renamed"}
             <h3>{text.renamed(at)}</h3>
             <p>{text.renamedBody}</p>
           {:else if result.kind === "restored"}
-            <h3>{text.restored(at)}</h3>
+            <h3>{(result.undone ? text.undone : text.restored)(at)}</h3>
             <p>{text.restoredBody}</p>
           {:else if result.kind === "checked"}
             <h3>{text.firstDone}</h3>
           {:else if result.kind === "mismatch"}
             {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
-            <h3>{result.props.length > 0 ? text.mismatch(at) : text.mismatchOthers}</h3>
+            {const others = $derived(result.others.map(c).join(separator))}
+            <h3>{result.props.length > 0 ? text.mismatch(at) : text.mismatchOthers(at, others)}</h3>
             {#if result.props.length > 0}<p>{text.mismatchBody(props(result.props))}</p>{/if}
             {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
-            {#if result.others.length > 0}<p>{text.mismatchElsewhere(result.others.map(c).join(separator))}</p>{/if}
+            {#if result.props.length === 0}
+              <p>{text.matched(at)}</p>
+            {:else if others}
+              <p>{text.mismatchElsewhere(others)}</p>
+            {/if}
+            {#if canRestore}
+              {#each camera.pending.filter((item) => result.others.includes(item.slot)) as item (item.slot)}
+                <button class="plain" onclick={() => camera.restore(item.slot, item.backupId)}>
+                  {text.putBack(c(item.slot))}
+                </button>
+              {/each}
+            {/if}
           {:else if result.kind === "interrupted"}
             <h3>{text.interrupted(at)}</h3>
             <p>{text.problems[result.problem].title}{i18n.lang === "ja" ? "。" : ". "}{text.interruptedBody(at)}</p>
@@ -163,10 +172,15 @@
             <h3>{text.notRestored(at)}</h3>
             <p>{text.unwritableName(result.name)}</p>
           {/if}
-          {#if canRestore && "backupId" in result && result.kind !== "restored" && result.kind !== "checked"}
+          {#if
+            canRestore &&
+            "backupId" in result &&
+            result.kind !== "checked" &&
+            !(result.kind === "restored" && result.undone)
+          }
             {const { slot: number, backupId } = $derived(result)}
             <button class="plain" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
-              {text.restore(at)}
+              {(result.kind === "restored" ? text.putBack : text.restore)(at)}
             </button>
           {/if}
         </div>
@@ -177,11 +191,15 @@
       <div class="message" role="alert">
         <h3>{text.pendingTitles[cause ?? "interrupted"](c(number))}</h3>
         {#if saved}
-          <p>{(canRestore ? text.pendingBody : text.pendingLater)(i18n.date(saved.takenAt))}</p>
+          <p>
+            {(!canRestore ? text.pendingLater : camera.isEarlier(backupId) ? text.pendingEarlier : text.pendingBody)(
+              i18n.date(saved.takenAt),
+            )}
+          </p>
         {/if}
         {#if saved && canRestore}
           <button class="plain" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
-            {text.restore(c(number))}
+            {(cause === "other" ? text.putBack : text.restore)(c(number))}
           </button>
         {/if}
         {#if canRestore && camera.looksDifferent(backupId, number)}<p>{text.otherCamera}</p>{/if}
@@ -194,6 +212,7 @@
         <ol class="steps">
           {#each text.steps as step, i (i)}<li>{step}</li>{/each}
         </ol>
+        <p class="caution">{text.unverified}</p>
         <button class="primary" onclick={() => camera.connect(false)}>
           {#if problem === "cancelled" || problem === "not-fujifilm"}
             {text.chooseAgain}
@@ -220,10 +239,14 @@
       </div>
     {:else}
       {#if phase === "writing"}
-        <p class="status" role="status">{writingText}</p>
+        <div class="status" role="status">
+          {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
+          <p>{text.keepCable}</p>
+          <p class="quiet">{stepText}</p>
+        </div>
         {@render meter(progress.done, progress.total)}
       {/if}
-      <h3 class="pick">{text.pick}</h3>
+      <h3 class="pick">{phase === "ready" ? text.pick : text.slots}</h3>
       <ol class="slots" aria-label={text.slots}>
         {#each camera.slots as item (item.number)}
           {const on = $derived(item.number === camera.selected)}
@@ -243,6 +266,8 @@
                 {#if !camera.isChecked}
                   <h3>{text.firstTitle}</h3>
                   <p>{text.firstBody(c(item.number))}</p>
+                  <p>{text.firstCaution}</p>
+                  {#if !camera.simulated}<p>{text.unverified}</p>{/if}
                   <button class="primary" onclick={() => camera.check(item)}>{text.firstDo}</button>
                 {:else}
                   <label>
@@ -258,7 +283,9 @@
                       onkeydown={(event) => isSave(event) || event.stopPropagation()}
                     />
                   </label>
-                  <p class={["hint", { bad: !nameOk }]} id="name-hint">{text.nameHint}</p>
+                  <p class={["hint", { bad: !nameOk }]} id="name-hint">
+                    {nameOk ? text.nameHint : badCharacters ? text.nameBad(badCharacters) : text.nameEmpty}
+                  </p>
                   {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
                   {#if tintDiffers(item)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
@@ -268,7 +295,7 @@
                   <button
                     class="primary"
                     disabled={!nameOk || !sendable}
-                    onclick={() => camera.put(item.number, name.trim(), recipes.settings)}
+                    onclick={() => camera.put(item.number, name.trim(), recipes.settings, recipes.name)}
                   >
                     {text.put(c(item.number))}
                   </button>
@@ -436,7 +463,14 @@
   }
   .status {
     margin: 4px 0 8px;
+  }
+  p.status {
     font-weight: 500;
+  }
+  .caution {
+    margin-bottom: 16px;
+    color: var(--quiet);
+    font-size: 12px;
   }
   .meter {
     display: flex;
@@ -463,10 +497,11 @@
     position: sticky;
     top: -4px;
     z-index: 1;
-    padding: 6px 0 10px;
-    margin-bottom: 6px;
+    padding: 6px 18px 10px;
+    margin: 0 -18px 12px;
     font-weight: 600;
     background: var(--paper);
+    border-bottom: 1px solid var(--line);
   }
   .recipe .quiet {
     display: block;

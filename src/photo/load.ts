@@ -82,7 +82,7 @@ export async function loadFile(file: Blob): Promise<LoadedPhoto> {
 
 async function loadRaf(bytes: Uint8Array<ArrayBuffer>): Promise<LoadedPhoto> {
   const { jpeg, model } = readRafHeader(bytes);
-  const original = await decodePicture(new Blob([jpeg], { type: "image/jpeg" }));
+  const { image: original } = await decodePicture(new Blob([jpeg], { type: "image/jpeg" }));
   // バイト列は Worker に渡すと手元から消えるので、先に読む
   const shot = filmOf(jpeg);
   const request: Request = {
@@ -117,7 +117,7 @@ async function isPicture(file: Blob): Promise<boolean> {
   );
 }
 
-async function decodePicture(file: Blob, limit = LONG_EDGE): Promise<ImageBitmap> {
+async function decodePicture(file: Blob, limit = LONG_EDGE): Promise<FinishedPixels> {
   let full: ImageBitmap;
   try {
     full = await createImageBitmap(file, { colorSpaceConversion: "default" });
@@ -125,8 +125,9 @@ async function decodePicture(file: Blob, limit = LONG_EDGE): Promise<ImageBitmap
     throw new PhotoError((await isPicture(file)) ? "broken" : "not-supported", { cause: error });
   }
   const ratio = limit / Math.max(full.width, full.height);
+  const sourceWidth = full.width;
   if (ratio >= 1) {
-    return full;
+    return { kind: "finished", width: full.width, height: full.height, sourceWidth, image: full };
   }
   const resized = await createImageBitmap(full, {
     resizeWidth: Math.round(full.width * ratio),
@@ -134,7 +135,7 @@ async function decodePicture(file: Blob, limit = LONG_EDGE): Promise<ImageBitmap
     resizeQuality: "high",
   });
   full.close();
-  return resized;
+  return { kind: "finished", width: resized.width, height: resized.height, sourceWidth, image: resized };
 }
 
 function readPixels(image: ImageBitmap, edge: number): ImageData {
@@ -150,11 +151,7 @@ function readPixels(image: ImageBitmap, edge: number): ImageData {
 }
 
 async function loadPicture(file: Blob, shot: Sim | null): Promise<LoadedPhoto> {
-  const image = await decodePicture(file);
+  const pixels = await decodePicture(file);
   const small = await decodePicture(file, SMALL_EDGE);
-  return { pixels: finished(image), small: finished(small), original: null, kelvin: DAYLIGHT, model: null, shot };
-}
-
-function finished(image: ImageBitmap): FinishedPixels {
-  return { kind: "finished", width: image.width, height: image.height, image };
+  return { pixels, small, original: null, kelvin: DAYLIGHT, model: null, shot };
 }

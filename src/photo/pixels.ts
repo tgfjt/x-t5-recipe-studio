@@ -3,6 +3,8 @@ export interface RawPixels {
   kind: "camera";
   width: number;
   height: number;
+  /** 縮める前の、元の写真の幅 */
+  sourceWidth?: number;
   /** RGBA、Float16 のビット列 */
   data: Uint16Array<ArrayBuffer>;
 }
@@ -12,6 +14,8 @@ export interface FinishedPixels {
   kind: "finished";
   width: number;
   height: number;
+  /** 縮める前の、元の写真の幅 */
+  sourceWidth?: number;
   image: ImageBitmap;
 }
 
@@ -76,7 +80,7 @@ export function shrink(source: RawPixels, limit: number): RawPixels {
       data[to + 3] = one;
     }
   }
-  return { kind: "camera", width, height, data };
+  return { kind: "camera", width, height, sourceWidth: source.sourceWidth ?? source.width, data };
 }
 
 let halves: Float32Array | undefined;

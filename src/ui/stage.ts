@@ -9,7 +9,7 @@ export interface Layout {
   frame: Rect;
   /** 比べているときの境界線の位置 */
   line: number;
-  /** 写真の 1 画素が、画面の何画素になっているか */
+  /** 元の写真の 1 画素が、画面の何画素になっているか */
   scale: number;
 }
 
@@ -49,6 +49,8 @@ export class Stage {
   readonly #developer: Developer;
   readonly #still: () => boolean;
   #photo: Photo | null = null;
+  /** 元の写真の 1 画素が、手元の写真の何画素か */
+  #detail = 1;
   #whole: Cell | null = null;
   #mode: Mode = { kind: "whole" };
   readonly #split = new Spring(0);
@@ -77,8 +79,9 @@ export class Stage {
     this.draw();
   }
 
-  setPhoto(photo: Photo | null, keepView: boolean): void {
+  setPhoto(photo: Photo | null, keepView: boolean, detail = 1): void {
     this.#photo = photo;
+    this.#detail = detail;
     if (!keepView) {
       this.#x.jump(0.5);
       this.#y.jump(0.5);
@@ -155,9 +158,9 @@ export class Stage {
     return photo ? Math.min(this.#width / photo.width, this.#height / photo.height) : 1;
   }
 
-  /** 写真の 1 画素を画面の 1 画素で表す倍率（全体表示を 0 とした対数） */
+  /** 元の写真の 1 画素を画面の 1 画素で表す倍率（全体表示を 0 とした対数） */
   #actual(): number {
-    return Math.max(0, Math.log(1 / this.#ratio / this.#fit()));
+    return Math.max(0, Math.log(1 / this.#detail / this.#ratio / this.#fit()));
   }
 
   get isFit(): boolean {
@@ -235,7 +238,7 @@ export class Stage {
       width: Math.min(this.#width, at.x + at.width) - x,
       height: Math.min(this.#height, at.y + at.height) - y,
     };
-    return { frame, line: x + frame.width * this.#split.value, scale: scale * this.#ratio };
+    return { frame, line: x + frame.width * this.#split.value, scale: scale * this.#ratio * this.#detail };
   }
 
   #place(scale: number): Rect {
@@ -291,9 +294,9 @@ export class Stage {
     }
   }
 
-  #bands(photo: Photo, whole: Cell, { frame, line, scale }: Layout): Array<Band> {
+  #bands(photo: Photo, whole: Cell, { frame, line }: Layout): Array<Band> {
     const mode = this.#mode;
-    const whither = this.#place(scale / this.#ratio);
+    const whither = this.#place(Math.exp(this.#zoom.value) * this.#fit());
     if (mode.kind === "tiles") {
       const { cells, boxes, at } = mode.tiles;
       const grow = this.#grow.value;

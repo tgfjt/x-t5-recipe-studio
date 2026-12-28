@@ -228,6 +228,43 @@ input[type="search"]::-webkit-search-cancel-button {
     0 10px 34px rgb(0 0 0 / 20%);
 }
 
+/* 操作の並ぶメニュー。position-anchor は使う側で決める */
+.actions {
+  top: anchor(bottom);
+  right: anchor(right);
+  min-width: 190px;
+  padding: 5px;
+}
+.actions button {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border-radius: 6px;
+}
+.actions button:disabled {
+  color: #767676;
+}
+.actions button:not(:disabled):hover {
+  background: var(--fill);
+}
+
+/* 写真を選ぶボタン。キーボードの位置は写真の内側の二重の枠、選択中は外側の細い枠で示し、見分けられるようにする */
+.pick-photo:focus-visible {
+  outline: none;
+}
+.frame {
+  position: relative;
+}
+:root:not([data-pointer]) :focus-visible > .frame::after,
+:root:not([data-pointer]) .pick-photo:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--ink);
+  box-shadow: inset 0 0 0 2px #fff;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

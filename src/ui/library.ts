@@ -51,13 +51,13 @@ async function readRecipes(
   return { done, failed, added };
 }
 
-/** レシピと写真のファイルを読み込む。いくつあっても、結果は 1 つの知らせにまとめる */
-export async function openFiles(files: ReadonlyArray<File>): Promise<void> {
+/** レシピと写真のファイルを読み込む。onlyRecipes なら、すべてレシピとして読む。いくつあっても、結果は 1 つの知らせにまとめる */
+export async function openFiles(files: ReadonlyArray<File>, onlyRecipes = false): Promise<void> {
   if (files.length === 0) {
     return;
   }
   notices.close();
-  const json = files.filter((file) => /\.json$/i.test(file.name));
+  const json = files.filter((file) => onlyRecipes || /\.json$/i.test(file.name));
   const pictures = files.filter((file) => !json.includes(file));
   const { done, failed, added } = await readRecipes(json);
   if (pictures.length > 0) {
@@ -73,7 +73,7 @@ export async function openFiles(files: ReadonlyArray<File>): Promise<void> {
 }
 
 export async function importRecipes(): Promise<void> {
-  await openFiles(await chooseFiles(".json,application/json", true));
+  await openFiles(await chooseFiles(".json,application/json", true), true);
 }
 
 export function exportRecipes(list: ReadonlyArray<Recipe>): void {

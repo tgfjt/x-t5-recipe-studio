@@ -40,9 +40,13 @@ function target(settings: Partial<Settings>, number = 3): Slot {
   return { number, name: "WEST SUN", values: encodeSettings({ ...DEFAULTS, ...settings }) };
 }
 
-async function write(camera: Camera, slot: Slot, restoring = false) {
+async function write(camera: Camera, slot: Slot, restoring = false, recovering = false) {
   const backups: Array<Backup> = [];
-  const outcome = await camera.write(slot, { restoring, save: async (backup) => void backups.push(backup) });
+  const outcome = await camera.write(slot, {
+    restoring,
+    recovering,
+    save: async (backup) => void backups.push(backup),
+  });
   return { outcome, backup: backups[0] };
 }
 
@@ -325,11 +329,26 @@ describe("書きこみと復元", () => {
     expect(device.writes).toEqual([]);
   });
 
-  it("復元では、戻せない値がある書きかけの枠でも止めず、違いを知らせる", async () => {
+  it("書きかけではない枠なら、復元でも、元に戻せない値を上書きしない", async () => {
+    const { device, camera } = await connect();
+    const failed = write(camera, { ...sampleSlots()[0], number: 7 }, true);
+    await expect(failed).rejects.toMatchObject({ props: ["dr"] });
+    expect(device.writes).toEqual([]);
+  });
+
+  it("接続したあとに接続モードが変わっていたら、書かない", async () => {
+    const options: SimulatorOptions = {};
+    const { device, camera } = await connect(options);
+    options.mode = 5;
+    expect(await problemOf(write(camera, target({})))).toBe("wrong-mode");
+    expect(device.writes).toEqual([]);
+  });
+
+  it("書きかけの枠の復元では、戻せない値があっても止めず、違いを知らせる", async () => {
     const { camera } = await connect();
-    const { outcome } = await write(camera, { ...sampleSlots()[6], number: 3 }, true);
+    const { outcome } = await write(camera, { ...sampleSlots()[6], number: 3 }, true, true);
     expect(outcome).toMatchObject({ ok: false, differences: [{ slot: 3, prop: "dr" }] });
-    const again = await write(camera, { ...sampleSlots()[0], number: 7 }, true);
+    const again = await write(camera, { ...sampleSlots()[0], number: 7 }, true, true);
     expect(again.outcome.ok).toBe(true);
   });
 
