@@ -36,6 +36,12 @@ function entryOf({ id, name, kelvin, model, shot, small }: StoredPhoto): PhotoEn
   return { id, kind: small instanceof Blob ? "picture" : "raf", name, kelvin, model, shot };
 }
 
+/** 外した写真は消えるまでの間だけ記録に残るので、一覧には出さない */
+const listed = (photos: ReadonlyArray<StoredPhoto>) =>
+  photos.filter(({ removedAt }) => removedAt === undefined).toSorted((a, b) => b.addedAt - a.addedAt);
+/** 外したことを取り消す知らせが、必ず消えている長さ（ミリ秒） */
+const UNDOABLE = 60 * 60_000;
+
 class Photos {
   #mine: Array<PhotoEntry> = $state([]);
   readonly all: Array<PhotoEntry> = $derived([...this.#mine, ...samples]);
@@ -48,13 +54,16 @@ class Photos {
   readonly #full = new Map<string, Promise<LoadedPhoto>>();
 
   async start(): Promise<void> {
-    const stored = await db.all("photos");
-    stored.sort((a, b) => b.addedAt - a.addedAt);
+    const all = await db.all("photos");
+    // 取り消せる間に閉じられて残った記録を片づける
+    const isOld = ({ removedAt }: StoredPhoto) => removedAt !== undefined && Date.now() - removedAt > UNDOABLE;
+    await Promise.all(all.filter(isOld).map(async ({ id }) => db.remove("photos", id))).catch(() => undefined);
+    const stored = listed(all);
     for (const photo of stored) {
       this.#remember(photo);
     }
     this.#mine = stored.map(entryOf);
-    await files.keepOnly(new Set(stored.map(({ id }) => id))).catch(() => undefined);
+    await files.keepOnly(new Set(all.filter((photo) => !isOld(photo)).map(({ id }) => id))).catch(() => undefined);
   }
 
   /** ほかのタブで読みこんだり外したりした写真に合わせる */
@@ -62,7 +71,7 @@ class Photos {
     if (this.adding) {
       return;
     }
-    const stored = (await db.all("photos")).toSorted((a, b) => b.addedAt - a.addedAt);
+    const stored = listed(await db.all("photos"));
     // 保存できなかった写真は、このタブにだけある
     const own = this.#mine.filter(({ id }) => !this.#stored.has(id));
     for (const photo of stored) {
@@ -203,7 +212,9 @@ class Photos {
     const instead = this.current.id;
     const stored = this.#stored.get(entry.id);
     const failed = () => notices.show(i18n.t.library.storageFailed, { kind: "problem" });
-    void db.remove("photos", entry.id).catch(failed);
+    if (stored) {
+      void db.put("photos", { ...stored, removedAt: Date.now() }).catch(failed);
+    }
     const { t } = i18n;
     notices.show(t.photo.removed(this.nameOf(entry)), {
       action: {
@@ -225,6 +236,7 @@ class Photos {
         this.#small.delete(entry.id);
         this.#full.delete(entry.id);
         this.#stored.delete(entry.id);
+        void db.remove("photos", entry.id).catch(() => undefined);
         void files.remove(entry.id).catch(() => undefined);
       },
     });

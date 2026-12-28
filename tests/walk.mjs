@@ -308,7 +308,7 @@ const steps = {
   async モノクロームカラー(browser) {
     const page = await open(browser);
     await page.locator("nav li button", { hasText: "コントラストの強いモノクロ" }).click();
-    await page.getByText("カラーのフィルムシミュレーションで設定できます").waitFor();
+    await page.getByText("モノクロ、ACROS、セピア以外のフィルムシミュレーションで設定できます").waitFor();
     await compareAll(page, "tint");
     await pause(page, 900);
     await page.screenshot({ path: `${SHOTS}/tint.png` });
@@ -695,6 +695,38 @@ const steps = {
     return page;
   },
 
+  async 外した写真(browser) {
+    const page = await open(browser, { view: "3" });
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: "写真を読み込む" }).click(),
+    ]);
+    await chooser.setFiles("public/icon-512.png");
+    const mine = page.locator(".photos li:has(.remove)");
+    await mine.waitFor();
+    // 読み込んでから長くたった写真を外し、取り消せる間に、別のタブを開く
+    await page.locator(".photos .remove").click();
+    await mine.waitFor({ state: "detached" });
+    const context = page.context();
+    await context.addInitScript(() => {
+      const { now } = Date;
+      Date.now = () => now() + 11 * 60_000;
+    });
+    const other = await context.newPage();
+    await other.goto(URL_);
+    await show(other, "3");
+    await pause(other, 500);
+    ok((await other.locator(".photos .remove").count()) === 0, "外した写真が、別のタブに出る");
+    await page.getByRole("button", { name: "取り消す" }).click();
+    await mine.waitFor();
+    await reload(page, "3");
+    await page.locator(".photos .pick-photo").first().click();
+    await stageReady(page);
+    await pause(page, 500);
+    ok((await page.getByText("この写真のファイルが見つかりません").count()) === 0, "取り消した写真のファイルが消えた");
+    return page;
+  },
+
   async RAFを読む(browser) {
     const page = await open(browser);
     if (!process.env.RAF) {
@@ -758,6 +790,37 @@ const steps = {
     );
     console.log(`  カメラのJPEGとの差の平均（0〜255）: ${far.map((value) => value.toFixed(1)).join(" ")}`);
     ok(Math.max(...far) < 12, `カメラのJPEGと色が離れすぎている: ${far}`);
+    // ホワイトバランスを固定して撮った RAF でも、AUTO のプレビューは変わらない
+    const fixed = await readFile(process.env.RAF);
+    const start = fixed.readUInt32BE(0x64);
+    const entry = fixed.indexOf(Buffer.from([0x0e, 0xf0, 4, 0, 3, 0, 0, 0]), start);
+    const levels = start + fixed.readUInt32LE(entry + 8);
+    fixed.writeUInt32LE(Math.round(fixed.readUInt32LE(levels + 4) * 0.55), levels + 4);
+    fixed.writeUInt32LE(Math.round(fixed.readUInt32LE(levels + 8) * 1.6), levels + 8);
+    const place = await mkdtemp(join(tmpdir(), "raf-"));
+    await writeFile(join(place, "fixed.RAF"), fixed);
+    const average = async () => {
+      await show(page, "2");
+      await pause(page, 1200);
+      const shot = (await page.locator(".stage canvas").screenshot()).toString("base64");
+      return page.evaluate(async (data) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const context = new OffscreenCanvas(1, 1).getContext("2d");
+        context.imageSmoothingQuality = "high";
+        context.drawImage(image, 0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      }, shot);
+    };
+    await blur(page);
+    await page.keyboard.press("c");
+    const before = await average();
+    await load(join(place, "fixed.RAF"));
+    await page.locator(".tools .open", { hasText: "fixed" }).waitFor({ timeout: 40_000 });
+    await stageReady(page);
+    const after = await average();
+    const shift = Math.max(...before.map((color, i) => Math.abs(color - after[i])));
+    ok(shift <= 6, `撮影時のホワイトバランスで色が変わる: ${before} → ${after}`);
+    await rm(place, { recursive: true });
     // 記録の途中が壊れたファイルは、読めても知らせる
     const bytes = await readFile(process.env.RAF);
     bytes.fill(0x5a, Math.round(bytes.length * 0.55), Math.round(bytes.length * 0.57));
@@ -993,6 +1056,11 @@ const steps = {
     await page.locator(".slots li > button").nth(2).click();
     await page.getByRole("button", { name: "C3の設定を新しいレシピとして保存" }).click();
     await page.getByText("「PORTRAIT」を新しいレシピとして保存しました").waitFor();
+    // カメラの画面を開いたままでも、レシピを選べば設定が、新規作成なら名前の欄が出る
+    await page.keyboard.press("1");
+    await page.locator(".recipes .recipe").nth(3).click();
+    await page.locator(".panel input.name").waitFor();
+    await cameraTab(page).click();
     await page.locator(".slots li > button").nth(6).click();
     // 上書きすると元に戻せない登録は、選んだ時点で理由が分かり、押せない
     ok(await page.getByRole("button", { name: "C7に登録" }).isDisabled(), "元に戻せない登録に書ける");
@@ -1003,6 +1071,7 @@ const steps = {
     ok((await page.locator(".backups li").count()) >= 2, "バックアップが並ばない");
     // 前の知らせが上に残っていても、下のバックアップから戻したときの知らせが見える所に出る
     await page.locator(".slots li > button").nth(2).click();
+    await page.locator(".backups .which").first().click();
     const [file] = await Promise.all([
       page.waitForEvent("download"),
       page.locator(".backups li").first().getByRole("button", { name: "ファイルに保存" }).click(),
@@ -1033,6 +1102,7 @@ const steps = {
     );
     // バックアップから戻した知らせは、見出しから見える。ボタンは、その復元を取り消すものだと分かる
     const saves = page.locator(".backups li", { hasText: "登録する前" }).last();
+    await saves.locator(".which").click();
     await saves.getByRole("combobox", { name: "戻す登録先" }).selectOption("2");
     await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
     const restored = page.locator(".message h3", { hasText: "C2をバックアップの設定に戻しました" });
@@ -1171,6 +1241,20 @@ const steps = {
     await reload(page);
     ok((await page.title()).includes("作成と管理"), "選んだ言語を覚えていない");
     ok((await page.evaluate(() => document.documentElement.lang)) === "ja", "lang が変わらない");
+    // 付属のタグは、保存したレシピでも今の言語になる。絞り込みも続く
+    await page.locator("nav li button", { hasText: "青い夜の街" }).click();
+    await page.getByRole("button", { name: "レシピの操作" }).click();
+    await page.getByRole("button", { name: "複製" }).click();
+    await page.getByText("として複製しました").waitFor();
+    await show(page, "1");
+    const tags = page.locator(".recipes .tools select");
+    await tags.selectOption("夜");
+    const cards = await page.locator(".recipes .recipe").count();
+    ok(cards > 1, "保存したレシピのタグで絞り込めない");
+    await page.getByRole("combobox", { name: "言語" }).selectOption("en");
+    ok((await tags.inputValue()) === "night", `タグの絞り込みが続かない: ${await tags.inputValue()}`);
+    ok((await page.locator(".recipes .recipe").count()) === cards, "言語を変えると件数が変わる");
+    ok(!(await tags.innerText()).match(/[ぁ-んァ-ヶ一-龠]/), "日本語のタグが残る");
     return page;
   },
 

@@ -12,6 +12,8 @@ export interface StoredPhoto {
   shot: Sim | null;
   /** 一覧に出す小さな写真。RAF は現像前の画素、ほかは画像ファイルのまま */
   small: RawPixels | Blob;
+  /** 一覧から外した時刻。取り消せる間は、どのタブもファイルを消さない */
+  removedAt?: number;
 }
 
 /** バックアップをとった理由 */

@@ -86,7 +86,7 @@
     margin-top: 6px;
     overflow: hidden;
     color: var(--quiet);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
     -webkit-box-orient: vertical;
     line-clamp: 2;
@@ -96,12 +96,12 @@
   .mark {
     display: block;
     position: absolute;
-    top: 54px;
+    top: 53px;
     left: 3px;
     padding: 0 4px;
     color: #fff;
-    font-size: 10px;
-    line-height: 15px;
+    font-size: 11px;
+    line-height: 16px;
     white-space: nowrap;
     background: rgb(0 0 0 / 72%);
     border-radius: 3px;

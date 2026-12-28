@@ -77,6 +77,11 @@
   $effect(() => {
     void camera.isChecked;
     if (camera.busy) {
+      void tick().then(() => {
+        if (document.activeElement === document.body) {
+          panel.querySelector<HTMLElement>(".status")?.focus();
+        }
+      });
       return;
     }
     const next = !result ? ".slots button, .body > .primary" : result.kind === "checked" ? ".put .primary" : ".message";
@@ -89,6 +94,8 @@
   /** バックアップごとに選んだ、戻す登録先 */
   const targets: Record<string, number> = $state({});
   let showBackups = $state(false);
+  /** 一覧の中で開いているバックアップ */
+  let openBackup: string | null = $state(null);
   let backupList: HTMLElement;
   /** 画面の下の端で開いても、中身が見えるようにする */
   async function toggleBackups(): Promise<void> {
@@ -261,12 +268,19 @@
         </div>
       {/key}
     {/if}
-    {#each phase === "writing" ? [] : pending as item (item.slot)}
+    {#if info && !info.supported && phase === "ready"}
+      <div class="message">
+        <h3><Icon name="warning" />{text.unsupported(info.model)}</h3>
+        <p>{text.unsupportedBody}</p>
+      </div>
+    {/if}
+    {#each phase === "ready" || phase === "idle" ? pending : [] as item (item.slot)}
       {const { slot: number, backupId } = $derived(item)}
       {const saved = $derived(camera.backups.find(({ id }) => id === backupId))}
       <div class="message" role="alert">
         <h3><Icon name="warning" />{ui.pendingTitle(item)}</h3>
         {#if saved}
+          {#if !item.cause}<p>{text.interruptedBody(c(number))}</p>{/if}
           <p>
             {(!canRestore ? text.pendingLater : camera.isEarlier(backupId) ? text.pendingEarlier : text.pendingBody)(
               i18n.date(saved.takenAt),
@@ -317,14 +331,9 @@
     {:else if phase === "reading"}
       <p class="status" role="status">{text.reading(progress.done, progress.total)}</p>
       {@render meter(progress.done, progress.total)}
-    {:else if info && !info.supported}
-      <div class="message">
-        <h3><Icon name="warning" />{text.unsupported(info.model)}</h3>
-        <p>{text.unsupportedBody}</p>
-      </div>
-    {:else}
+    {:else if info?.supported}
       {#if phase === "writing"}
-        <div class="status" role="status">
+        <div class="status" role="status" tabindex="-1">
           {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
           <p>{text.keepCable}</p>
           <p class="quiet">{stepText}</p>
@@ -450,6 +459,7 @@
           class="plain"
           onclick={async () => {
             for (const file of await chooseFiles(".json,application/json")) await camera.loadBackup(file);
+            openBackup = camera.backups.find(({ reason }) => !reason)?.id ?? null;
           }}
         >
           {text.loadBackup}
@@ -459,46 +469,55 @@
         {/if}
         <ul>
           {#each camera.backups as backup (backup.id)}
+            {const isOpen = $derived(openBackup === backup.id)}
             <li>
-              <p>
-                <time id="taken-{backup.id}">{i18n.date(backup.takenAt)}</time>
-                {#if backup.reason}
-                  {const { kind, slot: at, name: next, half } = $derived(backup.reason)}
-                  <span>{text.backupReasons[kind](c(at), next || text.noName)}</span>
-                  {#if half}<span>{text.half(c(at))}</span>{/if}
-                {:else}
-                  <span>{text.fromFile}</span>
+              <button class="which" aria-expanded={isOpen} onclick={() => (openBackup = isOpen ? null : backup.id)}>
+                <span>
+                  <time id="taken-{backup.id}">{i18n.date(backup.takenAt)}</time>
+                  {#if backup.reason}
+                    {const { kind, slot: at, name: next, half } = $derived(backup.reason)}
+                    <span>{text.backupReasons[kind](c(at), next || text.noName)}</span>
+                    {#if half}<span>{text.half(c(at))}</span>{/if}
+                  {:else}
+                    <span>{text.fromFile}</span>
+                  {/if}
+                </span>
+                <Icon name="right" />
+              </button>
+              {#if isOpen}
+                <button class="plain" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
+                {#if !camera.isNeeded(backup)}
+                  <button class="plain" disabled={camera.busy} onclick={() => removeBackup(backup)}>
+                    {text.removeBackup}
+                  </button>
                 {/if}
-              </p>
-              <button class="plain" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
-              {#if !camera.isNeeded(backup)}
-                <button class="plain" disabled={camera.busy} onclick={() => removeBackup(backup)}>
-                  {text.removeBackup}
-                </button>
+                {const unwritable = $derived(
+                  camera.unwritableIn(backup, targets[backup.id] ?? backup.reason?.slot ?? 1),
+                )}
+                {const at = $derived(targets[backup.id] ?? backup.reason?.slot ?? 1)}
+                <div class="back">
+                  <select
+                    aria-label={text.restoreSlot}
+                    value={at}
+                    onchange={(event) => (targets[backup.id] = Number(event.currentTarget.value))}
+                  >
+                    {#each backup.slots as { number, name: saved } (number)}
+                      <option value={number}>{c(number)} {saved || text.noName}</option>
+                    {/each}
+                  </select>
+                  <button
+                    class="plain"
+                    aria-describedby="taken-{backup.id}"
+                    disabled={!canRestore || !camera.isChecked || unwritable.length > 0 || camera.isUnfinished(at)}
+                    onclick={() => camera.restore(at, backup.id)}
+                  >
+                    {text.restoreFrom(c(at))}
+                  </button>
+                  {#if canRestore && camera.isUnfinished(at)}<p>{text.decideFirst(c(at))}</p>{/if}
+                  {#if unwritable.length > 0}<p>{text.unwritableValues(props(unwritable))}</p>{/if}
+                  {#if canRestore && camera.losesDr(backup, at)}<p>{text.losesDr(c(at))}</p>{/if}
+                </div>
               {/if}
-              {const unwritable = $derived(camera.unwritableIn(backup, targets[backup.id] ?? backup.reason?.slot ?? 1))}
-              {const at = $derived(targets[backup.id] ?? backup.reason?.slot ?? 1)}
-              <div class="back">
-                <select
-                  aria-label={text.restoreSlot}
-                  value={at}
-                  onchange={(event) => (targets[backup.id] = Number(event.currentTarget.value))}
-                >
-                  {#each backup.slots as { number, name: saved } (number)}
-                    <option value={number}>{c(number)} {saved || text.noName}</option>
-                  {/each}
-                </select>
-                <button
-                  class="plain"
-                  aria-describedby="taken-{backup.id}"
-                  disabled={!canRestore || !camera.isChecked || unwritable.length > 0 || camera.isUnfinished(at)}
-                  onclick={() => camera.restore(at, backup.id)}
-                >
-                  {text.restoreFrom(c(at))}
-                </button>
-                {#if canRestore && camera.isUnfinished(at)}<p>{text.decideFirst(c(at))}</p>{/if}
-                {#if unwritable.length > 0}<p>{text.unwritableValues(props(unwritable))}</p>{/if}
-              </div>
             </li>
           {/each}
         </ul>
@@ -772,6 +791,24 @@
     padding: 10px 0;
     border-top: 1px solid var(--line);
   }
+  .which {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    color: var(--quiet);
+    font-size: 12px;
+    text-align: left;
+  }
+  .which :global(svg) {
+    flex: none;
+    color: var(--ink);
+    transition: rotate 0.2s var(--ease);
+  }
+  .which[aria-expanded="true"] :global(svg) {
+    rotate: 90deg;
+  }
   .backups li p,
   .back {
     width: 100%;
@@ -786,7 +823,7 @@
     width: 100%;
     height: 34px;
   }
-  .backups li p span {
+  .which span span {
     display: block;
   }
   time {

@@ -44,6 +44,21 @@ export function remember(key: string, value: string, here = false): void {
   }
 }
 
+/** 付属レシピのタグは、どちらの言語で保存しても、今の言語で出す */
+export function localTags(tags: ReadonlyArray<string>): Array<string> {
+  const { t } = i18n;
+  const local = (tag: string) => {
+    for (const { tags: names } of Object.values(TEXTS)) {
+      const key = (Object.keys(names) as Array<keyof Text["tags"]>).find((name) => names[name] === tag);
+      if (key) {
+        return t.tags[key];
+      }
+    }
+    return tag;
+  };
+  return [...new Set(tags.map(local))];
+}
+
 class I18n {
   lang: Lang = $state(first());
   readonly t: Text = $derived(TEXTS[this.lang]);

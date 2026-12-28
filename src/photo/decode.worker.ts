@@ -5,7 +5,7 @@ import { neutral } from "../engine/look.ts";
 import { decodeSample } from "./avif.ts";
 import { shrink } from "./pixels.ts";
 import type { RawPixels } from "./pixels.ts";
-import { brighten, decodeRaf, isDamaged, matchBrightness } from "./raf.ts";
+import { asShot, brighten, decodeRaf, isDamaged, matchBrightness } from "./raf.ts";
 
 export type Request =
   | { id: number; kind: "sample"; bytes: ArrayBuffer }
@@ -62,13 +62,13 @@ async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
   if (request.kind === "sample") {
     return { id, ok: true, pixels: await decodeSample(request.bytes) };
   }
-  const { pixels, whiteBalance } = await decodeRaf(request.bytes, request.limit);
+  const { pixels, whiteBalance, toShot } = await decodeRaf(request.bytes, request.limit);
   const small = shrink(pixels, request.small);
   const greys = greyScale(await loadTables(), request.shot ?? "provia");
-  const gain = matchBrightness(small, request.jpeg.data, greys);
+  const gain = matchBrightness(asShot(small, toShot), request.jpeg.data, greys);
   brighten(pixels, gain);
   brighten(small, gain);
-  const damaged = isDamaged(small, request.jpeg, greys);
+  const damaged = isDamaged(asShot(small, toShot), request.jpeg, greys);
   return { id, ok: true, pixels, small, damaged, kelvin: whiteBalance ? sceneKelvin(whiteBalance) : undefined };
 }
 

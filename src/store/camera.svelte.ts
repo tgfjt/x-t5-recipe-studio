@@ -483,6 +483,14 @@ class CameraStore {
     return saved ? unrestorable(saved.values) : [];
   }
 
+  /** 今はDレンジ優先が有効で、戻すとOFFになる。上書きされるダイナミックレンジを、あとから戻せない */
+  losesDr(backup: StoredBackup, number: number): boolean {
+    const saved = backup.slots.find((slot) => slot.number === number);
+    return (
+      this.hidesDr(number) && saved !== undefined && decodeSettings(saved.values, DEFAULTS).settings.priority === "off"
+    );
+  }
+
   /** Dレンジ優先が有効な登録からは、ダイナミックレンジの値を読み取れない */
   hidesDr(number: number): boolean {
     return this.slots.some((slot) => slot.number === number && slot.settings.priority !== "off");
@@ -502,10 +510,34 @@ class CameraStore {
   }
 
   async ignorePending(slot: number): Promise<void> {
-    if (this.result?.slot === slot) {
+    const mark = this.pending.find((item) => item.slot === slot);
+    const { result, simulated } = this;
+    if (result?.slot === slot) {
       this.result = null;
     }
     await this.#settle(slot);
+    if (!mark) {
+      return;
+    }
+    const { t } = i18n;
+    const undo = async () => {
+      // 取り消すまでに、同じ登録へ書いていたら戻さない
+      if (this.isUnfinished(slot) || this.simulated !== simulated) {
+        return;
+      }
+      if (simulated) {
+        this.#rehearsedUnfinished = [...this.#rehearsedUnfinished, mark];
+        return;
+      }
+      await db.put("pending", mark);
+      this.#unfinished = [...this.#unfinished, mark];
+    };
+    notices.show(t.camera.ignored(`C${slot}`), {
+      action: {
+        label: t.recipe.undone,
+        run: () => void undo().catch(() => notices.show(t.library.storageFailed, { kind: "problem" })),
+      },
+    });
   }
 
   /** 書いていない 6 つの登録が半分以上違えば、別の X-T5 をつないだ見こみが高い。製造番号は保存していないので、中身で見る */

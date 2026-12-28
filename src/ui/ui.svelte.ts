@@ -13,7 +13,7 @@ import { camera } from "../store/camera.svelte.ts";
 import type { PendingWrite } from "../store/db.ts";
 import { photos } from "../store/photos.svelte.ts";
 import { presetOf, recipes } from "../store/recipes.svelte.ts";
-import { TEXTS, i18n, remember, remembered } from "../text/i18n.svelte.ts";
+import { TEXTS, i18n, remember, remembered, localTags } from "../text/i18n.svelte.ts";
 
 const VISITED = "test-strip.visited";
 
@@ -76,10 +76,19 @@ class Ui {
 
   words: string = $state("");
   filter: LibraryFilter = $state("all");
-  tag: string = $state("");
+  #tag: string = $state("");
 
   /** まだ保存していないレシピも含めた一覧 */
   readonly all: Array<Recipe> = $derived([...recipes.unsaved, ...recipes.all]);
+  readonly allTags: Array<string> = $derived([...new Set(this.all.flatMap(({ tags }) => tags))]);
+  /** 絞り込みに使うタグ。言語を変えても続け、そのタグのレシピがなくなれば解除する */
+  readonly #kept: string = $derived(this.#tag === "" ? "" : (localTags([this.#tag])[0] ?? ""));
+  get tag(): string {
+    return this.allTags.includes(this.#kept) ? this.#kept : "";
+  }
+  set tag(tag: string) {
+    this.#tag = tag;
+  }
   readonly shown: Array<Recipe> = $derived(
     this.all.filter(
       (recipe) =>
@@ -91,7 +100,6 @@ class Ui {
         matches(searchNames(recipe), this.words),
     ),
   );
-  readonly allTags: Array<string> = $derived([...new Set(recipes.all.flatMap(({ tags }) => tags))]);
 
   readonly choices: Choices | null = $derived.by(() => {
     const key = this.choosing;
@@ -165,7 +173,14 @@ class Ui {
     this.welcome = false;
     remember(VISITED, "1");
     recipes.select(recipe);
+    this.panel = "recipe";
     this.openEdit();
+  }
+
+  create(): void {
+    recipes.create();
+    this.panel = "recipe";
+    this.show("edit");
   }
 
   /** ブラウザの「戻る」と「進む」。キーボードで操作しているときは、選んでいたものにフォーカスを置く */

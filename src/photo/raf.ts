@@ -32,14 +32,56 @@ export function readRafHeader(bytes: Uint8Array<ArrayBuffer>): RafHeader {
   return { model: text(0x1c, 0x3c).split("\0", 1)[0].trim(), jpeg: bytes.subarray(offset, offset + length) };
 }
 
-export interface DecodedRaf {
-  pixels: RawPixels;
-  /** カメラが記録したホワイトバランスの倍率（G を 1 とする） */
-  whiteBalance: [number, number] | null;
+/** G を 1 としたときの、R と B の倍率 */
+type Multipliers = [number, number];
+
+/** センサーの記録にある、ホワイトバランスの倍率の番号。値は ExifTool の公開資料による */
+const FUJI_IFD = 0xf0_00;
+const LEVELS_AUTO = 0xf0_0d;
+
+/**
+ * 撮影時にカメラが求めた、AUTO のホワイトバランスの倍率。
+ * ホワイトバランスを固定して撮った RAF でも、AUTO ならどう写ったかが分かる
+ */
+export function autoWhiteBalance(bytes: Uint8Array<ArrayBuffer>): Multipliers | null {
+  const file = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const start = file.getUint32(0x64);
+  if (start + 8 > bytes.length || file.getUint32(start) !== 0x49_49_2a_00) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset + start, bytes.byteLength - start);
+  const find = (directory: number, tag: number): number | null => {
+    const count = directory + 2 <= view.byteLength ? view.getUint16(directory, true) : 0;
+    for (let i = 0; i < count && directory + 14 + i * 12 <= view.byteLength; i++) {
+      const at = directory + 2 + i * 12;
+      if (view.getUint16(at, true) === tag) {
+        return view.getUint32(at + 8, true);
+      }
+    }
+    return null;
+  };
+  const inner = find(view.getUint32(4, true), FUJI_IFD);
+  const at = inner === null ? null : find(inner, LEVELS_AUTO);
+  if (at === null || at + 12 > view.byteLength) {
+    return null;
+  }
+  // G、R、B の順に入っている
+  const [g = 0, r = 0, b = 0] = [0, 4, 8].map((step) => view.getUint32(at + step, true));
+  const found = multipliers([r, g, b]);
+  return found?.every((value) => value > 0.2 && value < 10) ? found : null;
 }
 
-/** ホワイトバランスだけを当てたリニアのカメラRGBにする */
+export interface DecodedRaf {
+  pixels: RawPixels;
+  /** 写真に当てたホワイトバランスの倍率 */
+  whiteBalance: Multipliers | null;
+  /** 当てた倍率を、撮影時の設定の倍率に直す比 */
+  toShot: Multipliers;
+}
+
+/** ホワイトバランスだけを当てたリニアのカメラRGBにする。撮影時の設定によらず、AUTO の倍率を当てる */
 export async function decodeRaf(bytes: Uint8Array<ArrayBuffer>, limit: number): Promise<DecodedRaf> {
+  const auto = autoWhiteBalance(bytes);
   const raw = new LibRaw();
   try {
     await raw.open(bytes, {
@@ -48,7 +90,8 @@ export async function decodeRaf(bytes: Uint8Array<ArrayBuffer>, limit: number): 
       // 型は 2 つだが、LibRaw は 6 つそろわないと既定のガンマをかける
       gamm: [1, 1, 0, 0, 0, 0] as unknown as [number, number],
       noAutoBright: true,
-      useCameraWb: true,
+      useCameraWb: auto === null,
+      userMul: auto && [auto[0], 1, auto[1], 1],
       userQual: 0,
       halfSize: false,
       highlight: 0,
@@ -56,7 +99,12 @@ export async function decodeRaf(bytes: Uint8Array<ArrayBuffer>, limit: number): 
     });
     const meta = (await raw.metadata(true)) as unknown as { color_data?: { cam_mul?: Array<number> } };
     const image = (await raw.imageData()) as { width: number; height: number; colors: number; data: Uint16Array };
-    return { pixels: reduce(image, limit), whiteBalance: multipliers(meta.color_data?.cam_mul) };
+    const shot = multipliers(meta.color_data?.cam_mul);
+    return {
+      pixels: reduce(image, limit),
+      whiteBalance: auto ?? shot,
+      toShot: auto && shot ? [shot[0] / auto[0], shot[1] / auto[1]] : [1, 1],
+    };
   } catch (error) {
     throw new PhotoError("broken", { cause: error });
   } finally {
@@ -64,9 +112,18 @@ export async function decodeRaf(bytes: Uint8Array<ArrayBuffer>, limit: number): 
   }
 }
 
-function multipliers(values: Array<number> | undefined): [number, number] | null {
+function multipliers(values: Array<number> | undefined): Multipliers | null {
   const [r, g, b] = values ?? [];
   return r && g && b ? [r / g, b / g] : null;
+}
+
+/** カメラの JPEG と比べられるように、撮影時のホワイトバランスに直した写しを作る */
+export function asShot(pixels: RawPixels, [r, b]: Multipliers): RawPixels {
+  if (r === 1 && b === 1) {
+    return pixels;
+  }
+  const by = [r, 1, b, 1];
+  return { ...pixels, data: pixels.data.map((value, i) => toHalf(fromHalf(value) * (by[i % 4] ?? 1))) };
 }
 
 /** 縮めたあとの 1 画素が、元のどの画素をどれだけ含むか。境目の画素は、重なる長さで分ける */

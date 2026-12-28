@@ -239,7 +239,7 @@ export const ja = {
     builtIn: "付属",
     values: "レシピの設定",
     locked: "Dレンジ優先がOFFのときに設定できます",
-    colorOnly: "カラーのフィルムシミュレーションで設定できます",
+    colorOnly: "モノクロ、ACROS、セピア以外のフィルムシミュレーションで設定できます",
   },
   library: {
     search: "レシピを検索",
@@ -333,6 +333,8 @@ export const ja = {
       `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変更されていません。`,
     hiddenDr: (slot: string) =>
       `${slot}はDレンジ優先が有効なため、ダイナミックレンジの設定を読み取れません。登録後に${slot}を元に戻しても、ダイナミックレンジだけは、登録したレシピの値のままになります。`,
+    losesDr: (slot: string) =>
+      `今の${slot}はDレンジ優先が有効なため、ダイナミックレンジの設定を読み取れません。この設定に戻すと、今のダイナミックレンジには戻せなくなります。`,
     tintNotSent: (value: string) =>
       `モノクロームカラーはX-\u2060T5での動作が未確認のため、カメラに登録されません。登録後に、カメラで${value}に設定してください。`,
     tintLeft: (slot: string, value: string) =>
@@ -371,7 +373,7 @@ export const ja = {
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
     undoRestore: (slot: string) => `${slot}の復元を取り消す`,
     decideFirst: (slot: string) =>
-      `${slot}への前回の書き込みが、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「元に戻さずに続ける」を選択してください。`,
+      `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「今の設定のままにする」を選択してください。`,
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
@@ -412,10 +414,11 @@ export const ja = {
           : `${slot}の設定が変わったまま、まだ元に戻っていません`,
     },
     pendingBody: (when: string) => `${when}のバックアップに戻せます。`,
-    pendingEarlier: (when: string) => `${when}に使用したカメラであれば、そのときのバックアップに戻せます。`,
+    pendingEarlier: (when: string) => `${when}に接続していたX-\u2060T5であれば、そのときのバックアップに戻せます。`,
     otherCamera:
       "接続しているカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
-    ignore: "元に戻さずに続ける",
+    ignore: "今の設定のままにする",
+    ignored: (slot: string) => `${slot}は今の設定のままです`,
     reconnect: "接続し直す",
     chooseAgain: "もう一度選択",
     look: "詳細を表示",
@@ -429,7 +432,7 @@ export const ja = {
       checked: (slot: string) => `${slot}の登録テストの前`,
       renamed: (slot: string, name: string) => `${slot}の登録名を「${name}」に変更する前`,
     },
-    half: (slot: string) => `${slot}への書き込みが正しく終わらなかった後の設定です`,
+    half: (slot: string) => `${slot}の変更に失敗した直後の設定です`,
     fromFile: "ファイルから読み込み",
     noBackups: "カメラに登録する前に、自動で保存されます。",
     downloadBackup: "ファイルに保存",
@@ -502,7 +505,7 @@ export const ja = {
       },
       {
         name: "RAF",
-        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。",
+        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。ホワイトバランスがAUTOのときは、撮影時の設定に関係なく、カメラがRAFに記録したAUTOの値で表示されます。",
       },
       {
         name: "JPEGなどの画像ファイル",

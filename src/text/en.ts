@@ -275,6 +275,8 @@ export const en: Text = {
       `The name “${name}” in this backup has characters that cannot be sent to the camera. Use unaccented letters, digits and symbols. The camera’s settings have not changed.`,
     hiddenDr: (slot) =>
       `D Range Priority is on in ${slot}, which hides its Dynamic Range from this app. If you write a recipe and later restore ${slot}, Dynamic Range alone keeps the recipe’s value.`,
+    losesDr: (slot) =>
+      `D Range Priority is on in ${slot}, which hides its Dynamic Range from this app. If you restore this backup, the current Dynamic Range cannot be brought back.`,
     tintNotSent: (value) =>
       `Monochromatic Color is not written, because it has not been confirmed to work on the X-\u2060T5. After writing, set ${value} on the camera.`,
     tintLeft: (slot, value) => `Monochromatic Color was not written. Set it to ${value} in ${slot} on the camera.`,
@@ -311,7 +313,7 @@ export const en: Text = {
     restoreName: (slot) => `Restore ${slot}’s previous name`,
     undoRestore: (slot) => `Undo restoring ${slot}`,
     decideFirst: (slot) =>
-      `The last write to ${slot} did not finish correctly. First choose “Restore ${slot}’s previous settings” or “Continue without restoring”.`,
+      `The last change to ${slot} did not finish correctly. First choose “Restore ${slot}’s previous settings” or “Keep the current settings”.`,
     untouched: (slot) => `Writing to ${slot} had not started. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
@@ -352,10 +354,12 @@ export const en: Text = {
           : `${slot} was changed and has not been restored`,
     },
     pendingBody: (when) => `You can restore the backup from ${when}.`,
-    pendingEarlier: (when) => `If this is the camera you used on ${when}, you can restore the backup from that time.`,
+    pendingEarlier: (when) =>
+      `If this is the X-\u2060T5 that was connected on ${when}, you can restore the backup from that time.`,
     otherCamera:
       "The custom settings on this camera are very different from the saved ones. It may not be the same camera.",
-    ignore: "Continue without restoring",
+    ignore: "Keep the current settings",
+    ignored: (slot) => `${slot} keeps its current settings`,
     reconnect: "Reconnect",
     chooseAgain: "Choose again",
     look: "Show details",
@@ -369,7 +373,7 @@ export const en: Text = {
       checked: (slot) => `Before the write test on ${slot}`,
       renamed: (slot, name) => `Before renaming ${slot} to “${name}”`,
     },
-    half: (slot) => `${slot} as it was after a write that did not finish correctly`,
+    half: (slot) => `${slot} right after a change that failed`,
     fromFile: "Opened from a file",
     noBackups: "One is saved automatically before every write.",
     downloadBackup: "Save to file",
@@ -476,7 +480,7 @@ export const en: Text = {
       },
       {
         name: "RAF files",
-        body: "Developed from the sensor data, with midtone brightness matched to the camera JPEG inside the file. Highlights and shadows can differ from the JPEG.",
+        body: "Developed from the sensor data, with midtone brightness matched to the camera JPEG inside the file. Highlights and shadows can differ from the JPEG. With White Balance set to AUTO, the AUTO value the camera recorded in the RAF is used, whatever the setting was when shooting.",
       },
       {
         name: "JPEG and other image files",

@@ -3,7 +3,7 @@ import { NAME_MAX, cleanName, cleanTags, parseSettings, writeRecipeFile } from "
 import type { Recipe, RecipeFile } from "../recipe/recipe.ts";
 import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
-import { TEXTS, i18n, remember, remembered, rememberedHere } from "../text/i18n.svelte.ts";
+import { TEXTS, i18n, remember, remembered, rememberedHere, localTags } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
 import { download, fileName } from "./download.ts";
 import { SharedEdits } from "./edits.ts";
@@ -104,11 +104,12 @@ class Recipes {
         updatedAt: -i,
       };
     });
-    return [...this.#mine.toSorted((a, b) => b.createdAt - a.createdAt), ...builtIn];
+    const mine = this.#mine.map((recipe) => ({ ...recipe, tags: localTags(recipe.tags) }));
+    return [...mine.toSorted((a, b) => b.createdAt - a.createdAt), ...builtIn];
   });
   readonly source: Recipe | null = $derived(this.all.find(({ id }) => id === this.draft.source) ?? null);
   readonly name: string = $derived(this.draft.name ?? this.source?.name ?? i18n.t.recipe.unnamed);
-  readonly tags: Array<string> = $derived(this.draft.tags ?? this.source?.tags ?? []);
+  readonly tags: Array<string> = $derived(localTags(this.draft.tags ?? this.source?.tags ?? []));
   readonly settings: Settings = $derived(this.draft.settings);
   readonly changed: boolean = $derived(
     this.source === null ||
@@ -127,7 +128,7 @@ class Recipes {
           {
             id: draft.source,
             name: draft.name ?? i18n.t.recipe.unnamed,
-            tags: draft.tags ?? [],
+            tags: localTags(draft.tags ?? []),
             favorite: false,
             settings: draft.settings,
             builtIn: false,
@@ -511,7 +512,7 @@ class Recipes {
       const preset = presetOf(recipe);
       return preset
         ? Object.values(TEXTS).some(({ presets }) => presets[preset.id] === name)
-        : recipe.name === name && recipe.tags.join("\n") === tags.join("\n");
+        : recipe.name === name && recipe.tags.join("\n") === localTags(tags).join("\n");
     });
   }
 

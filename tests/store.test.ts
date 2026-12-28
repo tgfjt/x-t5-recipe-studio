@@ -538,6 +538,36 @@ describe("カメラへの転送", () => {
     },
   );
 
+  it("今の設定のままにしても、取り消せば元に戻す案内が戻る", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });
+    const before = structuredClone(first.slots);
+    await camera.connect(false);
+    await camera.put(2, "HALF", half, "テスト");
+    await camera.ignorePending(2);
+    expect(await db.all("pending")).toHaveLength(0);
+    notices.act();
+    await vi.waitFor(async () => expect(await db.all("pending")).toHaveLength(1));
+    const second = plug({ firmware: "4.32", slots: first.slots });
+    await camera.connect(false);
+    await camera.restore(2, camera.pending[0]?.backupId ?? "");
+    expect(second.slots).toEqual(before);
+    await camera.disconnect();
+  });
+
+  it("バックアップに戻すとダイナミックレンジを失う登録が、戻す前に分かる", { timeout: 20_000 }, async () => {
+    const slots = sampleSlots();
+    slots[1].values.priority = 2;
+    plug({ firmware: "4.32", slots });
+    await camera.connect(false);
+    const [backup] = camera.backups;
+    if (!backup) throw new Error("バックアップがない");
+    const off = { ...backup, slots: sampleSlots() };
+    expect(camera.losesDr(off, 2)).toBe(true);
+    expect(camera.losesDr(off, 3)).toBe(false);
+    expect(camera.losesDr({ ...backup, slots }, 2)).toBe(false);
+    await camera.disconnect();
+  });
+
   it("元に戻す途中でほかの枠が変わったら、その枠は変わる直前の内容に戻せる", { timeout: 20_000 }, async () => {
     const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });
     await camera.connect(false);

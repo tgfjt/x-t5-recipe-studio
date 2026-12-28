@@ -76,8 +76,7 @@
       <button
         class="primary"
         onclick={() => {
-          recipes.create();
-          ui.show("edit");
+          ui.create();
           void tick().then(() => document.querySelector<HTMLInputElement>(".panel input.name")?.select());
         }}
       >
