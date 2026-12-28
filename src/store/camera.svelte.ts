@@ -135,6 +135,8 @@ class CameraStore {
   readonly isChecked: boolean = $derived(this.info !== null && this.#checked.includes(this.#identity()));
   /** 書いていない登録先まで変わった。同じ値を書き直すテストは、変わったあとなら成功してしまうので、つなぎ直すまで書かせない */
   hasStrayed: boolean = $state(false);
+  /** 「今の設定のままにする」の取り消しを、もうできなくする関数。実機と練習用カメラを分け、登録先ごとに 1 つ */
+  readonly #withdraw = new Map<string, () => void>();
   /** 登録テストに失敗し、まだ元に戻していない登録先 */
   #failed: Array<number> = $state([]);
   /** 書きはじめる前に接続が切れた登録先 */
@@ -367,6 +369,12 @@ class CameraStore {
     const slot = typeof target === "number" ? target : target.number;
     const name = recipe || (typeof target === "number" ? "" : target.name);
     this.job = { kind: purpose, slot, recipe };
+    // 書いたあとに前の中断の記録を戻すと、正しく終わった登録まで中断と出る。
+    // ほかの削除も、⌘Z で戻るのは次の作業を始めるまで
+    const ignored = `${this.simulated} ${slot}`;
+    this.#withdraw.get(ignored)?.();
+    this.#withdraw.delete(ignored);
+    notices.edited();
     this.result = null;
     this.untouched = null;
     this.problem = null;
@@ -675,10 +683,16 @@ class CameraStore {
     if (!mark) {
       return;
     }
+    const ignoredAt = Date.now();
     const undo = async (): Promise<boolean> => {
       // 取り消すまでに、同じ登録へ書いていたら戻さない。今つないでいるのが練習用カメラでも、実機の記録は実機の記録へ戻す
       const list = simulated ? this.#rehearsedUnfinished : this.#unfinished;
       if (list.some((item) => item.slot === slot)) {
+        return false;
+      }
+      // 別のタブで、同じ登録に書き終えていることもある
+      const backups = simulated ? this.#rehearsed : await db.all("backups").catch(() => this.#kept);
+      if (backups.some(({ reason, takenAt }) => reason?.slot === slot && takenAt >= ignoredAt)) {
         return false;
       }
       if (simulated) {
@@ -694,7 +708,12 @@ class CameraStore {
       this.#unfinished = [...this.#unfinished, mark];
       return true;
     };
-    notices.removed(() => i18n.t.camera.ignored(`C${slot}`), undo);
+    const key = `${simulated} ${slot}`;
+    this.#withdraw.get(key)?.();
+    this.#withdraw.set(
+      key,
+      notices.removed(() => i18n.t.camera.ignored(`C${slot}`), undo),
+    );
   }
 
   /** 書いていない 6 つの登録が半分以上違えば、別の X-T5 をつないだ見こみが高い。製造番号は保存していないので、中身で見る */

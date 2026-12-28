@@ -211,15 +211,16 @@ class Recipes {
       return;
     }
     const isDone: Array<boolean> = [];
-    for (const { recipe: id, favorite, tags } of takeUnwritten()) {
+    for (const { recipe: id, favorite, added = [], removed = [] } of takeUnwritten()) {
       const find = () => this.all.find((item) => item.id === id);
       const recipe = find();
       if (recipe && favorite !== undefined) {
         isDone.push(await this.#favorite(recipe, favorite));
       }
       const latest = find();
-      if (latest && tags) {
-        isDone.push(await this.#tag(latest, cleanTags(tags)));
+      if (latest && added.length + removed.length > 0) {
+        const kept = latest.tags.filter((tag) => !removed.includes(tag));
+        isDone.push(await this.#tag(latest, cleanTags([...new Set([...kept, ...added])])));
       }
     }
     if (isDone.includes(false)) {
@@ -266,7 +267,9 @@ class Recipes {
       this.change(theirs, "elsewhere");
       const text = () => i18n.t.recipe.followed;
       // 別のタブでスライダーを動かしている間、同じ知らせを出し直さない
-      if (notices.current?.text() !== text()) {
+      if (notices.current?.text() === text()) {
+        notices.hold(false);
+      } else {
         notices.show(text);
       }
     } else {
@@ -817,7 +820,7 @@ class Recipes {
   async #favorite(recipe: Recipe, on: boolean): Promise<boolean> {
     const written = noteUnwritten({ recipe: recipe.id, favorite: on });
     const isSaved = await (recipe.builtIn
-      ? this.#mark(recipe.id, on ? { id: recipe.id } : null)
+      ? this.#mark(recipe.id, () => (on ? { id: recipe.id } : null))
       : this.#amend(recipe, (stored) => ({ ...stored, favorite: on })));
     written();
     return isSaved;
@@ -845,19 +848,19 @@ class Recipes {
     }
   }
 
-  /** 付属レシピについての記録を置きかえる。null なら消す */
-  async #mark(id: string, mark: Mark | null): Promise<boolean> {
-    const before = this.#marks.find((item) => item.id === id);
-    const put = (now: Mark | null | undefined) => {
+  /** 付属レシピについての記録を書きかえる。change が null を返せば消す */
+  async #mark(id: string, change: (stored: Mark | null) => Mark | null): Promise<boolean> {
+    const before = this.#marks.find((item) => item.id === id) ?? null;
+    const put = (now: Mark | null) => {
       const others = this.#marks.filter((item) => item.id !== id);
       this.#marks = now ? [...others, now] : others;
     };
-    put(mark);
+    put(change(before));
     if (this.blocked) {
       return true;
     }
     try {
-      await (mark ? db.put("marks", mark) : db.remove("marks", id));
+      await db.revise("marks", id, change);
       return true;
     } catch {
       put(before);
@@ -909,22 +912,34 @@ class Recipes {
   }
 
   async #tag(recipe: Recipe, tags: Array<string>): Promise<boolean> {
-    const written = noteUnwritten({ recipe: recipe.id, tags });
-    const isSaved = await this.#storeTags(recipe, tags);
+    const { tags: before } = recipe;
+    const added = tags.filter((tag) => !before.includes(tag));
+    const removed = before.filter((tag) => !tags.includes(tag));
+    const written = noteUnwritten({ recipe: recipe.id, added, removed });
+    /** 別のタブで付けたタグが、まだこのタブに出ていないことがある。足した分と外した分だけを当てる */
+    const merge = (stored: ReadonlyArray<string>): Array<string> => {
+      const now = localTags(stored);
+      if (now.join("\n") === before.join("\n")) {
+        return tags;
+      }
+      return [...new Set([...now.filter((tag) => !removed.includes(tag)), ...added])].slice(0, TAGS_MAX);
+    };
+    const isSaved = await this.#storeTags(recipe, merge);
     written();
     return isSaved;
   }
 
-  async #storeTags(recipe: Recipe, tags: Array<string>): Promise<boolean> {
+  async #storeTags(recipe: Recipe, merge: (stored: ReadonlyArray<string>) => Array<string>): Promise<boolean> {
     if (!recipe.builtIn) {
-      return this.#amend(recipe, (stored) => ({ ...stored, tags }));
+      return this.#amend(recipe, (stored) => ({ ...stored, tags: merge(stored.tags) }));
     }
     const id = TAGGED + recipe.id;
-    const isPlain =
-      presetOf(recipe)
-        ?.tags.map((tag) => i18n.t.tags[tag])
-        .join("\n") === tags.join("\n");
-    return this.#mark(id, isPlain ? null : { id, tags });
+    const plain = (presetOf(recipe)?.tags ?? []).map((tag) => i18n.t.tags[tag]);
+    const change = (stored: Mark | null): Mark | null => {
+      const tags = merge(stored?.tags ?? plain);
+      return tags.join("\n") === plain.join("\n") ? null : { id, tags };
+    };
+    return this.#mark(id, change);
   }
 
   /** 共有のリンクから。まだ保存していない新しいレシピとして開く */

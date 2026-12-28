@@ -165,6 +165,8 @@
   const CLOSE_UP_RATIO = 1.4;
   /** 枠が狭いと、長いフィルムシミュレーション名は 1 行に収まらない */
   const NARROW = 190;
+  /** 「モノクロ+Gフィルター」は、「フィルター」の前で折り返す */
+  const breakable = (label: string) => label.split(/(?<=\+(?:Ye|R|G))(?=フ)/);
   const tiles = $derived.by(() => {
     const { choices } = ui;
     if (!choices || !photo || room.width === 0) {
@@ -396,7 +398,11 @@
           >
             <span class="photo frame" style:height="{box.height}px"></span>
             <span class={["caption", { two: tiles?.caption === CAPTION_TWO }]} title={step.label}>
-              {#if i === current && tiles?.caption === CAPTION}<Icon name="check" />{/if}{step.label}
+              {#if i === current && tiles?.caption === CAPTION}<Icon name="check" />{/if}{#each
+                breakable(step.label) as part, at (at)
+              }
+                {#if at > 0}<wbr />{/if}{part}
+              {/each}
             </span>
           </button>
         {/if}
@@ -529,6 +535,7 @@
   .two {
     line-height: 17px;
     white-space: normal;
+    word-break: keep-all;
   }
   .caption :global(svg) {
     display: inline-block;

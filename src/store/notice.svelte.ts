@@ -67,15 +67,22 @@ class Notices {
     this.show(text, { ...options, kind: "problem" });
   }
 
-  /** 消したことや読み込んだことの知らせ。ボタンでも ⌘Z でも取り消せる */
+  /** 消したことや読み込んだことの知らせ。ボタンでも ⌘Z でも取り消せる。返した関数を呼ぶと、もう取り消せなくなる */
   removed(
     text: Notice["text"],
     putBack: Action["run"],
     { settled, kind = "done" }: { settled?: () => void; kind?: Notice["kind"] } = {},
-  ): void {
+  ): () => void {
     const action = undoAction(putBack, true);
     this.show(text, { action, kind });
-    this.#removals.push({ notice: this.#id, action, settled, isPast: false });
+    const notice = this.#id;
+    this.#removals.push({ notice, action, settled, isPast: false });
+    return () => {
+      this.#settle((removal) => removal.notice === notice);
+      if (this.current?.id === notice) {
+        this.close();
+      }
+    };
   }
 
   /** 知らせの中のボタンを押したとき */
@@ -122,7 +129,7 @@ class Notices {
     this.#timer = setTimeout(() => this.close(), current.action ? 9000 : 4000);
   }
 
-  /** レシピを編集したとき。これからの ⌘Z は、その編集を取り消す */
+  /** レシピを編集したときと、カメラに書きはじめたとき。前の削除は、もう ⌘Z では戻らない */
   edited(): void {
     const shown = this.current?.id;
     this.#removals = this.#removals.map((removal) => ({ ...removal, isPast: true }));

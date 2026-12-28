@@ -181,13 +181,55 @@ describe("2 つのタブで同じレシピを編集する", () => {
   });
 
   it("保存が終わる前に閉じたお気に入りとタグを、次に開いたときに保存する", async () => {
-    noteUnwritten({ recipe: STANDARD, tags: ["旅"] });
+    const { tags } = recipes;
+    noteUnwritten({ recipe: STANDARD, added: ["旅"] });
     noteUnwritten({ recipe: STANDARD, favorite: true });
     await recipes.start();
     const standard = recipes.all.find(({ id }) => id === STANDARD);
-    expect(standard).toMatchObject({ favorite: true, tags: ["旅"] });
+    expect(standard).toMatchObject({ favorite: true, tags: [...tags, "旅"] });
     expect(await db.all("marks")).toHaveLength(2);
     expect(Object.keys(localStorage).filter((key) => key.includes("unwritten"))).toEqual([]);
     for (const { id } of await db.all("marks")) await db.remove("marks", id);
+  });
+
+  it("閉じたタブに残った控えも、別のタブで付けたタグも、互いを消さない", async () => {
+    const other = recipes.all.find(({ id }) => id !== STANDARD && id.startsWith("built-in:"));
+    if (!other) throw new Error("レシピがない");
+    await recipes.duplicate();
+    const own = recipes.source;
+    if (!own) throw new Error("レシピがない");
+    for (const recipe of [own, other]) {
+      recipes.select(recipe);
+      const before = [...recipes.tags];
+      noteUnwritten({ recipe: recipe.id, added: ["旅"], favorite: true });
+      await recipes.tag([...recipes.tags, "海"]);
+      await recipes.tag([...recipes.tags, "山"]);
+      await recipes.start();
+      const now = () => recipes.all.find(({ id }) => id === recipe.id);
+      expect(now()?.tags).toEqual([...before, "海", "山", "旅"]);
+      expect(now()?.favorite).toBe(true);
+      // 控えのあとで外したタグと、外したお気に入りは、戻さない
+      noteUnwritten({ recipe: recipe.id, added: ["川"], favorite: true });
+      await recipes.tag([...recipes.tags, "川"]);
+      await recipes.tag(recipes.tags.filter((tag) => tag !== "川"));
+      const latest = now();
+      if (latest) await recipes.favorite(latest);
+      await recipes.start();
+      expect(now()?.tags).toEqual([...before, "海", "山", "旅"]);
+      expect(now()?.favorite).toBe(false);
+    }
+    await db.remove("recipes", own.id);
+    for (const { id } of await db.all("marks")) await db.remove("marks", id);
+  });
+
+  it("このタブにまだ出ていない、別のタブのタグを消さない", async () => {
+    await recipes.duplicate();
+    const own = recipes.source;
+    if (!own) throw new Error("レシピがない");
+    await db.amend("recipes", own.id, (stored) => ({ ...stored, tags: [...stored.tags, "別のタブ"] }));
+    await recipes.tag([...recipes.tags, "海"]);
+    const stored = (await db.all("recipes")).find(({ id }) => id === own.id);
+    expect(stored?.tags).toEqual([...own.tags, "別のタブ", "海"]);
+    await db.remove("recipes", own.id);
   });
 });
