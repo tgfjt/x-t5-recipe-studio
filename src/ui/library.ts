@@ -4,7 +4,7 @@ import type { Recipe } from "../recipe/recipe.ts";
 import { toHash } from "../recipe/link.ts";
 import { download, fileName } from "../store/download.ts";
 import { camera } from "../store/camera.svelte.ts";
-import { notices } from "../store/notice.svelte.ts";
+import { notices, undoAction } from "../store/notice.svelte.ts";
 import type { NoticePart } from "../store/notice.svelte.ts";
 import type { Failure } from "../text/ja.ts";
 import { photos } from "../store/photos.svelte.ts";
@@ -109,7 +109,7 @@ export async function openFiles(files: ReadonlyArray<File>, from: "any" | "recip
   };
   notices.show(() => lines.map((line) => line()), {
     kind: failed.length > 0 ? "problem" : "done",
-    action: undo.length > 0 ? { label: () => i18n.t.recipe.undone, run: () => void undoAll() } : undefined,
+    action: undo.length > 0 ? undoAction(undoAll) : undefined,
   });
 }
 

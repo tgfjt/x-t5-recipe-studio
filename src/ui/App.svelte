@@ -11,6 +11,7 @@
   import { i18n } from "../text/i18n.svelte.ts";
   import type { Lang } from "../text/i18n.svelte.ts";
   import Dialog from "./Dialog.svelte";
+  import { keepFocus } from "./focus.ts";
   import EditView from "./EditView.svelte";
   import { openFiles } from "./library.ts";
   import Notice from "./Notice.svelte";
@@ -71,6 +72,7 @@
     ui.show("edit");
   }
 
+  onMount(keepFocus);
   onMount(() => {
     void Promise.allSettled([recipes.start(), photos.start(), camera.start()]).then(([, album, records]) => {
       // 保存の領域がまったく使えないときは、画面の上に出しつづけている
@@ -245,7 +247,8 @@
   onblur={() => (ui.peek = false)}
   onpopstate={({ state }) => isRecipeLink(location.hash) || ui.back(state)}
   onhashchange={receive}
-  onstorage={({ key }) => isEditKey(key) && recipes.reloadEdits()}
+  onstorage={({ key }) => isEditKey(key) && recipes.reloadEdits(key)}
+  onpagehide={() => document.activeElement instanceof HTMLInputElement && document.activeElement.blur()}
   ondragover={(event) => {
     if (!isFiles(event)) return;
     event.preventDefault();
@@ -326,7 +329,7 @@
     display: grid;
     grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 960px;
-    min-height: 560px;
+    min-height: 480px;
     height: 100dvh;
   }
   main:not(.fatal) > :global(section),

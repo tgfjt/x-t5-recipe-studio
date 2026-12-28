@@ -25,7 +25,7 @@ import { TEXTS, i18n } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
 import type { BackupReason, PendingWrite, StoredBackup } from "./db.ts";
 import { download } from "./download.ts";
-import { notices } from "./notice.svelte.ts";
+import { notices, undoAction } from "./notice.svelte.ts";
 import type { NoticePart } from "./notice.svelte.ts";
 import { photos } from "./photos.svelte.ts";
 import type { PhotoEntry } from "./photos.svelte.ts";
@@ -688,10 +688,7 @@ class CameraStore {
       this.#unfinished = [...this.#unfinished, mark];
     };
     notices.show(() => i18n.t.camera.ignored(`C${slot}`), {
-      action: {
-        label: () => i18n.t.recipe.undone,
-        run: () => void recording(undo()),
-      },
+      action: undoAction(() => recording(undo())),
     });
   }
 
@@ -759,8 +756,7 @@ class CameraStore {
     }
     notices.removed(
       () => i18n.t.camera.backupRemoved,
-      () => i18n.t.recipe.undone,
-      () => void undo().catch(() => notices.fail(() => i18n.t.failures.backupNotAdded)),
+      () => undo().catch(() => notices.fail(() => i18n.t.failures.backupNotAdded)),
     );
   }
 

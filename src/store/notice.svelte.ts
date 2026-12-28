@@ -1,14 +1,33 @@
+import { i18n } from "../text/i18n.svelte.ts";
 import type { Failure } from "../text/ja.ts";
 
 /** 失敗は、何が起きたか、今の状態、次の操作の 3 つに分けて出す */
 export type NoticePart = string | Failure;
+
+export interface Action {
+  label: () => string;
+  /** 終わるまで待てるように、非同期の処理は Promise を返す */
+  run: () => void | Promise<void>;
+  /** ⌘Z でも同じことができる */
+  hasKey?: boolean;
+  /** うまくいったときに伝える文 */
+  after?: () => string;
+}
+
+/** 知らせに付ける「取り消す」 */
+export const undoAction = (run: Action["run"], hasKey = false): Action => ({
+  label: () => i18n.t.recipe.undone,
+  run,
+  hasKey,
+  after: () => i18n.t.recipe.takenBack,
+});
 
 export interface Notice {
   id: number;
   /** 出している間に言語を変えても合うように、文は表示するときに作る */
   text: () => NoticePart | ReadonlyArray<NoticePart>;
   kind: "done" | "problem";
-  action?: { label: () => string; run: () => void };
+  action?: Action;
   /** 次の編集で意味を失う知らせ。残しておくと「元に戻す」が別の編集を取り消してしまう */
   untilEdit: boolean;
 }
@@ -17,7 +36,7 @@ export interface Notice {
 interface Removal {
   /** その削除を伝えている知らせ */
   notice: number;
-  putBack: () => void;
+  action: Action;
   /** もう取り消せなくなったとき */
   settled?: (() => void) | undefined;
   /** 消したあとに編集した。⌘Z はその編集を取り消すが、知らせのボタンでは、まだ戻せる */
@@ -48,10 +67,11 @@ class Notices {
     this.show(text, { ...options, kind: "problem" });
   }
 
-  /** 何かを消した知らせ。label は取り消すボタンの名前 */
-  removed(text: () => string, label: () => string, putBack: () => void, settled?: () => void): void {
-    this.show(text, { action: { label, run: putBack } });
-    this.#removals.push({ notice: this.#id, putBack, settled, isPast: false });
+  /** 何かを消した知らせ */
+  removed(text: () => string, putBack: Action["run"], settled?: () => void): void {
+    const action = undoAction(putBack, true);
+    this.show(text, { action });
+    this.#removals.push({ notice: this.#id, action, settled, isPast: false });
   }
 
   /** 知らせの中のボタンを押したとき */
@@ -60,7 +80,17 @@ class Notices {
     clearTimeout(this.#timer);
     this.current = null;
     this.#removals = this.#removals.filter(({ notice }) => notice !== current?.id);
-    current?.action?.run();
+    if (current?.action) {
+      void this.#run(current.action);
+    }
+  }
+
+  /** 失敗などの別の知らせが出ていなければ、終わったことを伝える */
+  async #run({ run, after }: Action): Promise<void> {
+    await run();
+    if (after && !this.current) {
+      this.show(after);
+    }
   }
 
   /** ⌘Z。最後にしたことが削除なら、消したものを戻す。続けて消したものは、1 つずつ戻る */
@@ -73,7 +103,7 @@ class Notices {
     if (this.current?.id === last.notice) {
       this.close();
     }
-    last.putBack();
+    void this.#run(last.action);
     return true;
   }
 

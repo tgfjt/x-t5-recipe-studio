@@ -200,7 +200,7 @@ describe("レシピの管理", () => {
     const next = recipes.source?.id;
     expect(next).not.toBe(item.id);
     recipes.set({ ...recipes.settings, color: 3 });
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     await vi.waitFor(() => expect(mine()).toHaveLength(1));
     expect(recipes.settings.color).toBe(3);
     expect(recipes.source?.id).toBe(next);
@@ -287,7 +287,7 @@ describe("レシピの管理", () => {
     expect(recipes.settings.grain).toBe("strong-large");
     recipes.discard();
     expect(recipes.unsaved).toEqual([]);
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     expect(recipes.unsaved).toHaveLength(1);
     expect(recipes.settings.grain).toBe("strong-large");
   });
@@ -301,7 +301,7 @@ describe("レシピの管理", () => {
     recipes.select(standard);
     await recipes.remove(item);
     expect(recipes.unsaved).toEqual([]);
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     await vi.waitFor(() => expect(mine()).toHaveLength(1));
     expect(recipes.editsOf(item)?.settings.color).toBe(3);
   });
@@ -314,7 +314,7 @@ describe("レシピの管理", () => {
     expect(recipes.source).not.toBeNull();
     expect(recipes.name).not.toBe(item.name);
     expect(await db.all("recipes")).toHaveLength(0);
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     await vi.waitFor(async () => expect(await db.all("recipes")).toHaveLength(1));
     await vi.waitFor(() => expect(recipes.draft.source).toBe(item.id));
   });
@@ -661,7 +661,7 @@ describe("カメラへの転送", () => {
     await camera.removeBackup(loaded);
     const undo = notices.current?.action;
     await camera.loadBackup(file());
-    undo?.run();
+    void undo?.run();
     await vi.waitFor(() => expect(camera.backups).toHaveLength(count));
   });
 

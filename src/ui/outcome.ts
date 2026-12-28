@@ -230,7 +230,7 @@ export function outcomeOf(result: Result, now: Situation, t: Text): Outcome {
     case "unsaved":
       return { isDone: false, title, state: [text.notBackedUpState], next: [text.notBackedUpNext] };
     case "locked":
-      return { isDone: false, title, state: [text.unchanged], next: [lockedText(result.slot, result.props, t)] };
+      return { isDone: false, title, state: [text.nothingWritten], next: [lockedText(result.slot, result.props, t)] };
     case "unwritable":
       return { isDone: false, title, state: [text.unwritableName(result.name)], next: [text.unwritableNext] };
   }
@@ -239,11 +239,12 @@ export function outcomeOf(result: Result, now: Situation, t: Text): Outcome {
 /** 書き込みに関わらない、接続や通信の失敗。untouched は、書きはじめる前だった登録先 */
 export function problemOf(problem: CameraProblem, untouched: number | null, t: Text): Outcome {
   const { title, next } = t.camera.problems[problem];
+  const { nothingWritten, idleWhenLost, untouched: notStarted } = t.camera;
   const state =
-    problem === "changed"
-      ? t.camera.nothingWritten
+    problem === "changed" || (untouched === null && problem !== "disconnected")
+      ? nothingWritten
       : untouched === null
-        ? t.camera.unchanged
-        : t.camera.untouched(c(untouched));
+        ? idleWhenLost
+        : notStarted(c(untouched));
   return { isDone: false, title, state: [state], next: [next] };
 }

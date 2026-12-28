@@ -70,7 +70,12 @@
     if (!isSave(event)) {
       return false;
     }
-    event.currentTarget.blur();
+    const input = event.currentTarget;
+    input.blur();
+    // 保存したあとも、同じ欄で続けられる。タグの欄は、確定すると閉じる
+    if (input !== tagInput) {
+      input.focus();
+    }
     return true;
   }
   /** 名前の欄に入力中で、まだ確定していない変更がある */
@@ -226,6 +231,7 @@
         {/if}
       </li>
     </ul>
+    {#if !source}<p class="quiet later">{t.recipe.favoriteLater}</p>{/if}
   </header>
 
   <div class="scroll" onscroll={(event) => (isScrolled = event.currentTarget.scrollTop > 0)}>
@@ -460,6 +466,10 @@
   .tags :global(svg) {
     width: 13px;
     height: 13px;
+  }
+  .later {
+    margin-top: 6px;
+    font-size: 12px;
   }
   .scroll {
     overflow-y: auto;

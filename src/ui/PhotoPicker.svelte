@@ -86,9 +86,21 @@
     border-radius: 5px;
   }
   .name {
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-align: left;
+    -webkit-box-orient: vertical;
+    line-clamp: 1;
+    -webkit-line-clamp: 1;
+  }
+  /* 狭い画面では、名前を切らずに 2 行で出す */
+  @media (width < 1120px) {
+    .name {
+      font-size: 12px;
+      line-height: 15px;
+      line-clamp: 2;
+      -webkit-line-clamp: 2;
+    }
   }
   [popover] {
     top: anchor(bottom);

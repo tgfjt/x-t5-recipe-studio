@@ -1,8 +1,9 @@
 <script lang="ts">
   import { notices } from "../store/notice.svelte.ts";
-  import type { NoticePart } from "../store/notice.svelte.ts";
+  import type { Action, NoticePart } from "../store/notice.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import Icon from "./Icon.svelte";
+  import { KEY_NAMES } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
 
   const notice = $derived(notices.current);
@@ -12,8 +13,10 @@
   });
 </script>
 
-{#snippet act(label: string)}
-  <button class="act" onclick={() => notices.act()}>{label}</button>
+{#snippet act({ label, hasKey }: Action)}
+  <button class="act" onclick={() => notices.act()}>
+    {label()}{#if hasKey}<kbd>{KEY_NAMES.undo}</kbd>{/if}
+  </button>
 {/snippet}
 
 <div class={["place", { beside: ui.view === "edit" && !ui.onlyPhoto }]} role="status" aria-live="polite">
@@ -39,9 +42,9 @@
               </div>
             {/if}
           {/each}
-          {#if notice.action && notice.kind === "problem"}{@render act(notice.action.label())}{/if}
+          {#if notice.action && notice.kind === "problem"}{@render act(notice.action)}{/if}
         </div>
-        {#if notice.action && notice.kind === "done"}{@render act(notice.action.label())}{/if}
+        {#if notice.action && notice.kind === "done"}{@render act(notice.action)}{/if}
         <button class="icon close" aria-label={i18n.t.common.dismiss} onclick={() => notices.close()}>
           <Icon name="close" />
         </button>
@@ -93,6 +96,12 @@
     white-space: nowrap;
     background: #fff;
     border-radius: 6px;
+  }
+  kbd {
+    margin-left: 8px;
+    color: var(--quiet);
+    font: inherit;
+    font-size: 12px;
   }
   .text {
     display: grid;

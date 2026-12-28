@@ -272,10 +272,9 @@ class Photos {
     };
     notices.removed(
       () => i18n.t.photo.removed(this.nameOf(entry)),
-      () => i18n.t.recipe.undone,
       () => {
         putBack();
-        void record({}).catch(() => notices.fail(() => i18n.t.failures.photoNotPutBack));
+        return record({}).catch(() => notices.fail(() => i18n.t.failures.photoNotPutBack));
       },
       // 取り消せる間は、ファイルを消さない
       () => void forget(),

@@ -7,8 +7,8 @@ import { TEXTS, i18n, remember, remembered, rememberedHere, localTags } from "..
 import { db } from "./db.ts";
 import type { Mark } from "./db.ts";
 import { download, fileName } from "./download.ts";
-import { SharedEdits } from "./edits.ts";
-import { notices } from "./notice.svelte.ts";
+import { SharedEdits, editKeyOf } from "./edits.ts";
+import { notices, undoAction } from "./notice.svelte.ts";
 import type { Failure } from "../text/ja.ts";
 
 /** いま写真に当てているレシピ。保存するまで、もとのレシピは変わらない */
@@ -47,6 +47,23 @@ function readDraft({ source, base, name, tags, settings }: Draft): Draft {
   };
 }
 
+/** 形の壊れた編集は null */
+function readable(value: unknown): Draft | null {
+  try {
+    return readDraft(value as Draft);
+  } catch {
+    return null;
+  }
+}
+function parsed(text: string | null): Draft | null {
+  try {
+    return text === null ? null : readable(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+const isFrom = (a: Draft, b: Draft): boolean => a.source === b.source;
+
 function firstDraft(): Draft {
   // 同じタブを開き直したときは、そのタブで編集していた内容に戻す
   const saved = rememberedHere(DRAFT) ?? remembered(DRAFT);
@@ -59,6 +76,10 @@ function firstDraft(): Draft {
   }
   return { source: `${BUILT_IN}standard`, base: null, name: null, tags: null, settings: { ...DEFAULTS } };
 }
+
+/** 名前、タグ、設定が同じ編集 */
+const isSameEdit = (a: Draft, b: Draft): boolean =>
+  a.name === b.name && a.tags?.join("\n") === b.tags?.join("\n") && sameSettings(a.settings, b.settings);
 
 /** 作り始めただけで、まだ何も決めていない */
 const isBlank = ({ source, name, tags, settings }: Draft): boolean =>
@@ -182,24 +203,86 @@ class Recipes {
     this.#share();
   }
 
-  /** 保存していない編集を読みなおす。ほかのタブで始めた編集も、一覧に出す */
-  reloadEdits(): void {
+  /**
+   * 保存していない編集を読みなおす。1 つのレシピの編集は、どのタブでも同じ内容にする。
+   * key は、ほかのタブで変わった保存のキー
+   */
+  reloadEdits(key: string | null = null): void {
+    const { draft } = this;
+    const last = parsed(this.#shared.seen(draft.source));
+    const wasShared = last !== null && isSameEdit(last, draft);
+    const isOwn = this.changed && !wasShared;
     const drafts = this.#shared.read();
     if (!drafts) {
       return;
     }
-    const readable = drafts.flatMap((draft) => {
-      try {
-        return [readDraft(draft as Draft)];
-      } catch {
-        // 読めない編集が 1 件あっても、ほかの編集は残す
-        return [];
-      }
-    });
-    this.#kept = readable.filter(({ source }) => source !== this.draft.source);
-    if (readable.length < drafts.length) {
+    // 読めない編集が 1 件あっても、ほかの編集は残す
+    const edits = drafts.map((item) => readable(item)).filter((item) => item !== null);
+    // ブラウザに残せなかった編集は、この画面にしかない
+    const unkept = this.#isUnkept ? this.#kept.filter((item) => !edits.some((other) => isFrom(item, other))) : [];
+    this.#kept = [...edits.filter((item) => !isFrom(item, draft)), ...unkept];
+    if (edits.length < drafts.length) {
       notices.fail(() => i18n.t.failures.editsUnreadable);
     }
+    const theirs = edits.find((item) => isFrom(item, draft));
+    if (theirs && !isSameEdit(theirs, draft)) {
+      if (isOwn) {
+        this.#part(draft, theirs);
+      } else {
+        this.#follow(theirs);
+      }
+    } else if (!theirs && wasShared && key === editKeyOf(draft.source)) {
+      void this.#followSaved(draft);
+    }
+  }
+
+  /** ほかのタブでの変更に合わせる。このタブで見ていた内容には、取り消しで戻れる */
+  #follow(theirs: Draft): void {
+    if (this.#started) {
+      this.change(theirs, "elsewhere");
+      const text = () => i18n.t.recipe.followed;
+      // 別のタブでスライダーを動かしている間、同じ知らせを出し直さない
+      if (notices.current?.text() !== text()) {
+        notices.show(text);
+      }
+    } else {
+      this.#keep(theirs);
+    }
+  }
+
+  /** ほかのタブで、いまの編集が保存されたか、破棄されたとき */
+  async #followSaved(draft: Draft): Promise<void> {
+    await this.refresh().catch(() => undefined);
+    // レシピごと削除されていれば、編集はこのタブに残す
+    if (this.draft === draft && this.source && this.changed) {
+      this.#follow(open(this.source));
+    }
+  }
+
+  /** ほかのタブの編集とぶつかったとき、このタブの編集を未保存の新しいレシピに分け、どちらも残す */
+  #part(own: Draft, theirs: Draft): void {
+    const recipe = this.all.find(({ id }) => id === own.source);
+    const original = own.name ?? recipe?.name ?? i18n.t.recipe.unnamed;
+    const name = this.#unique(original, this.unsaved);
+    const tags = own.tags ?? recipe?.tags ?? [];
+    const source = newSource();
+    const move = (item: Draft): Draft => ({
+      ...item,
+      source,
+      base: null,
+      name: item === own ? name : (item.name ?? name),
+      tags: [...(item.tags ?? tags)],
+    });
+    const others = this.#kept.filter((item) => !isFrom(item, own));
+    if (own === this.draft) {
+      this.#past = this.#past.map(move);
+      this.#future = this.#future.map(move);
+      this.#kept = [theirs, ...others];
+      this.#keep(move(own));
+    } else {
+      this.#keepEdits([theirs, move(own), ...others]);
+    }
+    notices.show(() => i18n.t.recipe.parted(original, name), { kind: "problem" });
   }
 
   /** いまの編集も含めて残す。2 つのタブを閉じても、どちらの編集も失わない */
@@ -210,7 +293,16 @@ class Recipes {
     }
     const { draft, changed } = this;
     const others = this.#kept.filter(({ source }) => source !== draft.source);
-    const isKept = this.#shared.write(changed && !isBlank(draft) ? [draft, ...others] : others);
+    const wanted = changed && !isBlank(draft) ? [draft, ...others] : others;
+    for (const item of wanted) {
+      const theirs = parsed(this.#shared.unseen(item.source));
+      if (theirs && !isSameEdit(theirs, item)) {
+        // 分けたあとの内容で、もう一度ここに来る
+        this.#part(item, theirs);
+        return;
+      }
+    }
+    const isKept = this.#shared.write(wanted);
     // 保存の領域がまったく使えないときは、画面の上に出しつづけている
     if (!isKept && !this.#isUnkept && !this.blocked) {
       notices.fail(() => i18n.t.failures.editsNotKept);
@@ -363,7 +455,7 @@ class Recipes {
     this.change(open(source));
     notices.show(() => i18n.t.recipe.reverted, {
       untilEdit: true,
-      action: { label: () => i18n.t.recipe.undone, run: () => this.undo() },
+      action: undoAction(() => this.undo(), true),
     });
   }
 
@@ -664,8 +756,7 @@ class Recipes {
     };
     notices.removed(
       () => i18n.t.recipe.deleted(plain.name),
-      () => i18n.t.recipe.undone,
-      () => void putBack(),
+      () => putBack(),
     );
   }
 
@@ -680,7 +771,6 @@ class Recipes {
     this.#forgetEdits(draft.source);
     notices.removed(
       () => i18n.t.recipe.deleted(name),
-      () => i18n.t.recipe.undone,
       () => this.#replace(draft),
     );
   }
@@ -764,19 +854,18 @@ class Recipes {
     const { source, draft } = this;
     void this.tag(before.filter((item) => item !== tag));
     const text = () => i18n.t.recipe.tagRemoved(localTags([tag])[0] ?? tag);
-    const label = () => i18n.t.recipe.undone;
     // 保存していない編集のタグは、編集の取り消しで戻る
     if (this.draft !== draft && this.draft.tags !== null) {
-      notices.show(text, { untilEdit: true, action: { label, run: () => this.undo() } });
+      notices.show(text, { untilEdit: true, action: undoAction(() => this.undo(), true) });
       return;
     }
-    notices.removed(text, label, () => {
+    notices.removed(text, async () => {
       const now = this.all.find(({ id }) => id === source?.id);
       if (now) {
         const kept = before.filter((item) => item === tag || now.tags.includes(item));
-        void this.#tag(now, [...new Set([...kept, ...now.tags])]).then(
-          (isSaved) => isSaved || notices.fail(() => i18n.t.failures.tagsNotSaved),
-        );
+        if (!(await this.#tag(now, [...new Set([...kept, ...now.tags])]))) {
+          notices.fail(() => i18n.t.failures.tagsNotSaved);
+        }
       }
     });
   }

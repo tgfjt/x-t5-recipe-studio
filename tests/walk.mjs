@@ -1589,6 +1589,24 @@ const steps = {
     await page.getByText("C2への登録が中断されました").waitFor({ timeout: 20_000 });
     await page.getByText("接続したあと、変更前の設定に戻してください").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
+    // 接続し直せなくても、書きかけの登録があるのに「変わっていない」とは言わない
+    const broken = await page.evaluate(() => globalThis.lastDevice.slots);
+    await page.evaluate(() => {
+      const requestDevice = async () => {
+        throw new DOMException("no", "NotFoundError");
+      };
+      Object.defineProperty(navigator, "usb", {
+        configurable: true,
+        value: { requestDevice, addEventListener() {} },
+      });
+    });
+    await connect.first().click();
+    await page.getByText("カメラが選択されていません").waitFor();
+    await page.getByText("C2への登録が中断されました").waitFor();
+    await page.getByText("この操作では、カスタム登録に何も書き込まれていません。").waitFor();
+    ok(!(await page.locator(".panel").innerText()).includes("変わっていません"), "中断したのに、変わっていないと出る");
+    await page.screenshot({ path: `${SHOTS}/camera-cancelled-pending.png` });
+    await plug(page, { slots: broken });
     // 開き直しても、カメラの画面を開かなくても、中断したままだと分かる
     const slots = await page.evaluate(() => globalThis.lastDevice.slots);
     await reload(page, "1");
@@ -1641,7 +1659,9 @@ const steps = {
     await page.locator(".banner", { hasText: "カメラとの接続が切れました" }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: `${SHOTS}/status-failed.png` });
     await page.getByRole("button", { name: "詳細を表示" }).click();
-    await page.getByText("C5への書き込みは始まっていません。カメラの設定は変わっていません。").waitFor();
+    await page
+      .getByText("この操作では、C5への書き込みは始まっていません。ほかのカスタム登録にも、何も書き込まれていません。")
+      .waitFor();
     await plug(page);
     await connect.click();
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
@@ -2030,6 +2050,29 @@ const steps = {
         await at(`[data-key="${key}"]`, `${key} を ${last} で閉じたあと`);
       }
     }
+    // ⌘S は欄に残り、取り消したあとは、もとのボタンに戻って結果を伝える
+    await page.locator(".panel input.name").fill("新しい名前");
+    await page.keyboard.press("Control+s");
+    await page.getByText("「新しい名前」を保存しました").waitFor();
+    await at("input.name", "名前の欄で保存したあと");
+    await page.locator(".more").focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "削除", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".notice .act kbd").waitFor();
+    await page.locator(".notice .act").focus();
+    await page.keyboard.press("Enter");
+    await page.getByText("取り消しました", { exact: true }).waitFor();
+    ok((await name(page)) === "新しい名前", "削除が取り消されていない");
+    ok(await page.evaluate(() => document.activeElement !== document.body), "取り消したあと、フォーカスがなくなる");
+    await page.keyboard.press("1");
+    await page.getByRole("searchbox").fill("ない言葉");
+    await page.getByRole("button", { name: "条件をすべて解除" }).focus();
+    await page.keyboard.press("Enter");
+    await at(".recipes li button", "条件を解除したあと");
+    await page.mouse.click(700, 400);
+    await page.locator("section.edit").waitFor();
+    await at("section.edit [aria-current=true]", "一覧からレシピを開いたあと");
     // カメラの画面を、キーボードだけで進む
     await cameraTab(page).focus();
     await page.keyboard.press("Enter");
@@ -2047,6 +2090,35 @@ const steps = {
     return page;
   },
 
+  async 低い画面の知らせ(browser) {
+    for (const [width, height, lang] of [
+      [1024, 544, "ja-JP"],
+      [1280, 680, "ja-JP"],
+      [960, 700, "en-US"],
+    ]) {
+      const page = await open(browser, { width, height, lang });
+      const button = (ja, en) => page.getByRole("button", { name: lang === "ja-JP" ? ja : en });
+      await cameraTab(page).click();
+      await plug(page, { refuse: "clarity" });
+      await page.locator(".panel .body > .primary").click();
+      await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
+      await page.locator(".put .primary").click();
+      const restore = button("C2を変更前の設定に戻す", "Restore C2’s previous settings");
+      await restore.waitFor({ timeout: 20_000 });
+      await pause(page, 300);
+      await page.screenshot({ path: `${SHOTS}/low-${width}x${height}.png` });
+      const box = await restore.boundingBox();
+      ok(box.y > 56 && box.y + box.height <= height, `${width}×${height}: 戻すボタンが見えない ${JSON.stringify(box)}`);
+      const inner = await page.locator(".panel .dock").evaluate((dock) => dock.scrollHeight - dock.clientHeight);
+      ok(inner <= 1, "知らせが別の枠でスクロールする");
+      if (width !== 960) {
+        await page.context().close();
+        continue;
+      }
+      return page;
+    }
+  },
+
   async 二つのタブ(browser) {
     const page = await open(browser);
     const other = await page.context().newPage();
@@ -2060,15 +2132,18 @@ const steps = {
     await page.getByText("として複製しました").waitFor();
     await other.goto(URL_);
     await show(other, "2");
+    // 同じレシピの変更は、どちらのタブにも反映される
     await nudge(page, "shadow");
+    await other.getByText("別のタブでの変更を反映しました").waitFor();
+    await other.screenshot({ path: `${SHOTS}/tabs-followed.png` });
     await nudge(other, "highlight");
+    await page.waitForFunction(() => document.querySelector(".row:has(#label-highlight) input").value === "0.5");
+    ok((await value(page, "shadow")) === "+0.5", "別のタブで変えたら、このタブの変更が消えた");
     await other.keyboard.press("Control+s");
     await other.getByText("を保存しました").waitFor();
-    await comeBack(page);
-    await pause(page, 300);
-    ok((await value(page, "shadow")) === "+0.5", "戻ったときに編集が消えた");
-    await page.keyboard.press("Control+s");
-    await page.getByText("を新しいレシピとして保存しました").waitFor();
+    // 保存も反映され、変更ありのまま残らない
+    await page.locator('footer .plain[aria-disabled="true"]').waitFor();
+    ok((await value(page, "shadow")) === "+0.5" && (await value(page, "highlight")) === "+0.5", "保存した値と違う");
     const saved = await page.evaluate(
       () =>
         new Promise((resolve) => {
@@ -2079,7 +2154,7 @@ const steps = {
           };
         }),
     );
-    ok(JSON.stringify(saved.toSorted()) === "[[0,0.5],[0.5,0]]", `片方の保存が消えた: ${JSON.stringify(saved)}`);
+    ok(JSON.stringify(saved.toSorted()) === "[[0.5,0.5]]", `片方の変更が消えた: ${JSON.stringify(saved)}`);
     // 保存していない編集は、もう片方で別のレシピを操作しても残り、両方を閉じて開き直しても残る
     await show(page, "2");
     await show(other, "2");
@@ -2090,6 +2165,12 @@ const steps = {
     await nudge(other, "color");
     await strip(other, "鮮やかな色").click();
     await strip(other, "深い緑（変更あり）").waitFor();
+    // 同じレシピを両方のタブで変えて、保存せずに閉じる
+    await strip(page, "青白い色").click();
+    await strip(other, "青白い色").click();
+    await nudge(page, "highlight");
+    await nudge(other, "shadow");
+    const both = [await value(other, "highlight"), await value(other, "shadow")];
     const third = await page.context().newPage();
     await page.goto(`${URL_}samples/CREDITS.md`);
     await other.goto(`${URL_}samples/CREDITS.md`);
@@ -2097,6 +2178,13 @@ const steps = {
     await show(third, "2");
     await strip(third, "深い緑（変更あり）").waitFor();
     await strip(third, "やわらかい肌色（変更あり）").waitFor();
+    await strip(third, "青白い色").click();
+    const kept = [await value(third, "highlight"), await value(third, "shadow")];
+    ok(JSON.stringify(kept) === JSON.stringify(both), `同じレシピの変更が消えた: ${both} → ${kept}`);
+    // 確定していない名前も、閉じるときに残す
+    await third.locator(".panel input.name").fill("書きかけの名前");
+    await reload(third);
+    ok((await name(third)) === "書きかけの名前", "入力の途中だった名前が消えた");
     await third.close();
     await page.goto(URL_);
     await other.goto(URL_);
