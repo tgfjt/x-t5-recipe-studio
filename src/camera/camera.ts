@@ -247,7 +247,7 @@ export class Camera {
       try {
         const now = await this.#readSlot(target.number);
         if (compareSlot(current, now).length > 0) {
-          throw new CameraError("protocol", "changed during backup");
+          throw new CameraError("changed", "changed during backup");
         }
         started = true;
         for (const [prop, word] of steps) {

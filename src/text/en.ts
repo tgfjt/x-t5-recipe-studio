@@ -521,6 +521,7 @@ export const en: Text = {
     testFailed: (slot) =>
       `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another custom setting.`,
     unchanged: "The camera’s settings have not changed.",
+    nothingWritten: "This app has not written anything.",
     untouched: (slot) => `Writing to ${slot} did not start. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `Some settings in ${slot} were not written correctly`,
@@ -566,6 +567,7 @@ export const en: Text = {
     unknownReplaced: (names) => `Values this app does not support were replaced with the standard values: ${names}`,
     takePrevious: "Save the previous settings as a recipe",
     restoreNow: (slot) => `Click “Restore ${slot}’s previous settings”.`,
+    restoreAlso: (slot) => `To undo what was written as well, click “Restore ${slot}’s previous settings”.`,
     restoreEach: (slots) => `Use the buttons below to restore the previous settings of ${slots}.`,
     restoreAgain: (slot) =>
       `Click “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
@@ -688,6 +690,10 @@ export const en: Text = {
       protocol: {
         title: "The camera’s response could not be read",
         next: "Turn the camera off and on, then reconnect.",
+      },
+      changed: {
+        title: "The camera’s settings changed during the backup",
+        next: "Reconnect without using the camera’s controls, then try again.",
       },
       forbidden: {
         title: "Cannot write to the camera",

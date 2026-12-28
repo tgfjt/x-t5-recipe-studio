@@ -195,6 +195,17 @@ class Photos {
         ...(isKept ? [] : [() => i18n.t.failures.photoNotStored(file.name)]),
       ];
     } catch (error) {
+      // 読み込みの途中で、ファイルが移動されたか、カードが抜かれた
+      const isReadable = await file
+        .slice(0, 1)
+        .arrayBuffer()
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!isReadable) {
+        return [() => i18n.t.failures.fileUnreadable(file.name)];
+      }
       const problem = error instanceof PhotoError ? error.problem : "broken";
       // 名前が対応している形式なら、形式が違うのではなく中身が壊れている
       const isBroken = problem === "not-supported" && isSupportedName(file.name);

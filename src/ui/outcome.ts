@@ -151,7 +151,14 @@ function mismatched(result: Mismatch, now: Situation, t: Text): Pick<Outcome, "s
         ),
       );
     } else {
-      next.push((result.during === "restored" && only === result.slot ? text.restoreAgain : text.restoreNow)(c(only)));
+      const isOwn = only === result.slot;
+      const how =
+        isOwn && isOnlyStuck(result)
+          ? text.restoreAlso
+          : isOwn && result.during === "restored"
+            ? text.restoreAgain
+            : text.restoreNow;
+      next.push(how(c(only)));
     }
   }
   return { state, next };
@@ -232,6 +239,11 @@ export function outcomeOf(result: Result, now: Situation, t: Text): Outcome {
 /** 書き込みに関わらない、接続や通信の失敗。untouched は、書きはじめる前だった登録先 */
 export function problemOf(problem: CameraProblem, untouched: number | null, t: Text): Outcome {
   const { title, next } = t.camera.problems[problem];
-  const state = untouched === null ? t.camera.unchanged : t.camera.untouched(c(untouched));
+  const state =
+    problem === "changed"
+      ? t.camera.nothingWritten
+      : untouched === null
+        ? t.camera.unchanged
+        : t.camera.untouched(c(untouched));
   return { isDone: false, title, state: [state], next: [next] };
 }

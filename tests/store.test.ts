@@ -907,7 +907,7 @@ describe("カメラへの転送", () => {
       return begin(...args);
     });
     await camera.put(2, "TEST", DEFAULTS, "テスト");
-    expect(camera.problem ?? camera.result?.kind).toBe("protocol");
+    expect(camera.problem ?? camera.result?.kind).toBe("changed");
     expect(device.writes).toEqual([]);
     expect(await db.all("pending")).toEqual([]);
     await camera.disconnect();

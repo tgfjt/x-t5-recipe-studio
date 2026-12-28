@@ -119,6 +119,10 @@ const problems: Record<CameraProblem, { title: string; next: string }> = {
     title: "カメラからの応答を読み取れませんでした",
     next: "カメラの電源を入れ直してから接続し直してください。",
   },
+  changed: {
+    title: "バックアップの間に、カメラの設定が変わりました",
+    next: "カメラを操作せずに接続し直して、もう一度試してください。",
+  },
   forbidden: {
     title: "カメラに登録できません",
     next: "レシピにX-\u2060T5での動作が未確認の設定が含まれています。別のレシピを登録してください。",
@@ -597,6 +601,8 @@ export const ja = {
     testFailed: (slot: string) =>
       `登録テストに失敗したため、${slot}には登録できません。${slot}を変更前の設定に戻してからテストし直すか、別のカスタム登録でテストしてください。`,
     unchanged: "カメラの設定は変わっていません。",
+    /** カメラで設定が変わったので、「変わっていません」とは書けない */
+    nothingWritten: "このアプリからは何も書き込まれていません。",
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変わっていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく書き込まれなかった設定があります`,
@@ -644,6 +650,8 @@ export const ja = {
       `${names}は、このアプリが対応していない値のため、標準の値に置き換えられました。`,
     takePrevious: "変更前の設定をレシピとして保存",
     restoreNow: (slot: string) => `「${slot}を変更前の設定に戻す」を押してください。`,
+    /** 書き込んだ内容は合っていて、カメラで直せる設定だけが変わったとき */
+    restoreAlso: (slot: string) => `書き込んだ内容も取り消す場合は、「${slot}を変更前の設定に戻す」を押してください。`,
     restoreEach: (slots: string) => `下のボタンで、${slots}をそれぞれ変更前の設定に戻してください。`,
     restoreAgain: (slot: string) =>
       `もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻らない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,

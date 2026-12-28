@@ -290,7 +290,7 @@
           {#if canRestore}
             {#each restorable as item, i (item.slot)}
               <button
-                class={i === 0 && !outcome.isDone ? "primary" : "plain"}
+                class={i === 0 && camera.isUnfinished(item.slot) ? "primary" : "plain"}
                 disabled={camera.busy}
                 onclick={() => camera.restore(item.slot, item.backupId)}
               >

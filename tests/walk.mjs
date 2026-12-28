@@ -1628,7 +1628,7 @@ const steps = {
     await page.getByText("C5の画質モードが変わりました").waitFor({ timeout: 20_000 });
     await page.getByText("カメラで変更前の値（画質モード FINE+RAW）に設定してください。").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-quality.png` });
-    await page.getByRole("button", { name: "C5を変更前の設定に戻す" }).waitFor();
+    await page.getByText("書き込んだ内容も取り消す場合は、「C5を変更前の設定に戻す」を").waitFor();
     // 画面を閉じている間の失敗も、どの画面にいても分かる
     await page.getByRole("button", { name: "接続を解除" }).click();
     await plug(page, { delay: 5 });
@@ -1907,6 +1907,7 @@ const steps = {
       await page.screenshot({ path: `${SHOTS}/narrow-camera-${size.width}.png` });
       await page.locator(".panel header .icon").click();
       await inSight("main > header .camera");
+      ok(page.errors.length === 0, `画面のエラー: ${page.errors.join(" / ")}`);
       await page.context().close();
     }
     const page = await open(browser, { view: "2" });
