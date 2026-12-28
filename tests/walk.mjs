@@ -670,6 +670,10 @@ const steps = {
     ok((await page.locator(".tools .open").innerText()).includes("縦の写真"), "戻した写真のファイルが消えた");
     await show(page, "3");
     await page.locator(".photos .remove").first().click();
+    await page.waitForFunction(async () => {
+      const { db } = await import("/src/store/db.ts");
+      return (await db.all("photos")).some(({ removedAt }) => removedAt !== undefined);
+    });
     await reload(page, "3");
     ok((await page.locator(".photos .scroll .photo").count()) === 20, "外した写真が、開き直すと戻る");
 
@@ -1075,25 +1079,19 @@ const steps = {
     await page.locator(".zoom .percent", { hasText: "100%" }).waitFor();
     await page.keyboard.press("0");
     await page.locator(".zoom .percent", { hasText: `${fit}%` }).waitFor();
-    // 遅い環境でも、動きが止まってから読む
-    const settled = async () => {
-      const seen = [await percent()];
-      while (seen.length < 4 || new Set(seen.slice(-4)).size > 1) {
-        await pause(page, 150);
-        seen.push(await percent());
-      }
-      return seen.at(-1);
-    };
-    // 1段ずつ拡大しても、100%をとばさない
-    for (let percentNow = fit; percentNow < 100;) {
+    // 1段ずつ拡大しても、100%をとばさない。遅い環境では動きの途中で止まって見えるので、次の倍率を待つ
+    for (let step = 1, wanted = fit; wanted < 100; step++) {
+      wanted = Math.min(100, fit * 1.5 ** step);
       await page.keyboard.press("+");
-      const before = percentNow;
-      await page.waitForFunction(
-        (old) => Number.parseInt(document.querySelector(".zoom .percent").textContent, 10) > old,
-        before,
-      );
-      percentNow = await settled();
-      ok(before < 100 && percentNow <= 100, `拡大が100%で止まらない: ${percentNow}%`);
+      const reached = await page
+        .waitForFunction(
+          (value) => Math.abs(Number.parseInt(document.querySelector(".zoom .percent").textContent, 10) - value) <= 2,
+          wanted,
+          { timeout: 10_000 },
+        )
+        .catch(() => null);
+      await pause(page, 300);
+      ok(reached && (await percent()) <= 100, `拡大が${Math.round(wanted)}%で止まらない: ${await percent()}%`);
     }
     await page.keyboard.press("0");
     await page.locator(".zoom .percent", { hasText: `${fit}%` }).waitFor();
@@ -1220,6 +1218,10 @@ const steps = {
     await page.getByRole("button", { name: "C3の登録名だけを変更" }).click();
     const renaming = page.getByLabel("C3の新しい登録名");
     ok((await renaming.inputValue()) === "PORTRAIT", "今の登録名から始まらない");
+    ok((await page.getByRole("button", { name: "C3に登録" }).count()) === 0, "登録名の変更中に、上書きのボタンが出る");
+    await page.screenshot({ path: `${SHOTS}/camera-rename.png` });
+    await page.keyboard.press("Escape");
+    await page.locator(".rename:focus").press("Enter");
     await renaming.fill("PORTRAIT B");
     await page.getByRole("button", { name: "登録名を変更", exact: true }).click();
     await page.getByText("C3の登録名を変更しました").waitFor({ timeout: 20_000 });
@@ -1379,7 +1381,15 @@ const steps = {
     );
     await page.getByRole("button", { name: "接続を解除" }).click();
     ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) !== before, "模擬の中断になっていない");
-    await plug(page);
+    // 別のX-T5をつないだら、戻すと失われる値を、押す前に伝える
+    const others = slots.map((slot) => ({ ...slot, values: { ...slot.values, dr: 0xff_ff, sharpness: 20 } }));
+    await plug(page, { slots: others });
+    await connect.click();
+    await page.getByText("別のカメラの可能性があります").waitFor({ timeout: 15_000 });
+    await page.getByText("このアプリでは元に戻せなくなります: ダイナミックレンジ").waitFor();
+    await page.screenshot({ path: `${SHOTS}/camera-other.png` });
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { slots });
     await connect.click();
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     await page.screenshot({ path: `${SHOTS}/camera-pending.png` });
@@ -1413,7 +1423,17 @@ const steps = {
     await connect.click();
     await page.locator(".slots li > button").nth(5).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
-    await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
+    const tested = page.getByText("登録テストに成功しました");
+    await tested.waitFor({ timeout: 20_000 });
+    await pause(page, 500);
+    ok(
+      await tested.evaluate((item) => {
+        const [text, panel] = [item, item.closest(".body")].map((node) => node.getBoundingClientRect());
+        return text.top >= panel.top && text.bottom <= Math.min(panel.bottom, innerHeight);
+      }),
+      "登録テストの成功が見えない",
+    );
+    await page.screenshot({ path: `${SHOTS}/camera-tested.png` });
     await page.locator("nav li button", { hasText: "深い緑" }).click();
     await page.getByText("REALA ACEの登録には、カメラのファームウェア4.00以降が必要です").waitFor();
     ok(await page.getByRole("button", { name: "C6に登録" }).isDisabled(), "ないフィルムシミュレーションを登録できる");
@@ -1535,6 +1555,8 @@ const steps = {
       await page.locator(".slots li > button").nth(0).click();
       await inspect(page, `${lang} カメラの登録`);
       await page.keyboard.press("?");
+      const licenses = await page.request.get(await page.locator("dialog a").evaluate((link) => link.href));
+      ok((await licenses.text()).includes("SIL OPEN FONT LICENSE"), "ライセンスの文が開けない");
       await inspect(page, `${lang} キーボード操作`);
       if (lang === "en-US") return page;
       await page.context().close();

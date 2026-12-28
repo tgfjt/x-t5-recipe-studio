@@ -263,6 +263,7 @@ export const en: Text = {
     put: (slot) => `Write to ${slot}`,
     rename: (slot) => `Change only the name of ${slot}`,
     newName: (slot) => `New name for ${slot}`,
+    renameCancel: "Cancel",
     renameDo: "Change name",
     putCaution: (slot) =>
       `If you have never saved settings to ${slot} on the camera, save them there first. Writing may change its Image Quality, and this app cannot restore it.`,
@@ -280,6 +281,8 @@ export const en: Text = {
     locked: (slot, names) =>
       `${slot} holds values this app cannot write back (${names}), so its original settings could not be restored after writing. On the camera, choose another value, save it to ${slot}, then reconnect.`,
     cannotPut: (slot) => `Cannot write to ${slot}`,
+    losesNow: (slot, names) =>
+      `If you restore the previous settings, this app will not be able to bring back these current settings on ${slot}: ${names}`,
     unwritableDr: (slot) =>
       `Dynamic Range in ${slot} is AUTO, which this app cannot write, so ${slot} cannot be restored to these settings.`,
     unwritableValues: (slot, names) =>
@@ -363,9 +366,8 @@ export const en: Text = {
       `Some settings of ${slot} may have changed. The settings from before the write are in Backups.`,
     refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
     refusedAdvice:
-      "If the camera’s drive mode is not single frame, change it to single frame after restoring, then try again.",
-    refusedSim:
-      "Cameras with older firmware do not have some film simulations, such as REALA ACE. Update the camera’s firmware or choose another film simulation.",
+      "If the camera’s drive mode is not single frame, change it to single frame first. After restoring, try again.",
+    refusedSim: "If the camera still does not accept it, choose another film simulation.",
     refusedAgain: (slot) =>
       `If the camera’s drive mode is not single frame, change it to single frame, then choose “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
     takePrevious: "Save the previous settings as a recipe",
@@ -532,6 +534,7 @@ export const en: Text = {
     ],
     privacy: "Photos and recipes stay in this browser. Nothing is uploaded.",
     credit: "Sample photos: adapted from RAW files in the HDR+ dataset by Google (CC BY-SA 4.0).",
+    licenses: "Licenses for the software and materials used in this app",
     trademark:
       "A personal project, not affiliated with FUJIFILM. Film simulation names are trademarks of FUJIFILM Corporation.",
   },

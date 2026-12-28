@@ -67,6 +67,8 @@
   });
   const nameOk = $derived(isCameraName(name) && name.trim() !== "");
   /** 元に戻す操作が残っているときは、そちらを目立たせる */
+  /** 登録テストの成功は、次に押す「登録」のすぐ上に出す */
+  const testedHere = $derived(result?.kind === "checked" && result.slot === camera.selected);
   const strength = $derived(camera.needsRestore ? "plain" : "primary");
   const canRestore = $derived(info?.supported === true && phase === "ready");
   /** 登録名に使えない文字 */
@@ -82,6 +84,10 @@
   function startRenaming(now: string): void {
     renaming = now;
     void tick().then(() => panel.querySelector<HTMLInputElement>(".renaming input")?.select());
+  }
+  function stopRenaming(): void {
+    renaming = null;
+    void tick().then(() => panel.querySelector<HTMLButtonElement>(".rename")?.focus());
   }
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
   const told = $derived(
@@ -192,7 +198,7 @@
       </div>
     {/if}
 
-    {#if result}
+    {#if result && !testedHere}
       {#key result}
         {const at = $derived(c(result.slot))}
         <div class={["message", { done: isDone(result.kind) }]} role="alert" tabindex="-1" {@attach show}>
@@ -361,6 +367,14 @@
         {/if}
         {#if canRestore && camera.looksDifferent(backupId, number)}<p>{text.otherCamera}</p>{/if}
         {#if saved && canRestore}
+          {const lost = $derived(camera.lostByRestoring(backupId, number))}
+          {#if lost.length > 0}
+            <p><strong>{text.losesNow(c(number), props(lost))}</strong></p>
+          {:else if camera.looksDifferent(backupId, number) && camera.losesDr(saved, number)}
+            <p><strong>{text.losesNow(c(number), text.props.dr)}</strong></p>
+          {/if}
+        {/if}
+        {#if saved && canRestore}
           <button
             class={camera.looksDifferent(backupId, number) ? "plain" : "primary"}
             disabled={camera.busy}
@@ -454,7 +468,10 @@
                     {/if}
                     <button class={strength} onclick={() => camera.check(item.number)}>{text.firstDo}</button>
                   {/if}
-                {:else}
+                {:else if renaming === null}
+                  {#if testedHere}
+                    <p class="tested" role="status" {@attach show}><Icon name="check" />{text.firstDone}</p>
+                  {/if}
                   <label>
                     <span>{text.nameLabel}</span>
                     <input
@@ -491,43 +508,46 @@
                   >
                     {text.put(c(item.number))}
                   </button>
-                  {#if renaming === null}
-                    <button
-                      class="plain rename"
-                      disabled={held.includes("name") || held.includes("sim") || camera.isUnfinished(item.number)}
-                      onclick={() => startRenaming(item.name)}
-                    >
-                      {text.rename(c(item.number))}
-                    </button>
-                  {:else}
-                    {const next = $derived(renaming.trim())}
-                    {const isValid = $derived(isCameraName(next) && next !== "")}
-                    {const bad = $derived(badIn(renaming))}
-                    <form
-                      class="renaming"
-                      onsubmit={(event) => {
-                        event.preventDefault();
-                        if (isValid && next !== item.name) void camera.rename(item, next);
-                      }}
-                    >
-                      <label>
-                        <span>{text.newName(c(item.number))}</span>
-                        <input
-                          bind:value={renaming}
-                          maxlength={CAMERA_NAME_MAX}
-                          spellcheck="false"
-                          autocomplete="off"
-                          aria-invalid={!isValid}
-                          aria-describedby="rename-hint"
-                          onkeydown={(event) => isSave(event) || event.key === "Escape" || event.stopPropagation()}
-                        />
-                      </label>
-                      <p class={["hint", { bad: !isValid }]} id="rename-hint">
-                        {isValid ? text.nameHint : bad ? text.nameBad(bad) : text.nameEmpty}
-                      </p>
-                      <button class="plain" disabled={!isValid || next === item.name}>{text.renameDo}</button>
-                    </form>
-                  {/if}
+                  <button
+                    class="plain rename"
+                    disabled={held.includes("name") || held.includes("sim") || camera.isUnfinished(item.number)}
+                    onclick={() => startRenaming(item.name)}
+                  >
+                    {text.rename(c(item.number))}
+                  </button>
+                {:else}
+                  {const next = $derived(renaming.trim())}
+                  {const isValid = $derived(isCameraName(next) && next !== "")}
+                  {const bad = $derived(badIn(renaming))}
+                  <form
+                    class="renaming"
+                    onsubmit={(event) => {
+                      event.preventDefault();
+                      if (isValid && next !== item.name) void camera.rename(item, next);
+                    }}
+                  >
+                    <label>
+                      <span>{text.newName(c(item.number))}</span>
+                      <input
+                        bind:value={renaming}
+                        maxlength={CAMERA_NAME_MAX}
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-invalid={!isValid}
+                        aria-describedby="rename-hint"
+                        onkeydown={(event) => {
+                          if (isSave(event)) return;
+                          event.stopPropagation();
+                          if (event.key === "Escape" && !event.isComposing) stopRenaming();
+                        }}
+                      />
+                    </label>
+                    <p class={["hint", { bad: !isValid }]} id="rename-hint">
+                      {isValid ? text.nameHint : bad ? text.nameBad(bad) : text.nameEmpty}
+                    </p>
+                    <button class="primary" disabled={!isValid || next === item.name}>{text.renameDo}</button>
+                    <button class="plain" type="button" onclick={() => stopRenaming()}>{text.renameCancel}</button>
+                  </form>
                 {/if}
                 <button class="plain" onclick={() => camera.take(item)}>{text.take(c(item.number))}</button>
               </div>
@@ -866,7 +886,12 @@
   .renaming {
     display: grid;
     gap: 8px;
-    padding-top: 8px;
+  }
+  .tested {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-weight: 600;
   }
   .put {
     display: grid;

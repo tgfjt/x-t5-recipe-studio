@@ -531,6 +531,19 @@ class CameraStore {
     return lostBy(encodeSettings(settings), slot);
   }
 
+  /** 書きかけの登録を戻すと失われる、今の値。別のカメラをつないだか、カメラで設定を変えたときにだけある */
+  lostByRestoring(backupId: string, number: number): Array<SlotProp> {
+    const isSlot = (slot: Slot) => slot.number === number;
+    const saved = this.backups.find(({ id }) => id === backupId)?.slots.find(isSlot);
+    const now = this.#slots.find(isSlot);
+    if (!saved || !now) {
+      return [];
+    }
+    return lostBy(saved.values, now, true).filter((prop) =>
+      prop === "name" ? saved.name !== now.name : saved.values[prop] !== now.values[prop],
+    );
+  }
+
   /** このアプリで書けない値。あれば、同じ内容を書くだけの登録テストにも使わない */
   untestable(slot: Slot): Array<SlotProp> {
     return [...(isCameraName(slot.name) ? [] : ["name" as const]), ...unrestorable(slot.values)];

@@ -67,6 +67,7 @@
       <p>{t.about.privacy}</p>
       <p>{t.about.credit}</p>
       <p>{t.about.trademark}</p>
+      <p><a href="{import.meta.env.BASE_URL}licenses.txt" target="_blank">{t.about.licenses}</a></p>
     {/if}
   </div>
 </dialog>
@@ -138,6 +139,10 @@
   }
   dl + h3 {
     padding: 18px 0 0;
+  }
+  a {
+    color: inherit;
+    text-underline-offset: 3px;
   }
   p {
     margin-top: 6px;
