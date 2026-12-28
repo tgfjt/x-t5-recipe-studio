@@ -1,7 +1,14 @@
 import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } from "../camera/backup.ts";
 import { Camera, CannotRestore, InterruptedWrite } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
-import { compareSlot, decodeSettings, encodeSettings, isCameraName, toCameraName } from "../camera/properties.ts";
+import {
+  compareSlot,
+  decodeSettings,
+  encodeSettings,
+  canBeCameraName,
+  isCameraName,
+  toCameraName,
+} from "../camera/properties.ts";
 import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
 import type { RawStage } from "../camera/raw.ts";
@@ -12,7 +19,7 @@ import { PRESETS } from "../recipe/presets.ts";
 import { DEFAULTS } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
 import { en } from "../text/en.ts";
-import { i18n } from "../text/i18n.svelte.ts";
+import { TEXTS, i18n } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
 import type { BackupReason, PendingWrite, StoredBackup } from "./db.ts";
 import { download } from "./download.ts";
@@ -182,6 +189,28 @@ class CameraStore {
     return pending.backupId;
   }
 
+  /** 照合で違いが出た登録を覚える。ページを開き直しても、つなぎ直しても、元に戻せる */
+  async #markMismatch(slot: number, backupId: string, isWrong: boolean, others: ReadonlyArray<number>): Promise<void> {
+    const list = this.pending;
+    const marks: Array<PendingWrite> = others.flatMap((number) =>
+      list.some((item) => item.slot === number) ? [] : [{ id: `C${number}`, slot: number, backupId, cause: "other" }],
+    );
+    const own = list.find((item) => item.slot === slot);
+    if (own && isWrong) {
+      marks.push({ ...own, cause: "mismatch" });
+    } else if (own && own.backupId === backupId) {
+      await this.#settle(slot);
+    }
+    const slots = new Set(marks.map((item) => item.slot));
+    const merge = (items: Array<PendingWrite>) => [...items.filter((item) => !slots.has(item.slot)), ...marks];
+    if (this.simulated) {
+      this.#rehearsedUnfinished = merge(this.#rehearsedUnfinished);
+      return;
+    }
+    this.#unfinished = merge(this.#unfinished);
+    await Promise.all(marks.map(async (mark) => db.put("pending", mark))).catch(() => undefined);
+  }
+
   async #settle(slot: number): Promise<void> {
     if (this.simulated) {
       this.#rehearsedUnfinished = this.#rehearsedUnfinished.filter((item) => item.slot !== slot);
@@ -231,13 +260,10 @@ class CameraStore {
         }
       } else {
         const { differences } = outcome;
-        this.result = {
-          kind: "mismatch",
-          slot,
-          backupId,
-          props: differences.filter((item) => item.slot === slot).map(({ prop }) => prop),
-          others: [...new Set(differences.map((item) => item.slot))].filter((number) => number !== slot),
-        };
+        const props = differences.filter((item) => item.slot === slot).map(({ prop }) => prop);
+        const others = [...new Set(differences.map((item) => item.slot))].filter((number) => number !== slot);
+        this.result = { kind: "mismatch", slot, backupId, props, others };
+        await this.#markMismatch(slot, backupId, props.length > 0, others);
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
@@ -402,10 +428,7 @@ class CameraStore {
 
   async take(slot: SlotView): Promise<void> {
     const name = slot.name || `C${slot.number}`;
-    const recipe = await recipes.add(name, slot.settings, [`C${slot.number}`]);
-    if (recipe) {
-      notices.show(i18n.t.camera.taken(recipe.name));
-    }
+    await recipes.add(name, slot.settings, [`C${slot.number}`], i18n.t.camera.taken);
   }
 
   async develop(photo: PhotoEntry, settings: Settings): Promise<void> {
@@ -435,14 +458,17 @@ class CameraStore {
   }
 }
 
-/** カメラの登録名の案。日本語の名前は使えないので、付属レシピの英語名かフィルムシミュレーション名にする */
-export function suggestCameraName(name: string, source: string | null, renamed: boolean, settings: Settings): string {
-  const preset = renamed ? undefined : PRESETS.find(({ id }) => source === `built-in:${id}`);
-  return (
-    (preset && toCameraName(en.presets[preset.id]).toUpperCase()) ||
-    toCameraName(name) ||
-    toCameraName(en.sims[settings.sim])
-  );
+/**
+ * カメラの登録名の案。カメラで使えない文字があれば、残った文字だけの意味のない名前にせず、
+ * 付属レシピの英語名かフィルムシミュレーション名にする
+ */
+export function suggestCameraName(name: string, settings: Settings): string {
+  const [, base = name, count = ""] = /^(.*?)( \d+)?$/.exec(name) ?? [];
+  const preset = PRESETS.find(({ id }) => Object.values(TEXTS).some(({ presets }) => presets[id] === base));
+  if (preset) {
+    return toCameraName(en.presets[preset.id] + count).toUpperCase();
+  }
+  return (canBeCameraName(name) && toCameraName(name)) || toCameraName(en.sims[settings.sim]);
 }
 
 export const camera = new CameraStore();

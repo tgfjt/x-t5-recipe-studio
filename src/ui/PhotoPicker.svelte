@@ -4,6 +4,7 @@
   import { i18n } from "../text/i18n.svelte.ts";
   import { PHOTO_TYPES, chooseFiles } from "./files.ts";
   import Icon from "./Icon.svelte";
+  import { openFiles } from "./library.ts";
   import { ratioOf } from "./ratios.ts";
   import Thumb from "./Thumb.svelte";
 
@@ -16,7 +17,7 @@
     const files = await chooseFiles(PHOTO_TYPES, true);
     if (files.length > 0) {
       popup.hidePopover();
-      await photos.open(files);
+      await openFiles(files);
     }
   }
 </script>

@@ -1,4 +1,4 @@
-import { PhotoError, loadFile, loadSample } from "../photo/load.ts";
+import { PhotoError, isSupportedName, loadFile, loadSample } from "../photo/load.ts";
 import type { LoadedPhoto } from "../photo/load.ts";
 import type { Pixels } from "../photo/pixels.ts";
 import { SAMPLES } from "../photo/samples.ts";
@@ -114,13 +114,19 @@ class Photos {
     return { pixels, small: pixels, original: null, kelvin, model: null, shot: null };
   }
 
-  async open(list: ReadonlyArray<File>): Promise<void> {
+  /** 読み込めなかったファイルなど、知らせる文を返す */
+  async open(list: ReadonlyArray<File>): Promise<Array<string>> {
+    const problems: Array<string> = [];
     for (const file of list) {
-      await this.#open(file);
+      const problem = await this.#open(file);
+      if (problem !== null) {
+        problems.push(problem);
+      }
     }
+    return problems;
   }
 
-  async #open(file: File): Promise<void> {
+  async #open(file: File): Promise<string | null> {
     this.adding = /\.raf$/i.test(file.name) ? "raf" : "picture";
     try {
       const loaded = await loadFile(file);
@@ -137,27 +143,31 @@ class Photos {
       this.#full.set(stored.id, Promise.resolve(loaded));
       this.#mine = [entryOf(stored), ...this.#mine];
       this.select(stored.id);
+      const isKept = await this.#keep(stored, file);
       if (loaded.damaged) {
-        notices.show(i18n.t.photo.damaged(stored.name), { kind: "problem" });
+        return i18n.t.photo.damaged(file.name);
       }
-      await this.#keep(stored, file);
+      return isKept ? null : i18n.t.photo.notStored(file.name);
     } catch (error) {
-      const { photoProblems } = i18n.t;
-      notices.show(photoProblems[error instanceof PhotoError ? error.problem : "broken"], { kind: "problem" });
+      const problem = error instanceof PhotoError ? error.problem : "broken";
+      // 名前が対応している形式なら、形式が違うのではなく中身が壊れている
+      const isBroken = problem === "not-supported" && isSupportedName(file.name);
+      return i18n.t.photoProblems[isBroken ? "broken" : problem](file.name);
     } finally {
       this.adding = null;
     }
   }
 
   /** 次に開いたときのために保存する。できなくても、今は使える */
-  async #keep(stored: StoredPhoto, file: Blob): Promise<void> {
+  async #keep(stored: StoredPhoto, file: Blob): Promise<boolean> {
     try {
       await files.put(stored.id, file);
       await db.put("photos", stored);
       this.#stored.set(stored.id, stored);
+      return true;
     } catch {
       await files.remove(stored.id).catch(() => undefined);
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+      return false;
     }
   }
 

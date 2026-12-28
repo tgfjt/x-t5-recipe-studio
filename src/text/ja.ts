@@ -124,10 +124,11 @@ const problems: Record<CameraProblem, { title: string; body: string }> = {
   },
 };
 
-const photoProblems: Record<PhotoProblem, string> = {
-  "not-supported": "読み込めるファイルは、FUJIFILMのRAF、JPEG、PNG、WebP、AVIFです。",
-  broken: "ファイルを読み込めません。ファイルが壊れているか、対応していない圧縮形式です。",
-  "too-large": "200MBを超えるファイルは読み込めません。",
+const photoProblems: Record<PhotoProblem, (file: string) => string> = {
+  "not-supported": (file) =>
+    `「${file}」は、対応していない形式です。読み込める写真は、FUJIFILMのRAF、JPEG、PNG、WebP、AVIFです。`,
+  broken: (file) => `「${file}」を読み込めません。ファイルが壊れているか、対応していない圧縮形式です。`,
+  "too-large": (file) => `「${file}」は200MBを超えているため、読み込めません。`,
 };
 
 export const ja = {
@@ -160,6 +161,8 @@ export const ja = {
     loadingRaf: "写真を読み込み中（RAFは数秒かかります）",
     damaged: (name: string) =>
       `「${name}」の一部は、RAFに含まれるJPEGと見た目が大きく異なります。ファイルが壊れている可能性があります。`,
+    notStored: (name: string) =>
+      `「${name}」をブラウザに保存できませんでした。このページを閉じると、写真の一覧から消えます。`,
     failed: "写真を表示できません",
     retry: "もう一度読み込む",
     fit: "全体を表示",
@@ -170,7 +173,7 @@ export const ja = {
     divider: "境界線の位置",
     originalRaf: (sim: string | null) => (sim ? `カメラのJPEG（${sim}）` : "カメラのJPEG"),
     originalFile: (sim: string | null) => (sim ? `読み込んだ画像（${sim}）` : "読み込んだ画像"),
-    originalSample: "標準（PROVIA）",
+    originalSample: "元の写真（PROVIA）",
     approximate: "近似プレビュー",
     fromJpeg: "JPEGからの近似プレビュー",
     byCamera: "カメラで現像",
@@ -182,10 +185,16 @@ export const ja = {
   },
   photoProblems,
   values: {
-    compare: (name: string) => `${name}の値をすべて並べて比較`,
+    compare: (name: string) => `${name}の値を並べて比較`,
     close: "比較を閉じる",
     notPreviewed: "プレビューに反映されない設定",
-    axes: { shift: "横がR、縦がB", tint: "横がWC、縦がMG" },
+    notes: {
+      shift: "横がR、縦がBです。今の値に近い25通りが並んでいます。",
+      tint: "横がWC、縦がMGです。今の値に近い25通りが並んでいます。",
+      wb: "カスタム1〜3は、プレビューではAUTOと同じ色になるため、省略されています。",
+      kelvin: "2500 K〜10000 Kの代表的な10通りが並んでいます。",
+    },
+    sameAs: (value: string, other: string) => `「${value}」は、プレビューでは「${other}」と同じ色で表示されます。`,
     closeUp: "写真の一部を200%に拡大しています",
   },
   recipe: {
@@ -204,6 +213,9 @@ export const ja = {
     delete: "削除",
     deleted: (name: string) => `「${name}」を削除しました`,
     export: "JSONに書き出す",
+    notStored: (name: string) =>
+      `「${name}」は、このページを閉じると失われます。残したい場合は、JSONに書き出してください。`,
+    back: "編集に戻る",
     share: "リンクをコピー",
     shared: "レシピのリンクをコピーしました",
     shareFailed: "リンクをコピーできませんでした",
@@ -230,22 +242,28 @@ export const ja = {
     builtIn: "付属のレシピ",
     filter: "絞り込み",
     allTags: "すべてのタグ",
-    import: "JSONを読み込む",
-    exportShown: (count: number) => `${count}件を書き出す`,
+    import: "レシピを読み込む",
+    exportShown: (count: number) => `レシピ${count}件を書き出す`,
     imported: (count: number) => `${count}件のレシピを読み込みました`,
+    importedSame: (count: number, same: number) =>
+      `${count}件のレシピを読み込みました。すでに一覧にある${same}件は、追加されていません。`,
+    importedNothing: (same: number) => `ファイルのレシピ${same}件は、すべて一覧にあります。`,
     emptySearch: "条件に合うレシピがありません",
     emptySearchHint: "検索する語句を減らすか、絞り込みを解除してください。",
     clearSearch: "条件をすべて解除",
+    showAll: "すべてのレシピを表示",
+    emptyFavorites: "お気に入りはまだありません",
+    emptyFavoritesHint: "レシピの右下にある☆をクリックすると、ここに表示されます。",
     emptyMine: "自分のレシピはまだありません",
     emptyMineHint: "付属のレシピの設定を変えて保存すると、ここに表示されます。",
     count: (count: number) => `${count}件`,
     problems: {
-      "not-json": "JSONとして読み取れないファイルです。",
-      "not-recipes": "X-\u2060T5 Recipe Studioのレシピではないファイルです。",
+      of: (file: string, reason: string) => `「${file}」を読み込めません。${reason}`,
+      "not-json": "ファイルが壊れているか、JSONではありません。",
+      "not-recipes": "X-\u2060T5 Recipe Studioのレシピのファイルではありません。",
       "newer-version": "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。",
-      empty: "ファイルにレシピが入っていません。",
-      "bad-value": (recipe: string, key: string) =>
-        `「${recipe}」の${key}が、X-\u2060T5にない値です。レシピは読み込まれませんでした。`,
+      empty: "レシピが1件も入っていません。",
+      "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。`,
     },
     storageFailed: "ブラウザに保存できませんでした。空き容量を確認してください。",
     storageBlocked:
@@ -283,7 +301,8 @@ export const ja = {
     rename: (slot: string) => `${slot}の登録名だけを変更`,
     take: (slot: string) => `${slot}の設定をレシピに保存`,
     taken: (name: string) => `「${name}」をレシピに保存しました`,
-    unknownValues: (names: string) => `${names}は、このアプリが対応していない値のため、標準の値で表示されています。`,
+    unknownValues: (names: string) =>
+      `${names}は、このアプリが対応していない値です。プレビューとレシピでは、標準の値に置き換えられます。`,
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
     drLocked: (slot: string) =>
@@ -300,7 +319,7 @@ export const ja = {
     customWb: "カスタムホワイトバランスには、X-\u2060T5に登録されている値が使われます。",
     firstTitle: "初回は登録テストが必要です",
     firstBody: (slot: string) =>
-      `このカメラとファームウェアの組み合わせには、登録に成功した記録がまだありません。テストでは、${slot}の今の設定が、同じ内容で${slot}に上書きされます。カメラの設定は変わりません。`,
+      `このカメラとファームウェアの組み合わせには、登録に成功した記録がまだありません。テストでは、${slot}の今の設定と同じ内容を${slot}に上書きして、設定が変わらないことを確認できます。カメラで一度も保存していないカスタム登録では、画質モードが変わる可能性があります。保存したことのあるカスタム登録で実行してください。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました。レシピを登録できます。",
     writing: (slot: string) => `${slot}に登録中です。USBケーブルを抜かないでください。`,
@@ -309,6 +328,8 @@ export const ja = {
     written: (slot: string) => `${slot}に登録しました`,
     writtenBody:
       "カメラから読み取った設定は、登録した内容と一致しています。ほかの6つのカスタム登録は変更されていません。",
+    restoredBody: "カメラから読み取った設定は、バックアップの内容と一致しています。",
+    renamedBody: "登録名のほかに、変更された設定はありません。",
     renamed: (slot: string) => `${slot}の登録名を変更しました`,
     restored: (slot: string) => `${slot}を元に戻しました`,
     restore: (slot: string) => `${slot}を登録前の設定に戻す`,
@@ -316,20 +337,28 @@ export const ja = {
     mismatchOthers: "ほかのカスタム登録の設定が変わっています",
     mismatchBody: (names: string) => `一致しなかった設定: ${names}`,
     mismatchOnCamera: (names: string) => `${names}は、このアプリでは変更できません。カメラで設定してください。`,
-    mismatchElsewhere: (slots: string) => `${slots}の設定が変わっています。「バックアップ」から元に戻せます。`,
+    mismatchElsewhere: (slots: string) => `${slots}の設定が変わっています。それぞれのボタンで元に戻せます。`,
     interrupted: (slot: string) => `${slot}への登録が中断されました`,
     interruptedBody: (slot: string) =>
       `${slot}の設定は、一部だけが変わっている可能性があります。登録前の設定はバックアップにあります。`,
     restoreNow: "下のボタンで元に戻せます。",
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
-    pending: (slot: string) => `前回、${slot}への登録が中断されました`,
+    pendingTitles: {
+      interrupted: (slot: string) => `前回、${slot}への登録が中断されました`,
+      mismatch: (slot: string) => `前回、${slot}に正しく登録されなかった設定があります`,
+      other: (slot: string) => `前回の登録で、${slot}の設定が変わりました`,
+    },
     pendingBody: (when: string) => `前回と同じカメラであれば、${when}のバックアップに戻せます。`,
     otherCamera: "接続中のカメラの設定は、バックアップと大きく違います。前回とは別のカメラの可能性があります。",
     ignore: "元に戻さずに続ける",
     reconnect: "接続し直す",
+    chooseAgain: "もう一度選択",
+    look: "カメラの画面を開く",
+    pick: "登録先を選択してください",
     backups: "バックアップ",
     backupsHint: "カメラに登録する前のC1〜C7の設定です。このブラウザに保存されています。",
+    backupsHintSimulated: "模擬カメラのバックアップです。このページを閉じると消えます。",
     backupReasons: {
       written: (slot: string, name: string) => `${slot}に「${name}」を登録する前`,
       restored: (slot: string) => `${slot}を元に戻す前`,
@@ -393,11 +422,11 @@ export const ja = {
       },
       {
         name: "そのほかの設定",
-        body: "実測値がないため、効果は推定です。値を上げ下げしたときの変化の方向はカメラと同じですが、変化の強さは違います。",
+        body: "実測値がないため、効果は推定です。変化の方向と強さは、カメラでの仕上がりと違うことがあります。",
       },
       {
         name: "プレビューに反映されない設定",
-        body: "高感度ノイズ低減とスムーススキン・エフェクトです。カメラには登録されます。",
+        body: "高感度ノイズ低減とスムーススキン・エフェクトです。ホワイトバランスのカスタム1〜3はAUTO、ダイナミックレンジのAUTOは100%、Dレンジ優先のAUTOは弱と同じ色で表示されます。どの設定も、カメラにはそのまま登録されます。",
       },
       {
         name: "RAF",
@@ -423,7 +452,7 @@ export const ja = {
       views: "レシピ / 編集 / 写真",
       photo: "前の写真 / 次の写真",
       recipe: "前のレシピ / 次のレシピ",
-      sims: "フィルムシミュレーションをすべて並べて比較",
+      sims: "フィルムシミュレーションを並べて比較",
       compare: "元の写真と比較",
       hold: "押している間、元の写真を表示",
       zoom: "拡大 / 縮小 / 全体 / 100%",

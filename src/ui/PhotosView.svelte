@@ -5,6 +5,7 @@
   import { PHOTO_TYPES, chooseFiles } from "./files.ts";
   import Filmstrip from "./Filmstrip.svelte";
   import Icon from "./Icon.svelte";
+  import { openFiles } from "./library.ts";
   import { ratioOf } from "./ratios.ts";
   import Thumb from "./Thumb.svelte";
   import { ui } from "./ui.svelte.ts";
@@ -19,7 +20,7 @@
     <button
       class="primary"
       disabled={photos.adding !== null}
-      onclick={async () => photos.open(await chooseFiles(PHOTO_TYPES, true))}
+      onclick={async () => openFiles(await chooseFiles(PHOTO_TYPES, true))}
     >
       {t.photo.add}
     </button>

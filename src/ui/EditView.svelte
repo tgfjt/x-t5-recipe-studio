@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Film } from "../engine/film.ts";
-  import { isGrid } from "../recipe/values.ts";
+  import type { RowKey } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import CameraPanel from "./CameraPanel.svelte";
@@ -13,6 +13,8 @@
 
   let { film, onfatal }: { film: Film; onfatal: () => void } = $props();
   const t = $derived(i18n.t);
+  /** 値をすべては並べない設定。何を省いたかを添える */
+  const hasNote = (key: RowKey): key is keyof typeof t.values.notes => key in t.values.notes;
   let stage: Stage | undefined = $state();
   let view = $state.raw({ percent: 100, zoomed: false });
 
@@ -26,7 +28,7 @@
         {const { key, title, closeUp } = $derived(ui.choices)}
         <h2>{title}</h2>
         <p class="quiet">
-          {#if closeUp}{t.values.closeUp}{:else if isGrid(key)}{t.values.axes[key]}{/if}
+          {closeUp ? t.values.closeUp : hasNote(key) ? t.values.notes[key] : ""}
         </p>
         <button class="plain end" onclick={() => ui.endChoosing()}>{t.values.close}</button>
       {:else}
@@ -35,12 +37,14 @@
           {photos.current.kind === "picture" ? t.photo.fromJpeg : t.photo.approximate}
         </button>
         <button
-          class="plain end"
+          class="plain end versus"
+          aria-label={t.photo.compare}
+          title={t.photo.compare}
           aria-pressed={ui.compare}
           disabled={ui.pair !== null && !ui.compare}
           onclick={() => (ui.compare = !ui.compare)}
         >
-          {t.photo.compare}
+          <Icon name="versus" /><span>{t.photo.compare}</span>
         </button>
         <div class="zoom">
           <button class="icon" aria-label={t.photo.zoomOut} title={t.photo.zoomOut} onclick={() => stage?.zoom.out()}>
@@ -59,10 +63,10 @@
           </button>
         </div>
         <button
-          class="icon"
+          class="icon enter"
           aria-label={t.photo.onlyPhoto}
           title={t.photo.onlyPhoto}
-          onclick={() => (ui.onlyPhoto = true)}
+          onclick={() => ui.setOnlyPhoto(true)}
         >
           <Icon name="expand" />
         </button>
@@ -80,7 +84,7 @@
     class="icon leave"
     aria-label={t.photo.leaveOnlyPhoto}
     title={t.photo.leaveOnlyPhoto}
-    onclick={() => (ui.onlyPhoto = false)}
+    onclick={() => ui.setOnlyPhoto(false)}
   >
     <Icon name="close" />
   </button>
@@ -115,6 +119,11 @@
   .end {
     margin-left: auto;
   }
+  .versus {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+  }
   .about {
     overflow: hidden;
     color: var(--quiet);
@@ -146,6 +155,12 @@
     .tools {
       gap: 8px;
       padding: 0 16px 0 20px;
+    }
+    .versus {
+      padding: 5px 9px;
+    }
+    .versus span {
+      display: none;
     }
   }
   .only {

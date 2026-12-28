@@ -128,7 +128,7 @@ class Ui {
   /** 並べた比較を閉じると、押したボタンが消える。キーボードの操作を、開いたボタンへ戻す */
   #returnFocus(key: RowKey): void {
     void tick().then(() => {
-      if (this.byKeyboard && document.activeElement === document.body) {
+      if (document.activeElement === document.body) {
         document.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
       }
     });
@@ -164,6 +164,19 @@ class Ui {
     if (next) {
       recipes.select(next);
     }
+  }
+
+  /** ほかの画面から、カメラの画面を開く */
+  showCamera(): void {
+    this.show("edit");
+    this.panel = "camera";
+    this.compare = false;
+  }
+
+  /** 写真だけの表示では、残るボタンは 1 つなので、フォーカスをそこへ移す。戻ったら、開いたボタンに戻す */
+  setOnlyPhoto(on: boolean): void {
+    this.onlyPhoto = on;
+    void tick().then(() => document.querySelector<HTMLElement>(on ? ".leave" : ".enter")?.focus());
   }
 
   openCamera(): void {

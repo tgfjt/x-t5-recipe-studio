@@ -90,6 +90,10 @@ button:disabled {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+/* マウスで操作している間に移したフォーカスは、枠を出さない。文字を入れる欄は別 */
+[data-pointer] :is(button, [tabindex]):focus-visible {
+  outline: none;
+}
 ::selection {
   color: #fff;
   background: var(--ink);

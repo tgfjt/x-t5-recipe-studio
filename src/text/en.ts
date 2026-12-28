@@ -96,6 +96,8 @@ export const en: Text = {
     loading: "Opening the photo",
     loadingRaf: "Opening the photo (RAF files take a few seconds)",
     damaged: (name) => `Parts of “${name}” differ greatly from its camera JPEG. The file may be damaged.`,
+    notStored: (name) =>
+      `“${name}” could not be saved in this browser. It will be gone from the list when you close this page.`,
     failed: "This photo could not be shown",
     retry: "Try again",
     fit: "Fit to window",
@@ -106,7 +108,7 @@ export const en: Text = {
     divider: "Divider position",
     originalRaf: (sim) => (sim ? `Camera JPEG (${sim})` : "Camera JPEG"),
     originalFile: (sim) => (sim ? `Opened image (${sim})` : "Opened image"),
-    originalSample: "Standard (PROVIA)",
+    originalSample: "Original (PROVIA)",
     approximate: "Approximate preview",
     fromJpeg: "Approximate, from JPEG",
     byCamera: "Developed by the camera",
@@ -117,15 +119,22 @@ export const en: Text = {
     alt: (photo, recipe) => `Preview of “${photo}” with the recipe “${recipe}”`,
   },
   photoProblems: {
-    "not-supported": "You can open FUJIFILM RAF, JPEG, PNG, WebP and AVIF files.",
-    broken: "This file could not be read. It is damaged or uses an unsupported compression.",
-    "too-large": "Files over 200 MB cannot be opened.",
+    "not-supported": (file) =>
+      `“${file}” is not a supported format. You can open FUJIFILM RAF, JPEG, PNG, WebP and AVIF photos.`,
+    broken: (file) => `“${file}” could not be opened. It is damaged or uses an unsupported compression.`,
+    "too-large": (file) => `“${file}” is over 200 MB and cannot be opened.`,
   },
   values: {
-    compare: (name) => `Compare every ${name} value side by side`,
+    compare: (name) => `Compare ${name} values side by side`,
     close: "Close comparison",
     notPreviewed: "Not shown in the preview",
-    axes: { shift: "R across, B up", tint: "WC across, MG up" },
+    notes: {
+      shift: "R across, B up. 25 values around the current one.",
+      tint: "WC across, MG up. 25 values around the current one.",
+      wb: "Custom 1–3 are left out because they look the same as AUTO in the preview.",
+      kelvin: "10 typical values from 2500 K to 10000 K.",
+    },
+    sameAs: (value, other) => `“${value}” looks the same as “${other}” in the preview.`,
     closeUp: "Part of the photo at 200%",
   },
   recipe: {
@@ -144,6 +153,8 @@ export const en: Text = {
     delete: "Delete",
     deleted: (name) => `Deleted “${name}”`,
     export: "Export as JSON",
+    notStored: (name) => `“${name}” will be lost when you close this page. To keep it, export it as JSON.`,
+    back: "Back to editing",
     share: "Copy link",
     shared: "Copied a link to this recipe",
     shareFailed: "The link could not be copied",
@@ -170,22 +181,31 @@ export const en: Text = {
     builtIn: "Included",
     filter: "Filter",
     allTags: "All tags",
-    import: "Import JSON",
-    exportShown: (count) => `Export ${count}`,
+    import: "Import recipes",
+    exportShown: (count) => (count === 1 ? "Export 1 recipe" : `Export ${count} recipes`),
     imported: (count) => (count === 1 ? "Imported 1 recipe" : `Imported ${count} recipes`),
+    importedSame: (count, same) =>
+      `Imported ${count === 1 ? "1 recipe" : `${count} recipes`}. ${same} already in the list ${same === 1 ? "was" : "were"} not added.`,
+    importedNothing: (same) =>
+      same === 1
+        ? "The recipe in the file is already in the list."
+        : `All ${same} recipes in the file are already in the list.`,
     emptySearch: "No matching recipes",
     emptySearchHint: "Try fewer words or clear the filters.",
     clearSearch: "Clear all filters",
+    showAll: "Show all recipes",
+    emptyFavorites: "No favorites yet",
+    emptyFavoritesHint: "Click the star at the lower right of a recipe to add it here.",
     emptyMine: "No recipes of your own yet",
     emptyMineHint: "Pick an included recipe, change its settings and save it. It will appear here.",
     count: (count) => (count === 1 ? "1 recipe" : `${count} recipes`),
     problems: {
-      "not-json": "This file is not valid JSON.",
-      "not-recipes": "This file does not contain X-\u2060T5 Recipe Studio recipes.",
-      "newer-version": "This file was exported by a newer version of X-\u2060T5 Recipe Studio.",
-      empty: "This file contains no recipes.",
-      "bad-value": (recipe, key) =>
-        `Nothing was imported: ${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
+      of: (file, reason) => `“${file}” could not be imported. ${reason}`,
+      "not-json": "It is damaged or not a JSON file.",
+      "not-recipes": "It is not an X-\u2060T5 Recipe Studio recipe file.",
+      "newer-version": "It was exported by a newer version of X-\u2060T5 Recipe Studio.",
+      empty: "It contains no recipes.",
+      "bad-value": (recipe, key) => `${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
     },
     storageFailed: "The browser could not save this. Check your free disk space.",
     storageBlocked:
@@ -218,12 +238,13 @@ export const en: Text = {
     noName: "No name",
     now: (slot) => `${slot} now`,
     nameLabel: "Name on the camera",
-    nameHint: "Up to 25 letters, digits and symbols",
+    nameHint: "Up to 25 unaccented letters, digits and symbols",
     put: (slot) => `Write to ${slot}`,
     rename: (slot) => `Rename ${slot} only`,
     take: (slot) => `Save ${slot} as a recipe`,
     taken: (name) => `Saved “${name}” to your recipes`,
-    unknownValues: (names) => `${names}: the value on the camera cannot be shown here, so the default is used.`,
+    unknownValues: (names) =>
+      `${names}: this app does not support the value on the camera. The preview and the recipe use the default instead.`,
     drAuto:
       "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Choose 100%, 200% or 400% in the recipe.",
     drLocked: (slot) =>
@@ -240,7 +261,7 @@ export const en: Text = {
     customWb: "Custom white balance uses whatever is registered on your X-\u2060T5.",
     firstTitle: "A write test is required the first time",
     firstBody: (slot) =>
-      `No successful write is on record for this camera and firmware. Running the test writes the current settings of ${slot} back to the camera unchanged and shows whether they were written correctly.`,
+      `No successful write is on record for this camera and firmware. Running the test writes the current settings of ${slot} back to the camera unchanged and shows whether anything changed. On a custom setting that has never been saved on the camera, Image Quality may change, so run the test on one you have saved before.`,
     firstDo: "Run write test",
     firstDone: "The write test succeeded. You can now write recipes.",
     writing: (slot) => `Writing to ${slot}. Keep the USB cable connected.`,
@@ -248,6 +269,8 @@ export const en: Text = {
     verifying: "Reading back to verify",
     written: (slot) => `Written to ${slot}`,
     writtenBody: "The values were read back from the camera and match. The other six settings are unchanged.",
+    restoredBody: "The settings read back from the camera match the backup.",
+    renamedBody: "Nothing but the name has changed.",
     renamed: (slot) => `Renamed ${slot}`,
     restored: (slot) => `Restored ${slot}`,
     restore: (slot) => `Restore ${slot} to its earlier settings`,
@@ -255,21 +278,29 @@ export const en: Text = {
     mismatchOthers: "Another custom setting changed",
     mismatchBody: (names) => `Different: ${names}`,
     mismatchOnCamera: (names) => `This app cannot write ${names}. Set it on the camera.`,
-    mismatchElsewhere: (slots) => `${slots} changed. You can restore it from Backups.`,
+    mismatchElsewhere: (slots) => `${slots} changed. Use the button for each one to restore it.`,
     interrupted: (slot) => `Writing to ${slot} was interrupted`,
     interruptedBody: (slot) =>
       `Some settings of ${slot} may have changed. The settings from before the write are in Backups.`,
     restoreNow: "Use the button below to restore them.",
     restoreLater: "Connect the X-\u2060T5 to restore them.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the backup from ${when}.`,
-    pending: (slot) => `The last write to ${slot} was interrupted`,
+    pendingTitles: {
+      interrupted: (slot) => `The last write to ${slot} was interrupted`,
+      mismatch: (slot) => `The last write to ${slot} did not match the recipe`,
+      other: (slot) => `The last write changed ${slot}`,
+    },
     pendingBody: (when) => `If this is the same camera, you can restore the backup from ${when}.`,
     otherCamera:
       "The custom settings on this camera are very different from the saved ones. It may not be the same camera.",
     ignore: "Continue without restoring",
     reconnect: "Reconnect",
+    chooseAgain: "Choose again",
+    look: "Show camera",
+    pick: "Choose where to write",
     backups: "Backups",
     backupsHint: "The settings of C1–C7 from before each write, stored in this browser.",
+    backupsHintSimulated: "Backups of the simulated camera. They disappear when you close this page.",
     backupReasons: {
       written: (slot, name) => `Before writing “${name}” to ${slot}`,
       restored: (slot) => `Before restoring ${slot}`,
@@ -340,7 +371,7 @@ export const en: Text = {
         body: "On the camera, open NETWORK/USB SETTING → CONNECTION MODE, choose USB RAW CONV./BACKUP RESTORE, then reconnect.",
       },
       "not-fujifilm": { title: "This is not a FUJIFILM camera", body: "Connect the X-\u2060T5 and choose again." },
-      timeout: { title: "The camera stopped answering", body: "Turn the camera off and on, then reconnect." },
+      timeout: { title: "The camera stopped responding", body: "Turn the camera off and on, then reconnect." },
       disconnected: {
         title: "The camera was disconnected",
         body: "Check the USB cable and that the camera is on, then reconnect.",
@@ -350,7 +381,7 @@ export const en: Text = {
         body: "Set the camera’s drive mode to single frame, then try again.",
       },
       protocol: {
-        title: "The camera’s answer could not be read",
+        title: "The camera’s response could not be read",
         body: "Turn the camera off and on, then reconnect.",
       },
       forbidden: {
@@ -368,11 +399,11 @@ export const en: Text = {
       },
       {
         name: "Other settings",
-        body: "No measurements exist, so their effect is estimated. Direction and order follow the camera, but the amount differs.",
+        body: "No measurements exist, so their effect is estimated. Direction and amount can differ from the camera’s own result.",
       },
       {
         name: "Settings not shown",
-        body: "High ISO NR and Smooth Skin Effect do not change the preview. They are sent when you write the recipe to the camera.",
+        body: "High ISO NR and Smooth Skin Effect. White Balance Custom 1–3 look the same as AUTO, Dynamic Range AUTO the same as 100%, and D Range Priority AUTO the same as Weak. All of them are still written to the camera as set.",
       },
       {
         name: "RAF files",
@@ -380,7 +411,7 @@ export const en: Text = {
       },
       {
         name: "JPEG files",
-        body: "Treated as if shot with PROVIA/STANDARD and worked backwards from there. JPEGs shot with other settings keep that look underneath.",
+        body: "Treated as if shot with PROVIA/STANDARD. If a JPEG used another film simulation, the recipe is added on top of that look.",
       },
       {
         name: "Seeing the camera’s own result",
@@ -398,7 +429,7 @@ export const en: Text = {
       views: "Recipes / Edit / Photos",
       photo: "Previous / next photo",
       recipe: "Previous / next recipe",
-      sims: "Compare every film simulation side by side",
+      sims: "Compare film simulations side by side",
       compare: "Compare with the original",
       hold: "Hold to see the original",
       zoom: "Zoom in / out / fit / 100%",

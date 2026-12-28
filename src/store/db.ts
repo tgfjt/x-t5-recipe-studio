@@ -37,6 +37,8 @@ export interface PendingWrite {
   slot: number;
   /** 書きはじめる前の、最後に完全だった内容。書きかけのまま何度やりなおしても変えない */
   backupId: string;
+  /** 途中で止まったのではなく、照合で違いが出た。other は、登録していないのに変わっていた枠 */
+  cause?: "mismatch" | "other";
 }
 
 /** 付属レシピのお気に入り */

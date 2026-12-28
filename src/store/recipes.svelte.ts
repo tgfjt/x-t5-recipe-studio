@@ -1,10 +1,11 @@
 import { PRESETS } from "../recipe/presets.ts";
-import { NAME_MAX, cleanName, cleanTags, parseSettings } from "../recipe/recipe.ts";
+import { NAME_MAX, cleanName, cleanTags, parseSettings, writeRecipeFile } from "../recipe/recipe.ts";
 import type { Recipe, RecipeFile } from "../recipe/recipe.ts";
 import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
-import { i18n, remember, remembered } from "../text/i18n.svelte.ts";
+import { TEXTS, i18n, remember, remembered, rememberedHere } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
+import { download, fileName } from "./download.ts";
 import { notices } from "./notice.svelte.ts";
 
 /** いま写真に当てているレシピ。保存するまで、もとのレシピは変わらない */
@@ -24,7 +25,8 @@ const MERGE_WITHIN = 900;
 const BUILT_IN = "built-in:";
 
 function firstDraft(): Draft {
-  const saved = remembered(DRAFT);
+  // 同じタブを開き直したときは、そのタブで編集していた内容に戻す
+  const saved = rememberedHere(DRAFT) ?? remembered(DRAFT);
   if (saved) {
     try {
       const { source, base, name, tags, settings } = JSON.parse(saved) as Draft;
@@ -98,7 +100,6 @@ class Recipes {
       this.#marks = marks.map(({ id }) => id);
     } catch {
       this.blocked = true;
-      notices.show(i18n.t.library.storageBlocked, { kind: "problem" });
     }
   }
 
@@ -130,7 +131,7 @@ class Recipes {
 
   #keep(draft: Draft): void {
     this.draft = draft;
-    remember(DRAFT, JSON.stringify(draft));
+    remember(DRAFT, JSON.stringify(draft), true);
   }
 
   /** 取り消しの履歴も含めて、あるレシピをもとにした編集をすべて書きかえる */
@@ -213,7 +214,7 @@ class Recipes {
       const { t } = i18n;
       notices.show(t.recipe.left(leaving), {
         untilEdit: true,
-        action: { label: t.recipe.undone, run: () => this.undo() },
+        action: { label: t.recipe.back, run: () => this.undo() },
       });
     }
   }
@@ -231,8 +232,8 @@ class Recipes {
     });
   }
 
-  #unique(name: string): string {
-    const taken = new Set(this.all.map((recipe) => recipe.name));
+  #unique(name: string, others: ReadonlyArray<Recipe>): string {
+    const taken = new Set([...this.all, ...others].map((recipe) => recipe.name));
     if (!taken.has(name)) {
       return name;
     }
@@ -244,13 +245,14 @@ class Recipes {
     return `${base} ${count}`;
   }
 
-  #make(name: string, settings: Settings, tags: ReadonlyArray<string>, favorite = false): Recipe {
+  /** others は、まだ一覧に入れていないレシピ。名前が重ならないように見る */
+  #make(name: string, settings: Settings, tags: ReadonlyArray<string>, others: ReadonlyArray<Recipe> = []): Recipe {
     const now = Date.now();
     return {
       id: crypto.randomUUID(),
-      name: this.#unique(name),
+      name: this.#unique(name, others),
       tags: [...tags],
-      favorite,
+      favorite: false,
       settings: { ...settings },
       builtIn: false,
       createdAt: now,
@@ -269,6 +271,23 @@ class Recipes {
       notices.show(i18n.t.library.storageFailed, { kind: "problem" });
       return false;
     }
+  }
+
+  /** 保存の領域が使えないときは、保存したとは言わず、書き出せるようにする */
+  #announce(recipe: Recipe, text: string): void {
+    const { t } = i18n;
+    if (!this.blocked) {
+      notices.show(text);
+      return;
+    }
+    const plain = $state.snapshot(recipe);
+    notices.show(t.recipe.notStored(recipe.name), {
+      kind: "problem",
+      action: {
+        label: t.recipe.export,
+        run: () => download(`${fileName(plain.name)}.json`, writeRecipeFile([plain])),
+      },
+    });
   }
 
   #upsert(recipes: ReadonlyArray<Recipe>): void {
@@ -332,7 +351,7 @@ class Recipes {
         this.#replace({ ...this.draft, source: recipe.id, base: recipe.updatedAt });
       }
     }
-    notices.show(apart ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
+    this.#announce(recipe, apart ? t.recipe.savedApart(recipe.name) : t.recipe.saved(recipe.name));
   }
 
   /** 編集を始めたときから変わっていなければ書きかえる。ほかのタブで変わったか消されていれば null */
@@ -349,13 +368,18 @@ class Recipes {
   }
 
   /** カメラから読んだ登録などを、いまの編集に触れずに一覧へ足す */
-  async add(name: string, settings: Settings, tags: ReadonlyArray<string> = []): Promise<Recipe | null> {
+  async add(
+    name: string,
+    settings: Settings,
+    tags: ReadonlyArray<string>,
+    done: (name: string) => string,
+  ): Promise<void> {
     const recipe = this.#make(cleanName(name) || i18n.t.recipe.unnamed, settings, tags);
     if (!(await this.#store([recipe]))) {
-      return null;
+      return;
     }
     this.#upsert([recipe]);
-    return recipe;
+    this.#announce(recipe, done(recipe.name));
   }
 
   async duplicate(): Promise<void> {
@@ -365,20 +389,69 @@ class Recipes {
     }
     this.#upsert([recipe]);
     this.change(open(recipe));
-    notices.show(i18n.t.recipe.duplicated(recipe.name));
+    this.#announce(recipe, i18n.t.recipe.duplicated(recipe.name));
   }
 
-  async import(list: RecipeFile["recipes"]): Promise<void> {
-    const made: Array<Recipe> = [];
+  /** 名前、タグ、設定が同じレシピ。付属レシピは、別の言語で書き出したものも同じとみなす */
+  #same({ name, tags, settings }: RecipeFile["recipes"][number]): Recipe | undefined {
+    return this.all.find((recipe) => {
+      if (!sameSettings(recipe.settings, settings)) {
+        return false;
+      }
+      const preset = recipe.builtIn ? PRESETS.find(({ id }) => recipe.id === BUILT_IN + id) : undefined;
+      return preset
+        ? Object.values(TEXTS).some(({ presets }) => presets[preset.id] === name)
+        : recipe.name === name && recipe.tags.join("\n") === tags.join("\n");
+    });
+  }
+
+  /** 同じ内容のレシピは増やさない。保存できなければ null */
+  async import(list: RecipeFile["recipes"]): Promise<{ added: Array<Recipe>; same: number } | null> {
+    const added: Array<Recipe> = [];
+    const starred: Array<Recipe> = [];
     const start = Date.now();
-    for (const [i, { name, tags, favorite, settings }] of list.entries()) {
-      made.push({ ...this.#make(name, settings, tags, favorite), createdAt: start - i });
+    let same = 0;
+    for (const item of list) {
+      const existing = this.#same(item);
+      if (existing) {
+        same++;
+        if (item.favorite && !existing.favorite) {
+          starred.push(existing);
+        }
+        continue;
+      }
+      added.push({
+        ...this.#make(item.name, item.settings, item.tags, added),
+        favorite: item.favorite,
+        createdAt: start - added.length,
+      });
     }
-    if (!(await this.#store(made))) {
+    if (added.length > 0 && !(await this.#store(added))) {
+      return null;
+    }
+    this.#upsert(added);
+    for (const recipe of starred) {
+      await this.favorite(recipe);
+    }
+    return { added, same };
+  }
+
+  /** 読み込んだばかりのレシピを、一覧から外す */
+  async withdraw(list: ReadonlyArray<Recipe>): Promise<void> {
+    const ids = new Set(list.map(({ id }) => id));
+    try {
+      if (!this.blocked) {
+        await Promise.all([...ids].map(async (id) => db.remove("recipes", id)));
+      }
+    } catch {
+      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
       return;
     }
-    this.#upsert(made);
-    notices.show(i18n.t.library.imported(made.length));
+    const { source } = this;
+    this.#mine = this.#mine.filter(({ id }) => !ids.has(id));
+    if (source && ids.has(source.id)) {
+      this.#orphan(source);
+    }
   }
 
   async remove(recipe: Recipe): Promise<void> {
@@ -395,16 +468,28 @@ class Recipes {
       notices.show(i18n.t.library.storageFailed, { kind: "problem" });
       return;
     }
+    const at = this.all.findIndex(({ id }) => id === recipe.id);
+    const isOpen = this.draft.source === recipe.id;
     this.#mine = this.#mine.filter(({ id }) => id !== recipe.id);
     this.#orphan(recipe);
+    // 消したレシピが編集の画面に残らないように、隣のレシピを開く
+    const next = this.all[at] ?? this.all[0];
+    if (isOpen && next) {
+      this.change(open(next));
+    }
+    const { draft } = this;
     const { t } = i18n;
     notices.show(t.recipe.deleted(plain.name), {
       action: {
         label: t.recipe.undone,
         run: () => {
           void this.#store([plain]).then((stored) => {
-            if (stored) {
-              this.#upsert([plain]);
+            if (!stored) {
+              return;
+            }
+            this.#upsert([plain]);
+            if (isOpen && this.draft === draft) {
+              this.undo();
             }
           });
         },

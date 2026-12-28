@@ -1,6 +1,7 @@
 import type { Rect } from "../engine/developer.ts";
 
 const GAP = 14;
+const EDGE = 5;
 /** 枠の下に置く名前の高さ */
 export const CAPTION = 26;
 
@@ -11,11 +12,13 @@ export function arrange(
   room: { width: number; height: number },
   columns: number | null,
 ): Array<Rect> {
+  // 選んでいる枠の線が、部屋の端で切れないようにする
+  const inner = { width: room.width - EDGE * 2, height: room.height - EDGE * 2 };
   const sized = (across: number) => {
     const down = Math.ceil(count / across);
     const width = Math.min(
-      (room.width - GAP * (across - 1)) / across,
-      ((room.height - GAP * (down - 1)) / down - CAPTION) * ratio,
+      (inner.width - GAP * (across - 1)) / across,
+      ((inner.height - GAP * (down - 1)) / down - CAPTION) * ratio,
     );
     return { across, down, width: Math.max(0, width) };
   };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { CHOICES, FILTERS, RANGES, isInactive, joinSim, splitSim } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
   import { isGrid, valueText } from "../recipe/values.ts";
@@ -46,6 +47,22 @@
   const isHidden = (key: RowKey) => NOT_PREVIEWED.has(key as keyof Settings);
 
   const apply = (change: Partial<Settings>, merge?: string) => recipes.set({ ...settings, ...change }, merge);
+  /** 値を変えても、プレビューには同じ色で出るもの */
+  function sameAs(key: RowKey): string {
+    if (locked(key)) {
+      return "";
+    }
+    if (key === "wb" && settings.wb.startsWith("custom")) {
+      return t.values.sameAs(t.wbs[settings.wb], t.wbs.auto);
+    }
+    if (key === "dr" && settings.dr === "auto") {
+      return t.values.sameAs(t.ranges.auto, t.ranges["100"]);
+    }
+    if (key === "priority" && settings.priority === "auto") {
+      return t.values.sameAs(t.priorities.auto, t.priorities.weak);
+    }
+    return "";
+  }
   const segments = (key: SegmentKey): ReadonlyArray<string> => CHOICES[key];
 
   /** 欄の中でも ⌘S / Ctrl+S で保存できるように、入力を終えてから画面全体のキー操作へ渡す */
@@ -65,8 +82,17 @@
   let adding = $state(false);
   let tagInput: HTMLInputElement | undefined = $state();
   $effect(() => tagInput?.focus());
+  let tagList: HTMLElement;
+  /** 押したボタンが消えるので、続けて操作できるように、残ったボタンへフォーカスを移す */
+  const focusTags = () =>
+    void tick().then(() => {
+      if (document.activeElement === document.body) {
+        (tagList.querySelector<HTMLElement>(".add") ?? tagList.querySelector<HTMLElement>("button"))?.focus();
+      }
+    });
   function finishTag(value: string): void {
     adding = false;
+    focusTags();
     const tags = value
       .split(/[,、\s]+/)
       .map((tag) => tag.replace(/^#/, ""))
@@ -139,13 +165,16 @@
         </button>
       </div>
     </div>
-    <ul class="tags" aria-label={t.recipe.tags}>
+    <ul class="tags" aria-label={t.recipe.tags} bind:this={tagList}>
       {#each recipes.tags as tag (tag)}
         <li>
           <button
             aria-label={t.recipe.removeTag(tag)}
             title={t.recipe.removeTag(tag)}
-            onclick={() => recipes.change({ tags: recipes.tags.filter((item) => item !== tag) })}
+            onclick={() => {
+              recipes.change({ tags: recipes.tags.filter((item) => item !== tag) });
+              focusTags();
+            }}
           >
             {tag}<Icon name="close" />
           </button>
@@ -262,6 +291,7 @@
             {/if}
             {#if isHidden(key)}<span class="gap"></span>{:else}{@render compare(key)}{/if}
           </div>
+          {#if sameAs(key)}<p>{sameAs(key)}</p>{/if}
         {/each}
         {#if i === 0 && locked("color")}<p class="quiet">{t.recipe.colorOnly}</p>{/if}
         {#if i === 1 && locked("dr")}<p class="quiet">{t.recipe.locked}</p>{/if}

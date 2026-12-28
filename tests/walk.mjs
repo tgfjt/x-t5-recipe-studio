@@ -188,7 +188,7 @@ const steps = {
     ok((await page.locator(".tools .open").innerText()) === photoBefore, "メニューの矢印で写真が変わった");
     await page.getByRole("button", { name: "削除", exact: true }).click();
     await page.getByText("「雨の路地 2」を削除しました").waitFor();
-    ok((await name(page)) === "雨の路地 2", "削除すると名前が消える");
+    ok((await name(page)) !== "雨の路地 2", "削除したレシピが編集の画面に残る");
     await page.getByRole("button", { name: "元に戻す" }).click();
     await strip.filter({ hasText: "雨の路地 2" }).waitFor();
     // 保存していない変更を残して移ると、戻れる
@@ -196,7 +196,7 @@ const steps = {
     await page.keyboard.press("ArrowRight");
     await strip.filter({ hasText: "標準" }).click();
     await page.getByText("の変更は保存されていません").waitFor();
-    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.getByRole("button", { name: "編集に戻る" }).click();
     ok((await value(page, "color")) === "+1", "保存していない変更に戻れない");
     return page;
   },
@@ -305,12 +305,14 @@ const steps = {
     await page.locator(".recipes .star").nth(3).click();
     await page.getByRole("button", { name: "お気に入り", exact: true }).first().click();
     ok((await cards.count()) === 1, "お気に入りで絞れない");
+    await page.locator(".recipes .star.on").click();
+    await page.getByText("お気に入りはまだありません").waitFor();
     await page.getByRole("button", { name: "自分のレシピ" }).click();
     await page.getByText("自分のレシピはまだありません").waitFor();
     await page.getByRole("button", { name: "すべて", exact: true }).click();
     const [file] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("button", { name: "15件を書き出す" }).click(),
+      page.getByRole("button", { name: "レシピ15件を書き出す" }).click(),
     ]);
     const path = await file.path();
     const data = JSON.parse(await readFile(path, "utf8"));
@@ -318,21 +320,27 @@ const steps = {
     const load = async (buffer, fileName = "recipes.json") => {
       const [chooser] = await Promise.all([
         page.waitForEvent("filechooser"),
-        page.getByRole("button", { name: "JSONを読み込む" }).click(),
+        page.getByRole("button", { name: "レシピを読み込む" }).click(),
       ]);
       await chooser.setFiles({ name: fileName, mimeType: "application/json", buffer });
     };
     await load(await readFile(path));
-    await page.getByText("15件のレシピを読み込みました").waitFor();
-    ok((await cards.count()) === 30, "読み込んだ分が並ばない");
+    await page.getByText("ファイルのレシピ15件は、すべて一覧にあります").waitFor();
+    ok((await cards.count()) === 15, "同じ内容のレシピが増えた");
+    data.recipes[0].settings.shadow = 2;
+    await load(Buffer.from(JSON.stringify(data)));
+    await page.getByText("すでに一覧にある14件は、追加されていません").waitFor();
+    ok((await cards.count()) === 16, "読み込んだ分が並ばない");
+    await page.getByRole("button", { name: "元に戻す" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".recipes .recipe").length === 15);
     await load(Buffer.from("{"));
-    await page.getByText("JSONとして読み取れないファイルです").waitFor();
+    await page.getByText("「recipes.json」を読み込めません。ファイルが壊れているか、JSONではありません").waitFor();
     data.recipes[2].settings.color = 40;
     await load(Buffer.from(JSON.stringify(data)));
-    await page.getByText("X-\u2060T5にない値です").waitFor();
-    ok((await cards.count()) === 30, "不正なファイルの一部が入った");
+    await page.getByText("X-\u2060T5で設定できない値です").waitFor();
+    ok((await cards.count()) === 15, "不正なファイルの一部が入った");
     await page.getByRole("combobox", { name: "タグ" }).selectOption("夜");
-    ok((await cards.count()) === 2, "タグで絞れない");
+    ok((await cards.count()) === 1, "タグで絞れない");
     await page.getByRole("combobox", { name: "タグ" }).selectOption("");
     await pause(page, 900);
     await page.screenshot({ path: `${SHOTS}/library.png` });
@@ -393,9 +401,9 @@ const steps = {
     await reload(page);
     ok((await page.locator(".tools .open").innerText()).includes("縦の写真"), "開き直すと写真が消える");
     await load({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
-    await page.locator(".notice.problem", { hasText: "読み込めるファイルは" }).waitFor();
+    await page.locator(".notice.problem", { hasText: "「notes.txt」は、対応していない形式です" }).waitFor();
     await load({ name: "切れた.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png.slice(0, 300)) });
-    await page.locator(".notice.problem", { hasText: "壊れているか" }).waitFor();
+    await page.locator(".notice.problem", { hasText: "「切れた.jpg」を読み込めません" }).waitFor();
     await show(page, "3");
     await pause(page, 1500);
     await page.screenshot({ path: `${SHOTS}/photos.png` });
@@ -472,6 +480,100 @@ const steps = {
       ok(await page.locator(".side", { hasText: "カメラのJPEG" }).isVisible(), "カメラのJPEGと比較できない");
       await page.screenshot({ path: `${SHOTS}/raf.png` });
     }
+    return page;
+  },
+
+  async 設定の向き(browser) {
+    // 実際に描いた画素で、値を上げたときに明るさや色がどちらへ動くかを確かめる
+    const page = await open(browser);
+    const seen = await page.evaluate(async () => {
+      const { Developer } = await import("/src/engine/developer.ts");
+      const { loadFilm } = await import("/src/engine/film.ts");
+      const { lookOf } = await import("/src/engine/look.ts");
+      const { DEFAULTS } = await import("/src/recipe/settings.ts");
+      const side = 160;
+      const picture = new OffscreenCanvas(side * 4, side * 2);
+      const context = picture.getContext("2d");
+      const names = ["light", "middle", "dark", "red", "blue", "stripes", "fine", "skin"];
+      const place = (name) => {
+        const i = names.indexOf(name);
+        return [(i % 4) * side, Math.floor(i / 4) * side];
+      };
+      const fills = {
+        light: "#d2d2d2",
+        middle: "#808080",
+        dark: "#323232",
+        red: "#b83a30",
+        blue: "#4878b8",
+        skin: "#d8a888",
+      };
+      for (const [name, fill] of Object.entries(fills)) {
+        context.fillStyle = fill;
+        context.fillRect(...place(name), side, side);
+      }
+      for (const [name, width] of [
+        ["stripes", 20],
+        ["fine", 2],
+      ]) {
+        const [x, y] = place(name);
+        for (let at = 0; at < side; at += width) {
+          context.fillStyle = (at / width) % 2 ? "#606060" : "#a0a0a0";
+          context.fillRect(x + at, y, width, side);
+        }
+      }
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [picture.width, picture.height];
+      const developer = new Developer(canvas, await loadFilm());
+      const image = picture.transferToImageBitmap();
+      const photo = developer.add({ kind: "finished", width: image.width, height: image.height, image });
+      const whole = { x: 0, y: 0, width: image.width, height: image.height };
+      const copy = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true });
+      const measure = (change) => {
+        developer.draw(photo, [{ clip: whole, photo: whole, look: lookOf({ ...DEFAULTS, ...change }, 5300) }]);
+        copy.drawImage(canvas, 0, 0);
+        return Object.fromEntries(
+          names.map((name) => {
+            const [x, y] = place(name);
+            const { data } = copy.getImageData(x + 30, y + 30, side - 60, side - 60);
+            const sum = [0, 0, 0];
+            const lumas = [];
+            for (let i = 0; i < data.length; i += 4) {
+              for (const j of [0, 1, 2]) sum[j] += data[i + j];
+              lumas.push(0.21 * data[i] + 0.72 * data[i + 1] + 0.07 * data[i + 2]);
+            }
+            const [r, g, b] = sum.map((total) => total / lumas.length);
+            const luma = lumas.reduce((a, c) => a + c, 0) / lumas.length;
+            const spread = Math.sqrt(lumas.reduce((a, c) => a + (c - luma) ** 2, 0) / lumas.length);
+            return [name, { luma, spread, warm: r - b, vivid: Math.max(r, g, b) - Math.min(r, g, b), blue: b - g }];
+          }),
+        );
+      };
+      const mono = { sim: "acros" };
+      // [名前, 下げた設定, 上げた設定, 見る場所, 見る量, 動く向き]
+      return [
+        ["ハイライト", { highlight: -2 }, { highlight: 4 }, "light", "luma", 1],
+        ["シャドウ", { shadow: -2 }, { shadow: 4 }, "dark", "luma", -1],
+        ["カラー", { color: -4 }, { color: 4 }, "red", "vivid", 1],
+        ["カラークローム・エフェクト", {}, { chrome: "strong" }, "red", "luma", -1],
+        ["カラークローム ブルー", {}, { chromeBlue: "strong" }, "blue", "luma", -1],
+        ["WBシフト R", { shiftR: -9 }, { shiftR: 9 }, "middle", "warm", 1],
+        ["WBシフト B", { shiftB: -9 }, { shiftB: 9 }, "middle", "warm", -1],
+        ["色温度", { wb: "kelvin", kelvin: 3000 }, { wb: "kelvin", kelvin: 9000 }, "middle", "warm", 1],
+        ["ダイナミックレンジ", { dr: "100" }, { dr: "400" }, "light", "luma", -1],
+        ["Dレンジ優先", {}, { priority: "strong" }, "dark", "luma", 1],
+        ["明瞭度", { clarity: -5 }, { clarity: 5 }, "stripes", "spread", 1],
+        ["シャープネス", { sharpness: -4 }, { sharpness: 4 }, "fine", "spread", 1],
+        ["グレイン・エフェクト", {}, { grain: "strong-large" }, "middle", "spread", 1],
+        ["Velvia", {}, { sim: "velvia" }, "red", "vivid", 1],
+        ["ACROS", {}, mono, "red", "vivid", -1],
+        ["モノクロームカラー WC", { ...mono, monoWarm: -9 }, { ...mono, monoWarm: 9 }, "middle", "warm", 1],
+      ].map(([label, low, high, where, what, direction]) => {
+        const [from, to] = [low, high].map((change) => measure(change)[where][what]);
+        return { label, from, to, moved: (to - from) * direction };
+      });
+    });
+    const wrong = seen.filter(({ moved }) => !(moved > 1));
+    ok(wrong.length === 0, `向きが違うか、変わらない: ${JSON.stringify(wrong)}`);
     return page;
   },
 
@@ -585,6 +687,11 @@ const steps = {
     await page.getByRole("button", { name: "C3に登録" }).click();
     await page.locator(".status").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-writing.png` });
+    // ほかの画面へ移っても、登録中だと分かる
+    await page.keyboard.press("1");
+    await page.locator(".banner", { hasText: "C3に登録中です。USBケーブルを抜かないでください" }).waitFor();
+    await page.screenshot({ path: `${SHOTS}/status-writing.png` });
+    await page.getByRole("button", { name: "カメラの画面を開く" }).click();
     await page.getByText("C3に登録しました").waitFor({ timeout: 20_000 });
     await page.screenshot({ path: `${SHOTS}/camera-written.png` });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "WEST SUN", "登録名が変わらない");
@@ -679,7 +786,13 @@ const steps = {
     await page.getByText("C2への登録が中断されました").waitFor({ timeout: 20_000 });
     await page.getByText("X-\u2060T5を接続すると元に戻せます").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
-    await plug(page, { model: "X-H2" });
+    // 開き直しても、カメラの画面を開かなくても、中断したままだと分かる
+    const slots = await page.evaluate(() => globalThis.lastDevice.slots);
+    await reload(page, "1");
+    await page.getByText("前回、C2への登録が中断されました").waitFor();
+    await page.screenshot({ path: `${SHOTS}/status-pending.png` });
+    await page.getByRole("button", { name: "カメラの画面を開く" }).click();
+    await plug(page, { model: "X-H2", slots });
     await connect.click();
     await page.getByText("X-H2には対応していません").waitFor();
     ok(

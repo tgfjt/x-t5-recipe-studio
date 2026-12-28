@@ -10,10 +10,11 @@
   import type { Lang } from "../text/i18n.svelte.ts";
   import Dialog from "./Dialog.svelte";
   import EditView from "./EditView.svelte";
-  import { importRecipes } from "./library.ts";
+  import { openFiles } from "./library.ts";
   import Notice from "./Notice.svelte";
   import PhotosView from "./PhotosView.svelte";
   import RecipesView from "./RecipesView.svelte";
+  import Status from "./Status.svelte";
   import { thumbs } from "./thumbs.ts";
   import { isSave } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
@@ -26,8 +27,12 @@
     ["en", "English"],
   ];
 
-  /** スライダー、ラジオボタン、選択欄が自分で使うキー */
-  const VALUE_KEYS = /^(Arrow|Home$|End$|Page| $|Enter$|[a-z0-9]$)/i;
+  /** 欄が自分で使うキー。ほかのキーは、画面全体の操作に使う */
+  const OWN_KEYS: Record<string, RegExp> = {
+    range: /^(Arrow|Home$|End$|Page)/,
+    radio: /^(Arrow| $)/,
+    "select-one": /^(Arrow|Home$|End$|Page| $|Enter$|Escape$|.$)/,
+  };
 
   let film: Film | null = $state.raw(null);
   let fatal: "webgl" | "film" | null = $state(null);
@@ -125,7 +130,7 @@
       case "9":
         return () => edit?.zoom()?.actual();
       case "f":
-        return () => ui.view === "edit" && !ui.choices && (ui.onlyPhoto = !ui.onlyPhoto);
+        return () => ui.view === "edit" && !ui.choices && ui.setOnlyPhoto(!ui.onlyPhoto);
       case "/":
         return () => {
           ui.show("recipes");
@@ -138,7 +143,7 @@
           if (ui.choices) {
             ui.endChoosing();
           } else if (ui.onlyPhoto) {
-            ui.onlyPhoto = false;
+            ui.setOnlyPhoto(false);
           } else {
             ui.compare = false;
           }
@@ -156,12 +161,14 @@
       return;
     }
     const { target } = event;
-    // 文字を入れる欄では何もしない。スライダーと選択欄では、値を変えるキーだけを渡す
+    // 文字を入れる欄では何もしない。スライダーなどでは、その欄が使うキーだけを渡す
     const isField = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
-    const isText = isField && !["range", "radio"].includes(target.type);
-    const isCommand = event.metaKey || event.ctrlKey;
-    if (!isSave(event) && (isText ? true : isField && !isCommand && VALUE_KEYS.test(event.key))) {
-      return;
+    if (isField && !isSave(event)) {
+      const own = OWN_KEYS[target.type];
+      const isCommand = event.metaKey || event.ctrlKey;
+      if (!own || (!isCommand && own.test(event.key))) {
+        return;
+      }
     }
     // キーボードで選んだボタンの上では、スペースはそのボタンを押す
     const pressing = target instanceof HTMLButtonElement && ui.byKeyboard;
@@ -178,6 +185,12 @@
     run();
   }
 
+  /** マウスで操作している間は、移したフォーカスの枠を出さない */
+  function operated(byKeyboard: boolean): void {
+    ui.byKeyboard = byKeyboard;
+    document.documentElement.toggleAttribute("data-pointer", !byKeyboard);
+  }
+
   let dropping = $state(false);
   const isFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
   function drop(event: DragEvent): void {
@@ -187,15 +200,10 @@
     }
     event.preventDefault();
     const files = [...(event.dataTransfer?.files ?? [])];
-    const json = files.filter((file) => /\.json$/i.test(file.name));
-    if (json.length > 0) {
-      void importRecipes(json);
-    }
-    const pictures = files.filter((file) => !json.includes(file));
-    if (pictures.length > 0) {
+    if (files.some((file) => !/\.json$/i.test(file.name))) {
       ui.show("edit");
-      void photos.open(pictures);
     }
+    void openFiles(files);
   }
 </script>
 
@@ -203,8 +211,8 @@
   onvisibilitychange={() => document.visibilityState === "visible" && void recipes.refresh().catch(() => undefined)}
 />
 <svelte:window
-  onkeydowncapture={(event) => (ui.byKeyboard ||= event.key !== " ")}
-  onpointerdowncapture={() => (ui.byKeyboard = false)}
+  onkeydowncapture={(event) => operated(ui.byKeyboard || event.key !== " ")}
+  onpointerdowncapture={() => operated(false)}
   onkeydown={keydown}
   onkeyup={(event) => event.key === " " && (ui.peek = false)}
   onblur={() => (ui.peek = false)}
@@ -226,7 +234,7 @@
   </main>
 {:else}
   <main>
-    <header>
+    <header inert={ui.onlyPhoto}>
       <h1>{t.app.name}</h1>
       <nav class="segments" aria-label={t.views.label}>
         {#each views as view (view)}
@@ -253,6 +261,7 @@
         </button>
       </div>
     </header>
+    <Status />
     {#if !film}
       <p class="starting" role="status">{t.common.starting}</p>
     {:else if ui.view === "recipes"}
@@ -278,9 +287,13 @@
 <style>
   main:not(.fatal) {
     display: grid;
-    grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 960px;
     height: 100dvh;
+  }
+  main:not(.fatal) > :global(section),
+  .starting {
+    grid-row: 3;
   }
   header {
     display: grid;

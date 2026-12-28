@@ -64,7 +64,7 @@
 <style>
   .pad {
     position: relative;
-    padding: 0 20px 18px 0;
+    padding: 17px 20px 0 0;
   }
   .area {
     position: relative;
@@ -100,16 +100,17 @@
     font-size: 11px;
     line-height: 16px;
   }
+  /* 横の軸の名前は右の端、縦の軸の名前は上の端。どちらも＋の側 */
   .x {
-    bottom: 0;
-    left: 0;
-    width: 108px;
+    top: 63px;
+    right: 0;
+    width: 17px;
     text-align: center;
   }
   .y {
-    top: 46px;
-    right: 0;
-    width: 16px;
+    top: 0;
+    left: 0;
+    width: 108px;
     text-align: center;
   }
   input {

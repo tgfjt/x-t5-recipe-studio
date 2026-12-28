@@ -13,7 +13,17 @@
 
   const t = $derived(i18n.t);
   const filters: ReadonlyArray<LibraryFilter> = ["all", "favorites", "mine", "builtIn"];
-  const noneOfMine = $derived(ui.filter === "mine" && ui.words === "" && ui.tag === "");
+  /** 1 件もないわけ。検索したのか、まだ 1 つも作っていないのか */
+  const empty = $derived.by(() => {
+    const isPlain = ui.words === "" && ui.tag === "";
+    if (isPlain && ui.filter === "mine") {
+      return [t.library.emptyMine, t.library.emptyMineHint, t.library.showAll];
+    }
+    if (isPlain && ui.filter === "favorites") {
+      return [t.library.emptyFavorites, t.library.emptyFavoritesHint, t.library.showAll];
+    }
+    return [t.library.emptySearch, t.library.emptySearchHint, t.library.clearSearch];
+  });
   const ratio = $derived(ratioOf(photos.current));
 
   export function focusSearch(): void {
@@ -64,7 +74,7 @@
   </div>
 
   <div class="scroll">
-    {#if ui.welcome}<p class="hint">{t.hint}</p>{/if}
+    {#if ui.welcome && ui.shown.length > 0}<p class="hint">{t.hint}</p>{/if}
     <ul style:--ratio={ratio}>
       {#each ui.shown as recipe (recipe.id)}
         {const on = $derived(recipe.id === recipes.draft.source)}
@@ -87,9 +97,9 @@
         </li>
       {:else}
         <li class="empty">
-          <h2>{noneOfMine ? t.library.emptyMine : t.library.emptySearch}</h2>
-          <p>{noneOfMine ? t.library.emptyMineHint : t.library.emptySearchHint}</p>
-          <button class="plain" onclick={() => ui.clearFilters()}>{t.library.clearSearch}</button>
+          <h2>{empty[0]}</h2>
+          <p>{empty[1]}</p>
+          <button class="plain" onclick={() => ui.clearFilters()}>{empty[2]}</button>
         </li>
       {/each}
     </ul>
@@ -155,17 +165,14 @@
   }
   .recipe {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 7px 10px;
-    align-items: baseline;
+    grid-template-columns: minmax(0, 1fr);
     width: 100%;
     padding-right: 34px;
     line-height: 1.6;
   }
   .photo {
-    grid-column: 1 / -1;
     aspect-ratio: var(--ratio);
-    margin-right: -34px;
+    margin: 0 -34px 7px 0;
   }
   .recipe:hover .photo {
     outline: 2px solid var(--track);
@@ -196,7 +203,7 @@
   .star {
     position: absolute;
     right: -8px;
-    bottom: -4px;
+    bottom: 12px;
     color: #767676;
   }
   .star.on {

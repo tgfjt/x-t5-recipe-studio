@@ -3,7 +3,7 @@ import { ja } from "./ja.ts";
 import type { Text } from "./ja.ts";
 
 export type Lang = "ja" | "en";
-const TEXTS: Record<Lang, Text> = { ja, en };
+export const TEXTS: Record<Lang, Text> = { ja, en };
 const KEY = "test-strip.lang";
 
 function first(): Lang {
@@ -23,8 +23,21 @@ export function remembered(key: string): string | null {
   }
 }
 
-export function remember(key: string, value: string): void {
+/** このタブで覚えたもの。タブを閉じると消える */
+export function rememberedHere(key: string): string | null {
   try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** here を付けると、ほかのタブに書きかえられないように、このタブの分も覚える */
+export function remember(key: string, value: string, here = false): void {
+  try {
+    if (here) {
+      sessionStorage.setItem(key, value);
+    }
     localStorage.setItem(key, value);
   } catch {
     // 覚えられないだけで、今の画面には影響しない

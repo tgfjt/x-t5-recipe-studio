@@ -372,13 +372,21 @@ export function planWrites(target: SlotValues, current: SlotValues, restoring: b
 
 export const CAMERA_NAME_MAX = 25;
 
-/** カメラの登録名に使える文字だけにする */
-export function toCameraName(name: string): string {
-  return name
+/** 記号とアクセント付きの文字を、カメラで使える文字に置きかえる */
+const toAscii = (name: string): string =>
+  name
     .normalize("NFKD")
+    .replaceAll(/(?<=[ -~])\p{M}+/gu, "")
     .replaceAll(/[‘’]/g, "'")
     .replaceAll(/[“”]/g, '"')
-    .replaceAll(/[‐-―−]/g, "-")
+    .replaceAll(/[‐-―−]/g, "-");
+
+/** 文字を落とさずに、カメラの登録名にできる */
+export const canBeCameraName = (name: string): boolean => /^[ -~]+$/.test(toAscii(name));
+
+/** カメラの登録名に使える文字だけにする */
+export function toCameraName(name: string): string {
+  return toAscii(name)
     .replaceAll(/[^ -~]/g, "")
     .replaceAll(/\s+/g, " ")
     .trim()

@@ -65,6 +65,8 @@ export async function loadSample(url: string, signal?: AbortSignal): Promise<Raw
   return reply.pixels;
 }
 
+export const isSupportedName = (name: string): boolean => /\.(raf|jpe?g|png|webp|avif)$/i.test(name);
+
 function isRaf(bytes: Uint8Array): boolean {
   return new TextDecoder("latin1").decode(bytes.subarray(0, 8)) === "FUJIFILM";
 }

@@ -26,9 +26,7 @@
     names.map((name) => text.props[name]).join(separator);
 
   let typed: string | null = $state(null);
-  const suggested = $derived(
-    suggestCameraName(recipes.name, recipes.draft.source, recipes.draft.name !== null, recipes.settings),
-  );
+  const suggested = $derived(suggestCameraName(recipes.name, recipes.settings));
   const name = $derived(typed ?? suggested);
   $effect(() => {
     void recipes.draft.source;
@@ -85,7 +83,7 @@
     }
     const next = !result ? ".slots button, .body > .primary" : result.kind === "checked" ? ".put .primary" : ".message";
     void tick().then(() => {
-      if (ui.byKeyboard && document.activeElement === document.body) {
+      if (document.activeElement === document.body) {
         panel.querySelector<HTMLElement>(next)?.focus();
       }
     });
@@ -138,10 +136,10 @@
             <p>{text.writtenBody}</p>
           {:else if result.kind === "renamed"}
             <h3>{text.renamed(at)}</h3>
-            <p>{text.writtenBody}</p>
+            <p>{text.renamedBody}</p>
           {:else if result.kind === "restored"}
             <h3>{text.restored(at)}</h3>
-            <p>{text.writtenBody}</p>
+            <p>{text.restoredBody}</p>
           {:else if result.kind === "checked"}
             <h3>{text.firstDone}</h3>
           {:else if result.kind === "mismatch"}
@@ -174,10 +172,10 @@
         </div>
       {/key}
     {/if}
-    {#each phase === "writing" ? [] : pending as { slot: number, backupId } (number)}
+    {#each phase === "writing" ? [] : pending as { slot: number, backupId, cause } (number)}
       {const saved = $derived(camera.backups.find(({ id }) => id === backupId))}
       <div class="message" role="alert">
-        <h3>{text.pending(c(number))}</h3>
+        <h3>{text.pendingTitles[cause ?? "interrupted"](c(number))}</h3>
         {#if saved}
           <p>{(canRestore ? text.pendingBody : text.pendingLater)(i18n.date(saved.takenAt))}</p>
         {/if}
@@ -197,7 +195,11 @@
           {#each text.steps as step, i (i)}<li>{step}</li>{/each}
         </ol>
         <button class="primary" onclick={() => camera.connect(false)}>
-          {problem || result ? text.reconnect : text.connect}
+          {#if problem === "cancelled" || problem === "not-fujifilm"}
+            {text.chooseAgain}
+          {:else}
+            {problem || result ? text.reconnect : text.connect}
+          {/if}
         </button>
       {:else if !problem}
         <div class="message">
@@ -221,6 +223,7 @@
         <p class="status" role="status">{writingText}</p>
         {@render meter(progress.done, progress.total)}
       {/if}
+      <h3 class="pick">{text.pick}</h3>
       <ol class="slots" aria-label={text.slots}>
         {#each camera.slots as item (item.number)}
           {const on = $derived(item.number === camera.selected)}
@@ -232,6 +235,7 @@
                 <span class="name">{item.name || text.noName}</span>
                 <span>{t.sims[item.settings.sim]}</span>
               </span>
+              <Icon name="right" />
             </button>
             {#if on && phase === "ready"}
               <div class="put">
@@ -304,7 +308,13 @@
         </button>
       </h3>
       {#if showBackups}
-        <p>{camera.backups.length > 0 ? text.backupsHint : text.noBackups}</p>
+        <p>
+          {#if camera.backups.length === 0}
+            {text.noBackups}
+          {:else}
+            {camera.simulated ? text.backupsHintSimulated : text.backupsHint}
+          {/if}
+        </p>
         <button
           class="plain"
           onclick={async () => {
@@ -450,8 +460,13 @@
     display: flex;
     gap: 12px;
     align-items: center;
-    margin-bottom: 14px;
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    padding: 6px 0 10px;
+    margin-bottom: 6px;
     font-weight: 600;
+    background: var(--paper);
   }
   .recipe .quiet {
     display: block;
@@ -478,6 +493,16 @@
   }
   .slots > li > button:focus-visible {
     outline-offset: -3px;
+  }
+  .pick {
+    margin-bottom: 8px;
+  }
+  .slots :global(svg) {
+    color: var(--quiet);
+    transition: rotate 0.2s var(--ease);
+  }
+  .slots .on :global(svg) {
+    rotate: 90deg;
   }
   .slots b {
     width: 20px;

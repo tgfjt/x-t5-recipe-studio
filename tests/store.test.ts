@@ -6,7 +6,8 @@ import { recipes } from "../src/store/recipes.svelte.ts";
 import { DEFAULTS } from "../src/recipe/settings.ts";
 import { CameraSimulator, sampleSlots } from "../src/camera/simulator.ts";
 import type { SimulatorOptions } from "../src/camera/simulator.ts";
-import { camera } from "../src/store/camera.svelte.ts";
+import { camera, suggestCameraName } from "../src/store/camera.svelte.ts";
+import { parseRecipeFile, writeRecipeFile } from "../src/recipe/recipe.ts";
 
 const mine = () => recipes.all.filter(({ builtIn }) => !builtIn);
 
@@ -108,11 +109,13 @@ describe("レシピの管理", () => {
     if (!item) throw new Error("保存されていない");
     recipes.set({ ...recipes.settings, color: 1 });
     await recipes.remove(item);
+    const next = recipes.source?.id;
+    expect(next).not.toBe(item.id);
     recipes.set({ ...recipes.settings, color: 3 });
     notices.current?.action?.run();
     await vi.waitFor(() => expect(mine()).toHaveLength(1));
     expect(recipes.settings.color).toBe(3);
-    expect(recipes.source?.id).toBe(item.id);
+    expect(recipes.source?.id).toBe(next);
   });
 
   it("続けて 2 回保存しても 1 つだけ増え、待つ間の編集は残る", async () => {
@@ -178,11 +181,43 @@ describe("レシピの管理", () => {
     const [item] = mine();
     if (!item) throw new Error("保存されていない");
     await recipes.remove(item);
-    expect(recipes.name).toBe(item.name);
+    expect(recipes.source).not.toBeNull();
+    expect(recipes.name).not.toBe(item.name);
     expect(await db.all("recipes")).toHaveLength(0);
     notices.current?.action?.run();
     await vi.waitFor(async () => expect(await db.all("recipes")).toHaveLength(1));
-    expect(recipes.draft.source).toBe(item.id);
+    await vi.waitFor(() => expect(recipes.draft.source).toBe(item.id));
+  });
+
+  it("書き出したファイルを読み込んでも、同じ内容のレシピは増えない。取り消せる", async () => {
+    recipes.set({ ...DEFAULTS, color: 2 });
+    await recipes.save();
+    const file = parseRecipeFile(writeRecipeFile(recipes.all));
+    expect(await recipes.import(file)).toEqual({ added: [], same: file.length });
+    const [one] = file;
+    if (!one) throw new Error("空のファイル");
+    const twins = [1, 3].map((shadow) => ({ ...one, settings: { ...one.settings, shadow } }));
+    const result = await recipes.import(twins);
+    expect(new Set(recipes.all.map(({ name }) => name)).size).toBe(recipes.all.length);
+    expect(mine()).toHaveLength(3);
+    await recipes.withdraw(result?.added ?? []);
+    expect(await db.all("recipes")).toHaveLength(1);
+  });
+
+  it("別の言語で書き出した付属レシピも、同じものとみなす", async () => {
+    const file = [{ name: "Standard", tags: ["color"], favorite: false, settings: DEFAULTS }];
+    expect(await recipes.import(file)).toMatchObject({ added: [], same: 1 });
+  });
+
+  it("保存の領域が使えないときは、保存したと言わない", async () => {
+    recipes.blocked = true;
+    recipes.set({ ...DEFAULTS, color: 2 });
+    await recipes.save();
+    expect(notices.current).toMatchObject({ kind: "problem" });
+    expect(notices.current?.text).toMatch(/失われます|will be lost/);
+    expect(await db.all("recipes")).toHaveLength(0);
+    recipes.blocked = false;
+    await recipes.refresh();
   });
 
   it("保存できないときは一覧を変えずに知らせる", async () => {
@@ -374,6 +409,34 @@ describe("カメラへの転送", () => {
     await camera.disconnect();
   });
 
+  it("登録テストでほかの枠が変わったら、テストに成功していなくても元に戻せる", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.50", spill: { slot: 3, prop: "color", word: 20 } });
+    const before = structuredClone(first.slots);
+    await camera.connect(false);
+    const [slot] = camera.slots;
+    if (!slot) throw new Error("読めていない");
+    await camera.check(slot);
+    expect(camera.result).toMatchObject({ kind: "mismatch", props: [], others: [3] });
+    expect(camera.isChecked).toBe(false);
+    expect(await db.all("pending")).toMatchObject([{ slot: 3, cause: "other" }]);
+    const second = plug({ firmware: "4.50", slots: first.slots });
+    await camera.connect(false);
+    await camera.restore(3, camera.pending[0]?.backupId ?? "");
+    expect(second.slots).toEqual(before);
+    expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("照合で違いが出たことを、中断と区別して覚える", { timeout: 20_000 }, async () => {
+    plug({ firmware: "4.32", ignore: "clarity" });
+    await camera.connect(false);
+    await camera.put(3, "CLARITY", { ...DEFAULTS, clarity: 3 });
+    expect(camera.result).toMatchObject({ kind: "mismatch", props: ["clarity"] });
+    expect(await db.all("pending")).toMatchObject([{ slot: 3, cause: "mismatch" }]);
+    await camera.ignorePending(3);
+    await camera.disconnect();
+  });
+
   it("ほかの機種のバックアップは、書きもどさない", { timeout: 20_000 }, async () => {
     const device = plug({ firmware: "4.32" });
     await db.put("backups", { id: "x-h2", model: "X-H2", firmware: "5.20", takenAt: 2, slots: sampleSlots() });
@@ -400,5 +463,20 @@ describe("カメラへの転送", () => {
     await vi.waitFor(async () => expect(await db.all("backups")).toHaveLength(count));
     await camera.ignorePending(3);
     await camera.disconnect();
+  });
+});
+
+describe("カメラの登録名の案", () => {
+  const settings = { ...DEFAULTS, sim: "classic-chrome" } as const;
+  it.each([
+    ["くすんだ色の街", "MUTED STREETS"],
+    ["くすんだ色の街 2", "MUTED STREETS 2"],
+    ["Muted Streets 3", "MUTED STREETS 3"],
+    ["京都2026", "CLASSIC CHROME"],
+    ["X100Vの色", "CLASSIC CHROME"],
+    ["が", "CLASSIC CHROME"],
+    ["Été “2026”", 'Ete "2026"'],
+  ])("%s → %s", (name, expected) => {
+    expect(suggestCameraName(name, settings)).toBe(expected);
   });
 });

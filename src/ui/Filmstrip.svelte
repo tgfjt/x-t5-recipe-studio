@@ -70,13 +70,16 @@
     outline: none;
   }
   .name {
-    display: block;
+    display: -webkit-box;
+    height: 32px;
     margin-top: 6px;
     overflow: hidden;
     color: var(--quiet);
     font-size: 11px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 16px;
+    -webkit-box-orient: vertical;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
   }
   button[aria-current="true"] .name {
     color: var(--ink);

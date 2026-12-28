@@ -33,7 +33,7 @@
   .place {
     position: fixed;
     /* レシピの列をふさがない高さ */
-    bottom: 140px;
+    bottom: 156px;
     left: 50%;
     z-index: 10;
     translate: -50% 0;
@@ -62,6 +62,16 @@
     white-space: nowrap;
     background: #fff;
     border-radius: 6px;
+  }
+  .notice p {
+    white-space: pre-line;
+  }
+  .problem .act {
+    color: #fff;
+    background: var(--ink);
+  }
+  .problem .act:hover {
+    background: #444;
   }
   .act:hover {
     background: #dcdcdc;
