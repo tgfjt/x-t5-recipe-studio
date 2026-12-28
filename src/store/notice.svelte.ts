@@ -1,8 +1,9 @@
 export interface Notice {
   id: number;
-  text: string;
+  /** 出している間に言語を変えても合うように、文は表示するときに作る */
+  text: () => string;
   kind: "done" | "problem";
-  action?: { label: string; run: () => void };
+  action?: { label: () => string; run: () => void };
   /** 次の編集で意味を失う知らせ。残しておくと「元に戻す」が別の編集を取り消してしまう */
   untilEdit: boolean;
   /** 「元に戻す」を押さないまま、知らせが消えたとき */
@@ -19,7 +20,7 @@ class Notices {
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   show(
-    text: string,
+    text: () => string,
     options: Partial<Pick<Notice, "kind" | "action" | "untilEdit" | "settled" | "removed">> = {},
   ): void {
     this.close();

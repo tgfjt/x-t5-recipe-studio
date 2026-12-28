@@ -18,9 +18,9 @@
         onfocusin={() => notices.hold(true)}
         onfocusout={() => notices.hold(false)}
       >
-        <p>{notice.text}</p>
+        <p>{notice.text()}</p>
         {#if notice.action}
-          <button class="act" onclick={() => notices.act()}>{notice.action.label}</button>
+          <button class="act" onclick={() => notices.act()}>{notice.action.label()}</button>
         {/if}
         <button class="icon close" aria-label={i18n.t.common.dismiss} onclick={() => notices.close()}>
           <Icon name="close" />

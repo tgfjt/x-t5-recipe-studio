@@ -481,7 +481,9 @@
                     <p class="hint">{text.hiddenDr(c(item.number))}</p>
                   {/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
-                  <p class="hint">{text.putCaution(c(item.number))}</p>
+                  {#if sendable && lost.length === 0 && !camera.isUnfinished(item.number)}
+                    <p class="hint">{text.putCaution(c(item.number))}</p>
+                  {/if}
                   <button
                     class={strength}
                     disabled={!nameOk || !sendable || tooOld || lost.length > 0 || camera.isUnfinished(item.number)}
@@ -573,7 +575,7 @@
         >
           {text.loadBackup}
         </button>
-        {#if camera.backups.length > 0 && !camera.isChecked}
+        {#if camera.backups.length > 0 && !camera.isChecked && !camera.busy}
           <p>
             {canRestore
               ? text.restoreNeedsTest

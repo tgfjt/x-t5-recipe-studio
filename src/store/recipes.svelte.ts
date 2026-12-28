@@ -327,10 +327,9 @@ class Recipes {
       return;
     }
     this.change(open(source));
-    const { t } = i18n;
-    notices.show(t.recipe.reverted, {
+    notices.show(() => i18n.t.recipe.reverted, {
       untilEdit: true,
-      action: { label: t.recipe.undone, run: () => this.undo() },
+      action: { label: () => i18n.t.recipe.undone, run: () => this.undo() },
     });
   }
 
@@ -372,23 +371,22 @@ class Recipes {
       await db.putAll("recipes", recipes);
       return true;
     } catch {
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
       return false;
     }
   }
 
   /** 保存の領域が使えないときは、保存したとは言わず、書き出せるようにする */
-  #announce(recipe: Recipe, text: string): void {
-    const { t } = i18n;
+  #announce(recipe: Recipe, text: () => string): void {
     if (!this.blocked) {
       notices.show(text);
       return;
     }
     const plain = $state.snapshot(recipe);
-    notices.show(t.recipe.notStored(recipe.name), {
+    notices.show(() => i18n.t.recipe.notStored(plain.name), {
       kind: "problem",
       action: {
-        label: t.recipe.export,
+        label: () => i18n.t.recipe.export,
         run: () => download(`${fileName(plain.name)}.json`, writeRecipeFile([plain])),
       },
     });
@@ -416,7 +414,6 @@ class Recipes {
 
   async #save(): Promise<void> {
     const { source, draft } = this;
-    const { t } = i18n;
     const changes = { name: this.name, tags: [...this.tags], settings: { ...draft.settings } };
     let recipe: Recipe | null = null;
     const builtIn = source?.builtIn ? source : null;
@@ -424,7 +421,7 @@ class Recipes {
       try {
         recipe = await this.#overwrite($state.snapshot(source), draft.base, changes);
       } catch {
-        notices.show(t.library.storageFailed, { kind: "problem" });
+        notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
         return;
       }
     }
@@ -460,12 +457,14 @@ class Recipes {
       this.#histories.delete(draft.source);
       this.#forgetEdits(draft.source);
     }
-    const text = apart
-      ? t.recipe.savedApart(recipe.name)
-      : builtIn
-        ? t.recipe.savedFrom(builtIn.name, recipe.name)
-        : t.recipe.saved(recipe.name);
-    this.#announce(recipe, text);
+    const { name } = recipe;
+    this.#announce(recipe, () => {
+      const { savedApart, savedFrom, saved } = i18n.t.recipe;
+      if (apart) {
+        return savedApart(name);
+      }
+      return builtIn ? savedFrom(builtIn.name, name) : saved(name);
+    });
   }
 
   /** 編集を始めたときから変わっていなければ書きかえる。ほかのタブで変わったか消されていれば null */
@@ -486,14 +485,14 @@ class Recipes {
     name: string,
     settings: Settings,
     tags: ReadonlyArray<string>,
-    done: (name: string) => string,
+    done: () => (name: string) => string,
   ): Promise<void> {
     const recipe = this.#make(cleanName(name) || i18n.t.recipe.unnamed, settings, tags);
     if (!(await this.#store([recipe]))) {
       return;
     }
     this.#upsert([recipe]);
-    this.#announce(recipe, done(recipe.name));
+    this.#announce(recipe, () => done()(recipe.name));
   }
 
   async duplicate(): Promise<void> {
@@ -503,7 +502,7 @@ class Recipes {
     }
     this.#upsert([recipe]);
     this.change(open(recipe));
-    this.#announce(recipe, i18n.t.recipe.duplicated(recipe.name));
+    this.#announce(recipe, () => i18n.t.recipe.duplicated(recipe.name));
   }
 
   /** 名前、タグ、設定が同じレシピ。名前が重なって番号が付いたものも同じとみなす。付属レシピは、別の言語で書き出したものも同じとみなす */
@@ -558,7 +557,7 @@ class Recipes {
         await Promise.all([...ids].map(async (id) => db.remove("recipes", id)));
       }
     } catch {
-      notices.show(i18n.t.library.removeFailed, { kind: "problem" });
+      notices.show(() => i18n.t.library.removeFailed, { kind: "problem" });
       return;
     }
     const { source } = this;
@@ -579,7 +578,7 @@ class Recipes {
         plain = (await db.take("recipes", recipe.id)) ?? plain;
       }
     } catch {
-      notices.show(i18n.t.library.removeFailed, { kind: "problem" });
+      notices.show(() => i18n.t.library.removeFailed, { kind: "problem" });
       return;
     }
     const at = this.all.findIndex(({ id }) => id === recipe.id);
@@ -594,11 +593,10 @@ class Recipes {
     }
     this.#forgetEdits(recipe.id);
     const { draft } = this;
-    const { t } = i18n;
-    notices.show(t.recipe.deleted(plain.name), {
+    notices.show(() => i18n.t.recipe.deleted(plain.name), {
       removed: true,
       action: {
-        label: t.recipe.undone,
+        label: () => i18n.t.recipe.undone,
         run: () => {
           void this.#store([plain]).then((stored) => {
             if (!stored) {
@@ -619,16 +617,15 @@ class Recipes {
   /** まだ保存していないレシピを捨てる */
   discard(): void {
     const { name, draft } = this;
-    const { t } = i18n;
     const next = this.all[0];
     if (!next) {
       return;
     }
     this.change(open(next));
     this.#forgetEdits(draft.source);
-    notices.show(t.recipe.deleted(name), {
+    notices.show(() => i18n.t.recipe.deleted(name), {
       removed: true,
-      action: { label: t.recipe.undone, run: () => this.#replace(draft) },
+      action: { label: () => i18n.t.recipe.undone, run: () => this.#replace(draft) },
     });
   }
 
@@ -644,7 +641,7 @@ class Recipes {
           await this.refresh();
         }
       } catch {
-        notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+        notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
       }
       return;
     }
@@ -653,14 +650,15 @@ class Recipes {
       return;
     }
     await (on ? db.put("marks", { id: recipe.id }) : db.remove("marks", recipe.id)).catch(() =>
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" }),
+      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" }),
     );
   }
 
   /** 共有のリンクから。まだ保存していない新しいレシピとして開く */
   receive(name: string, settings: Settings, tags: ReadonlyArray<string>): void {
     this.change({ source: newSource(), base: null, name: cleanName(name) || null, tags: [...tags], settings });
-    notices.show(i18n.t.recipe.received(this.name));
+    const shown = this.name;
+    notices.show(() => i18n.t.recipe.received(shown));
   }
 }
 

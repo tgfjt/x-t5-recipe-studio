@@ -282,7 +282,7 @@ describe("レシピの管理", () => {
     recipes.set({ ...DEFAULTS, color: 2 });
     await recipes.save();
     expect(notices.current).toMatchObject({ kind: "problem" });
-    expect(notices.current?.text).toMatch(/失われます|will be lost/);
+    expect(notices.current?.text()).toMatch(/失われます|will be lost/);
     expect(await db.all("recipes")).toHaveLength(0);
     recipes.blocked = false;
     await recipes.refresh();
@@ -577,10 +577,10 @@ describe("カメラへの転送", () => {
     const file = () => new File([writeBackupFile(plain)], "backup.json");
     await camera.loadBackup(file());
     const count = camera.backups.length;
-    expect(notices.current?.text).toBe(i18n.t.camera.backupLoaded);
+    expect(notices.current?.text()).toBe(i18n.t.camera.backupLoaded);
     await camera.loadBackup(file());
     expect(camera.backups).toHaveLength(count);
-    expect(notices.current?.text).toBe(i18n.t.camera.backupKnown);
+    expect(notices.current?.text()).toBe(i18n.t.camera.backupKnown);
     // 削除したあとに読み込み直してから、削除を取り消しても増えない
     const [loaded] = camera.backups.filter(({ takenAt }) => takenAt === 77);
     await camera.removeBackup(loaded);
@@ -591,7 +591,7 @@ describe("カメラへの転送", () => {
   });
 
   it("削除の知らせが消えたあとも、次の編集までは戻せる", async () => {
-    await recipes.add("消すもの", DEFAULTS, [], (name) => name);
+    await recipes.add("消すもの", DEFAULTS, [], () => (name) => name);
     const [recipe] = mine();
     await recipes.remove(recipe);
     notices.close();
@@ -612,7 +612,7 @@ describe("カメラへの転送", () => {
     const count = camera.backups.length;
     await camera.loadBackup(file(true));
     expect(camera.backups).toHaveLength(count);
-    expect(notices.current?.text).toBe(i18n.t.camera.simulatedBackup);
+    expect(notices.current?.text()).toBe(i18n.t.camera.simulatedBackup);
     await camera.loadBackup(file(false));
     expect(camera.backups).toHaveLength(count + 1);
     await camera.disconnect();

@@ -64,7 +64,7 @@
     const shared = fromHash(location.hash);
     history.replaceState({ view: ui.view }, "", location.pathname + location.search);
     if (!shared) {
-      notices.show(t.recipe.badLink, { kind: "problem" });
+      notices.show(() => i18n.t.recipe.badLink, { kind: "problem" });
       return;
     }
     recipes.receive(shared.name, shared.settings, shared.tags);

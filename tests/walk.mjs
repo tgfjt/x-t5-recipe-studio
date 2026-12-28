@@ -370,6 +370,7 @@ const steps = {
   async レシピ一覧(browser) {
     const page = await open(browser, { view: "1" });
     await page.keyboard.press("/");
+    await page.locator('input[type="search"]:focus').waitFor();
     await page.keyboard.type("モノクロ");
     const cards = page.locator(".recipes .recipe");
     ok((await cards.count()) >= 3, "検索で見つからない");
@@ -1086,8 +1087,13 @@ const steps = {
     // 1段ずつ拡大しても、100%をとばさない
     for (let percentNow = fit; percentNow < 100;) {
       await page.keyboard.press("+");
+      const before = percentNow;
+      await page.waitForFunction(
+        (old) => Number.parseInt(document.querySelector(".zoom .percent").textContent, 10) > old,
+        before,
+      );
       percentNow = await settled();
-      ok(percentNow <= 100, `拡大が100%で止まらない: ${percentNow}%`);
+      ok(before < 100 && percentNow <= 100, `拡大が100%で止まらない: ${percentNow}%`);
     }
     await page.keyboard.press("0");
     await page.locator(".zoom .percent", { hasText: `${fit}%` }).waitFor();
@@ -1190,6 +1196,7 @@ const steps = {
     await input.fill("WEST SUN");
     await page.getByRole("button", { name: "C3に登録" }).click();
     await page.locator(".status").waitFor();
+    ok((await page.getByText("練習用カメラに接続してください").count()) === 0, "接続しているのに、接続を促す");
     await page.screenshot({ path: `${SHOTS}/camera-writing.png` });
     const closes = () => page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true })));
     ok(!(await closes()), "登録中に、確認なしでページを閉じられる");
@@ -1427,6 +1434,34 @@ const steps = {
         OffscreenCanvas.prototype.getContext = original;
       },
     });
+    // 写真をブラウザに保存できなくても、ページを閉じるまでは使える
+    for (const init of [
+      () => (StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException("no", "SecurityError"))),
+      () =>
+        (IDBObjectStore.prototype.put = () => {
+          throw new DOMException("no", "QuotaExceededError");
+        }),
+    ]) {
+      const full = await open(browser, { init });
+      await full.locator(".tools .open").click();
+      const [chooser] = await Promise.all([
+        full.waitForEvent("filechooser"),
+        full.locator("#photo-picker .plain").click(),
+      ]);
+      await chooser.setFiles("public/icon-512.png");
+      await full.getByText("をブラウザに保存できませんでした").waitFor();
+      await full.locator(".tools .open", { hasText: "icon-512" }).waitFor();
+      await blur(full);
+      for (const key of ["ArrowDown", "ArrowUp"]) {
+        for (let i = 0; i < 4; i++) {
+          await full.keyboard.press(key);
+          await stageReady(full);
+        }
+      }
+      ok((await full.locator(".tools .open").innerText()).includes("icon-512"), "読み込んだ写真へ戻れない");
+      ok((await full.getByText("この写真のファイルが見つかりません").count()) === 0, "保存できなかった写真が開けない");
+      await full.context().close();
+    }
     await page.getByText("写真を表示できません").waitFor();
     await page.screenshot({ path: `${SHOTS}/no-webgl.png` });
     page.errors = [];
@@ -1458,6 +1493,11 @@ const steps = {
     await page.getByRole("button", { name: "レシピの操作" }).click();
     await page.getByRole("button", { name: "複製" }).click();
     await page.getByText("として複製しました").waitFor();
+    // 出ている知らせも、選んだ言語になる
+    await page.getByRole("combobox", { name: "言語" }).selectOption("en");
+    const shown = await page.locator(".notice").innerText();
+    ok(/[a-z]/i.test(shown) && !shown.includes("複製"), `知らせの言語が変わらない: ${shown}`);
+    await page.getByRole("combobox", { name: "Language" }).selectOption("ja");
     await show(page, "1");
     const tags = page.locator(".recipes .tools select");
     await tags.selectOption("夜");
