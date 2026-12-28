@@ -45,7 +45,7 @@ export type Result =
       backupId: string;
       during: Purpose;
       props: Array<SlotProp>;
-      others: Array<number>;
+      others: Array<{ slot: number; props: Array<SlotProp> }>;
       /** 変わったのに、このアプリでは元に戻せない設定 */
       stuck: Array<{ slot: number; props: Array<SettingProp>; before: SlotValues }>;
     }
@@ -123,6 +123,10 @@ class CameraStore {
   readonly pending: Array<PendingWrite> = $derived(this.#isElsewhere && !this.simulated ? [] : this.#marks);
   #checked: Array<string> = $state([]);
   readonly isChecked: boolean = $derived(this.info !== null && this.#checked.includes(this.#identity()));
+  /** 書いていない登録先まで変わった。同じ値を書き直すテストは、変わったあとなら成功してしまうので、つなぎ直すまで書かせない */
+  hasStrayed: boolean = $state(false);
+  /** 登録テストに失敗し、まだ元に戻していない登録先 */
+  #failed: Array<number> = $state([]);
   /** 書きはじめる前に接続が切れた登録先 */
   untouched: number | null = $state(null);
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
@@ -205,6 +209,8 @@ class CameraStore {
       return;
     }
     this.#drop(null);
+    this.hasStrayed = false;
+    this.#failed = [];
     this.result = null;
     this.untouched = null;
     this.simulated = simulated;
@@ -385,6 +391,9 @@ class CameraStore {
         if (!wasPending || purpose === "written" || purpose === "restored") {
           await this.#settle(slot);
         }
+        if (purpose === "restored") {
+          this.#failed = this.#failed.filter((number) => number !== slot);
+        }
         if (purpose === "checked") {
           await this.#markChecked();
         }
@@ -392,7 +401,12 @@ class CameraStore {
         const { differences } = outcome;
         const props = differences.filter((item) => item.slot === slot).map(({ prop }) => prop);
         const slotsOf = (list: typeof differences) => [...new Set(list.map((item) => item.slot))];
-        const others = slotsOf(differences).filter((number) => number !== slot);
+        const others = slotsOf(differences)
+          .filter((number) => number !== slot)
+          .map((number) => ({
+            slot: number,
+            props: differences.filter((item) => item.slot === number).map(({ prop }) => prop),
+          }));
         const isStuck = (item: Difference): item is Difference & { prop: SettingProp } =>
           item.prop !== "name" && READ_ONLY_PROPS.has(item.prop);
         const changed = differences.filter(isStuck);
@@ -405,6 +419,13 @@ class CameraStore {
           };
         });
         this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others, stuck };
+        if (others.length > 0) {
+          this.hasStrayed = true;
+          await this.#unmarkChecked();
+        }
+        if (purpose === "checked" && props.length > 0) {
+          this.#failed = [...this.#failed, slot];
+        }
         // 戻す操作を残すのは、このアプリで戻せる設定が変わった登録だけ
         const wrong = slotsOf(differences.filter((item) => !isStuck(item)));
         await this.#markMismatch(slot, backupId, purpose, wrong.includes(slot), {
@@ -472,10 +493,24 @@ class CameraStore {
     }
   }
 
+  /** 前に成功していても、テストからやり直してもらう */
+  async #unmarkChecked(): Promise<void> {
+    const id = this.#identity();
+    this.#checked = this.#checked.filter((item) => item !== id);
+    if (!this.simulated) {
+      await db.remove("checked", id).catch(() => undefined);
+    }
+  }
+
+  /** 登録テストに失敗したまま、元に戻していない */
+  hasFailed(slot: number): boolean {
+    return this.#failed.includes(slot);
+  }
+
   /** カメラに今入っている内容を同じ値のまま書きもどし、変わらないことを確かめる */
   async check(slot: number): Promise<void> {
     const now = this.#slots.find(({ number }) => number === slot);
-    if (now && this.untestable(now).length === 0) {
+    if (now && this.untestable(now).length === 0 && !this.hasStrayed && !this.hasFailed(slot)) {
       await this.#write(slot, "checked");
     }
   }
@@ -634,6 +669,11 @@ class CameraStore {
       return item.number !== slot && now !== undefined && compareSlot(item, now).length > 0;
     });
     return differing.length >= 3;
+  }
+
+  /** ほかの登録先への書きこみで変わったまま */
+  isAffected(slot: number): boolean {
+    return this.pending.some((item) => item.slot === slot && item.cause === "other");
   }
 
   /** 書きこみが途中で止まったか、意図しない変化が残っている。登録より先に、元に戻してもらう */

@@ -11,6 +11,7 @@
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import type { Pixels } from "../photo/pixels.ts";
+  import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { Stage } from "./stage.ts";
   import type { Cell, Layout } from "./stage.ts";
@@ -217,7 +218,8 @@
   // ── 2 つに分けて比べる
 
   let dividerAt = $state(50);
-  let paired = false;
+  /** 2 つに分けている Stage。描画が作り直されると、別のものになる */
+  let paired: Stage | null = null;
   $effect(() => {
     const engine = stage;
     const { pair } = ui;
@@ -226,12 +228,13 @@
     }
     if (pair) {
       const right = pair.right ? cell(pair.right, photos.current) : null;
-      engine.pair(cell(pair.left, photos.current), right, paired ? engine.divider : 0.5);
+      const kept = paired === engine ? engine.divider : untrack(() => dividerAt) / 100;
+      engine.pair(cell(pair.left, photos.current), right, paired ? kept : 0.5);
       dividerAt = Math.round(engine.divider * 100);
-      paired = true;
+      paired = engine;
     } else if (paired) {
       engine.endPair();
-      paired = false;
+      paired = null;
     }
   });
 

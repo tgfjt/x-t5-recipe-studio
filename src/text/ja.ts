@@ -323,7 +323,7 @@ export const ja = {
     renameCancel: "キャンセル",
     renameDo: "登録名を変更",
     putCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、先にカメラで保存してください。登録すると画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
+      `カメラで${slot}に設定を保存したことがない場合は、先にカメラで保存してください。このまま書き込むと画質モードが変わり、このアプリでは元に戻せない可能性があります。`,
     take: (slot: string) => `${slot}の設定を新しいレシピとして保存`,
     taken: (name: string) => `「${name}」を新しいレシピとして保存しました`,
     unknownValues: (names: string) =>
@@ -373,7 +373,7 @@ export const ja = {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
       renamed: (slot: string) => `${slot}の登録名を変更中です。`,
-      restored: (slot: string) => `${slot}の設定を復元中です。`,
+      restored: (slot: string) => `${slot}の設定を戻しています。`,
     },
     keepCable: "USBケーブルを抜かないでください。",
     backingUp: "C1〜C7をバックアップ中",
@@ -393,14 +393,22 @@ export const ja = {
     },
     restored: (slot: string) => `${slot}をバックアップの設定に戻しました`,
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
-    undoRestore: (slot: string) => `${slot}の復元を取り消す`,
+    undoRestore: (slot: string) => `${slot}を戻す前の設定にする`,
     decideFirst: (slot: string) =>
       `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
+    decideFirstOther: (slot: string) =>
+      `ほかの登録先への書き込みで、${slot}の設定が変わったままです。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
+    /** ほかの登録先の設定。後ろに「も変わりました」が続く */
+    settingsOf: (slot: string, names: string) => `${slot}の${names}`,
+    strayed:
+      "書き込んでいない登録先の設定が変わったため、今は登録できません。変わった設定を元に戻してから接続し直し、もう一度登録テストを実行してください。",
+    testFailed: (slot: string) =>
+      `登録テストに失敗したため、${slot}には登録できません。${slot}を変更前の設定に戻してからテストし直すか、別の登録先でテストしてください。`,
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
     mismatchRestored: (slot: string) => `${slot}に、変更前に戻らなかった設定があります`,
-    mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}の設定も変わりました`,
+    mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}も変わりました`,
     matched: (slot: string) => `${slot}の設定は、書き込んだ内容と一致しています。`,
     checkFailed: (slot: string) => `${slot}の登録テストに失敗しました`,
     mismatchBody: {
@@ -413,7 +421,7 @@ export const ja = {
     originalUnknown: "変更前の値を表示できないため、カメラで設定を確認してください。",
     changedOnCamera: (slot: string, names: string) => `${slot}の${names}が変わりました`,
     othersMatched: (slot: string) => `${slot}のほかの設定は、書き込んだ内容と一致しています。`,
-    mismatchElsewhere: (slots: string) => `この書き込みで、${slots}の設定も変わりました。`,
+    mismatchElsewhere: (slots: string) => `この書き込みで、${slots}も変わりました。`,
     interrupted: {
       written: (slot: string) => `${slot}への登録が中断されました`,
       checked: (slot: string) => `${slot}の登録テストが中断されました`,
@@ -434,7 +442,7 @@ export const ja = {
     takePrevious: "変更前の設定をレシピとして保存",
     restoreNow: (button: string) => `「${button}」を押すと、元に戻せます。`,
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
-    pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
+    pendingLater: (when: string, _slot: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
     pendingLost: (slot: string) =>
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前のバックアップが見つからないため、このアプリでは元に戻せません。カメラで${slot}の設定を確認してください。`,
     pendingTitles: {
@@ -444,8 +452,9 @@ export const ja = {
           ? `${target}への書き込みで変わった${slot}の設定が、まだ元に戻っていません`
           : `${slot}の設定が変わったまま、まだ元に戻っていません`,
     },
-    pendingBody: (when: string) => `${when}のバックアップに戻せます。`,
-    pendingEarlier: (when: string) => `${when}に接続していたX-\u2060T5であれば、そのときのバックアップに戻せます。`,
+    pendingBody: (when: string, _slot: string) => `${when}のバックアップに戻せます。`,
+    pendingEarlier: (when: string, slot: string) =>
+      `今接続しているX-\u2060T5が、${when}に接続していたものと同じなら、そのときのバックアップに戻せます。別のX-\u2060T5の場合は、「${slot}を今の設定のままにする」を選択してください。`,
     otherCamera:
       "接続しているカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
     ignore: (slot: string) => `${slot}を今の設定のままにする`,

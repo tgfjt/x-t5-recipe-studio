@@ -661,11 +661,19 @@ describe("カメラへの転送", () => {
     plug({ firmware: "4.32", slots: second.slots, spill: { slot: 3, prop: "color", word: 0 } });
     await camera.connect(false);
     await camera.restore(2, camera.pending.find(({ slot }) => slot === 2)?.backupId ?? "");
-    expect(camera.result).toMatchObject({ kind: "mismatch", during: "restored", others: [3] });
+    expect(camera.result).toMatchObject({
+      kind: "mismatch",
+      during: "restored",
+      others: [{ slot: 3, props: ["color"] }],
+    });
     const third = plug({ firmware: "4.32", slots: second.slots });
     await camera.connect(false);
     await camera.restore(3, camera.pending.find(({ slot }) => slot === 3)?.backupId ?? "");
     expect(third.slots[2]).toEqual(newer);
+    // ほかの枠が変わったあとは、テストからやり直す
+    expect(camera.isChecked).toBe(false);
+    await camera.check(1);
+    expect(camera.isChecked).toBe(true);
     await camera.disconnect();
   });
 
@@ -826,7 +834,14 @@ describe("カメラへの転送", () => {
     const [slot] = camera.slots;
     if (!slot) throw new Error("読めていない");
     await camera.check(slot.number);
-    expect(camera.result).toMatchObject({ kind: "mismatch", props: [], others: [3] });
+    expect(camera.result).toMatchObject({ kind: "mismatch", props: [], others: [{ slot: 3, props: ["color"] }] });
+    expect(camera.isChecked).toBe(false);
+    // 変わったあとの値を書き直しても差は出ないので、もう一度テストしても成功にしない
+    const count = first.writes.length;
+    await camera.check(slot.number);
+    await camera.check(3);
+    await camera.check(2);
+    expect(first.writes).toHaveLength(count);
     expect(camera.isChecked).toBe(false);
     expect(await db.all("pending")).toMatchObject([{ slot: 3, cause: "other" }]);
     const second = plug({ firmware: "4.50", slots: first.slots });

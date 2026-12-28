@@ -266,7 +266,7 @@ export const en: Text = {
     renameCancel: "Cancel",
     renameDo: "Change name",
     putCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, save them there first. Writing may change its Image Quality, and this app cannot restore it.`,
+      `If you have never saved settings to ${slot} on the camera, save them there first. Writing to it as it is may change its Image Quality, and this app cannot restore it.`,
     take: (slot) => `Save ${slot} as a new recipe`,
     taken: (name) => `Saved “${name}” as a new recipe`,
     unknownValues: (names) =>
@@ -335,6 +335,13 @@ export const en: Text = {
     undoRestore: (slot) => `Undo restoring ${slot}`,
     decideFirst: (slot) =>
       `The last change to ${slot} did not finish correctly. First choose “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
+    decideFirstOther: (slot) =>
+      `Writing to another slot changed the settings of ${slot}. First choose “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
+    settingsOf: (slot, names) => `${names} in ${slot}`,
+    strayed:
+      "Settings changed in a slot that was not being written, so you cannot write to this camera now. Restore the changed settings, reconnect, then run the write test again.",
+    testFailed: (slot) =>
+      `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another slot.`,
     untouched: (slot) => `Writing to ${slot} had not started. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
@@ -350,7 +357,7 @@ export const en: Text = {
     mismatchOnCamera: (slot, names) => `This app cannot restore ${names} in ${slot}.`,
     originalValues: (values) => `Set the previous value on the camera (${values}).`,
     originalUnknown: "The previous value cannot be shown here, so check the setting on the camera.",
-    changedOnCamera: (slot, names) => `${names} in ${slot} has changed`,
+    changedOnCamera: (slot, names) => `Changed in ${slot}: ${names}`,
     othersMatched: (slot) => `The other settings of ${slot} match what was written.`,
     mismatchElsewhere: (slots) => `This write also changed ${slots}.`,
     interrupted: {
@@ -384,8 +391,8 @@ export const en: Text = {
           : `${slot} was changed and has not been restored`,
     },
     pendingBody: (when) => `You can restore the backup from ${when}.`,
-    pendingEarlier: (when) =>
-      `If this is the X-\u2060T5 that was connected on ${when}, you can restore the backup from that time.`,
+    pendingEarlier: (when, slot) =>
+      `If this is the same X-\u2060T5 that was connected on ${when}, you can restore the backup from that time. If it is a different X-\u2060T5, choose “Keep ${slot}’s current settings”.`,
     otherCamera:
       "The custom settings on this camera are very different from the saved ones. It may not be the same camera.",
     ignore: (slot) => `Keep ${slot}’s current settings`,

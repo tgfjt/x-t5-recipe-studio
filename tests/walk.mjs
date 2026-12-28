@@ -1065,7 +1065,18 @@ const steps = {
     await page.mouse.down();
     await page.mouse.move(box.x + 200, box.y + 200, { steps: 5 });
     await page.mouse.up();
-    ok(Number(await divider.getAttribute("aria-valuenow")) > 60, "境界線が動かない");
+    const place = await divider.getAttribute("aria-valuenow");
+    ok(Number(place) > 60, "境界線が動かない");
+    // スリープなどで描画の機能が失われて戻っても、比較の境界線は同じ位置に残る
+    await page.evaluate(async () => {
+      const lose = document.querySelector(".stage canvas").getContext("webgl2").getExtension("WEBGL_lose_context");
+      lose.loseContext();
+      await new Promise((done) => setTimeout(done, 300));
+      lose.restoreContext();
+    });
+    await pause(page, 1000);
+    await stageReady(page);
+    ok((await divider.getAttribute("aria-valuenow")) === place, "描画が戻ると、境界線が動く");
     await divider.focus();
     await page.keyboard.press("End");
     ok((await divider.getAttribute("aria-valuenow")) === "100", "キーで境界線が動かない");
@@ -1219,6 +1230,7 @@ const steps = {
     const renaming = page.getByLabel("C3の新しい登録名");
     ok((await renaming.inputValue()) === "PORTRAIT", "今の登録名から始まらない");
     ok((await page.getByRole("button", { name: "C3に登録" }).count()) === 0, "登録名の変更中に、上書きのボタンが出る");
+    await page.getByText("カメラでC3に設定を保存したことがない場合は").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-rename.png` });
     await page.keyboard.press("Escape");
     await page.locator(".rename:focus").press("Enter");
@@ -1293,7 +1305,7 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/camera-backup-pair.png` });
     await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
     // 一覧の下のほうで押しても、書き込み中の案内が見える
-    await page.locator(".panel .status:focus", { hasText: "C2の設定を復元中です" }).waitFor();
+    await page.locator(".panel .status:focus", { hasText: "C2の設定を戻しています" }).waitFor();
     ok(
       await page.locator(".panel .status h3").evaluate((item) => {
         const { left, top, height } = item.getBoundingClientRect();
@@ -1313,7 +1325,7 @@ const steps = {
       "戻した知らせの見出しが隠れる",
     );
     await page.screenshot({ path: `${SHOTS}/camera-restored.png` });
-    await page.getByRole("button", { name: "C2の復元を取り消す" }).waitFor();
+    await page.getByRole("button", { name: "C2を戻す前の設定にする" }).waitFor();
     await page.getByRole("button", { name: "接続を解除" }).click();
     await page.getByText("このバックアップの設定に戻すには、「練習用カメラで試す」を押して").waitFor();
     return page;
@@ -1396,18 +1408,6 @@ const steps = {
     await page.getByRole("button", { name: "C2を変更前の設定に戻す" }).click();
     await page.getByText("C2を変更前の設定に戻しました").waitFor({ timeout: 20_000 });
     ok((await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots))) === before, "書く前に戻っていない");
-    // 登録していない枠まで変わったら、1 つの知らせの中で、変わった枠を戻せる
-    await page.getByRole("button", { name: "接続を解除" }).click();
-    await plug(page, { spill: { slot: 3, prop: "color", word: 20 } });
-    await connect.click();
-    await page.locator(".slots li > button").nth(3).click({ timeout: 15_000 });
-    await page.getByRole("button", { name: "C4に登録" }).click();
-    await page.getByText("C4への書き込みで、C3の設定も変わりました").waitFor({ timeout: 20_000 });
-    await page.getByText("C4の設定は、書き込んだ内容と一致しています").waitFor();
-    ok((await page.locator(".body .message").count()) === 1, "同じ出来事の知らせが 2 つ出る");
-    await page.screenshot({ path: `${SHOTS}/camera-spill.png` });
-    await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).waitFor();
-    await page.getByRole("button", { name: "C3を今の設定のままにする" }).click();
     // アプリが書かない設定だけが変わったら、何が変わり、何に直せばよいかを伝える
     await page.getByRole("button", { name: "接続を解除" }).click();
     await plug(page, { spill: { slot: 5, prop: "imageQuality", word: 2 } });
@@ -1417,6 +1417,38 @@ const steps = {
     await page.getByText("C5の画質モードが変わりました").waitFor({ timeout: 20_000 });
     await page.getByText("カメラで、変更前の値（画質モード FINE+RAW）に設定してください。").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-quality.png` });
+    // 登録していない枠まで変わったら、1 つの知らせの中で、変わった枠を戻せる
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { spill: { slot: 3, prop: "color", word: 20 } });
+    await connect.click();
+    await page.locator(".slots li > button").nth(3).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "C4に登録" }).click();
+    await page.getByText("C4への書き込みで、C3のカラーも変わりました").waitFor({ timeout: 20_000 });
+    await page.getByText("C4の設定は、書き込んだ内容と一致しています").waitFor();
+    ok((await page.locator(".body .message").count()) === 1, "同じ出来事の知らせが 2 つ出る");
+    await page.screenshot({ path: `${SHOTS}/camera-spill.png` });
+    await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).waitFor();
+    await page.getByRole("button", { name: "C3を今の設定のままにする" }).click();
+    // 変わったあとの値を書き直すテストは成功してしまうので、つなぎ直すまで始められない
+    await page.locator(".put", { hasText: "今は登録できません" }).waitFor();
+    ok(
+      (await page.getByRole("button", { name: /^(登録テストを実行|C4に登録)$/ }).count()) === 0,
+      "ほかの登録先を変えるカメラに書ける",
+    );
+    await page.screenshot({ path: `${SHOTS}/camera-strayed.png` });
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await plug(page, { spill: { slot: 3, prop: "color", word: -20 & 0xff_ff } });
+    await connect.click();
+    await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "登録テストを実行" }).click();
+    await page.getByText("C2の登録テストに失敗しました").waitFor({ timeout: 20_000 });
+    await page.getByText("C2への書き込みで、C3のカラーも変わりました。").waitFor();
+    ok(
+      (await page.getByRole("button", { name: "C2を変更前の設定に戻す" }).count()) === 0,
+      "変わっていないC2を戻させる",
+    );
+    await page.screenshot({ path: `${SHOTS}/camera-strayed-test.png` });
+    await page.getByRole("button", { name: "C3を今の設定のままにする" }).click();
     // フィルムシミュレーションがないファームウェアには、書く前に登録を止める
     await page.getByRole("button", { name: "接続を解除" }).click();
     await plug(page, { firmware: "3.01" });

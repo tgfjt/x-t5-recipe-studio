@@ -28,7 +28,10 @@
   const text = $derived(t.camera);
   const { phase, info, slot, result, problem, progress } = $derived(camera);
   const c = (number: number) => `C${number}`;
-  const slotNames = (numbers: ReadonlyArray<number>) => numbers.map(c).join(separator);
+  const strays = (list: Extract<Result, { kind: "mismatch" }>["others"]) =>
+    list.map((item) => text.settingsOf(c(item.slot), props(item.props))).join(separator);
+  const decideFirst = (number: number) =>
+    (camera.isAffected(number) ? text.decideFirstOther : text.decideFirst)(c(number));
   const isDone = (kind: Result["kind"]) => ["written", "renamed", "restored", "checked"].includes(kind);
   const period = $derived(i18n.lang === "ja" ? "。" : ". ");
   const separator = $derived(i18n.lang === "ja" ? "、" : ", ");
@@ -66,9 +69,9 @@
     typed = null;
   });
   const nameOk = $derived(isCameraName(name) && name.trim() !== "");
-  /** 元に戻す操作が残っているときは、そちらを目立たせる */
   /** 登録テストの成功は、次に押す「登録」のすぐ上に出す */
   const testedHere = $derived(result?.kind === "checked" && result.slot === camera.selected);
+  /** 元に戻す操作が残っているときは、そちらを目立たせる */
   const strength = $derived(camera.needsRestore ? "plain" : "primary");
   const canRestore = $derived(info?.supported === true && phase === "ready");
   /** 登録名に使えない文字 */
@@ -91,7 +94,11 @@
   }
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
   const told = $derived(
-    result?.kind === "mismatch" ? [result.slot, ...result.others] : result?.kind === "interrupted" ? [result.slot] : [],
+    result?.kind === "mismatch"
+      ? [result.slot, ...result.others.map((item) => item.slot)]
+      : result?.kind === "interrupted"
+        ? [result.slot]
+        : [],
   );
   const pending = $derived(camera.pending.filter(({ slot: number }) => !told.includes(number)));
   const sendable = $derived(recipes.settings.dr !== "auto" || recipes.settings.priority !== "off");
@@ -221,7 +228,9 @@
                     : result.during === "checked"
                       ? text.checkFailed(at)
                       : text.mismatch(at)
-                  : text.mismatchOthers(at, slotNames(result.others))}
+                  : result.during === "checked"
+                    ? text.checkFailed(at)
+                    : text.mismatchOthers(at, strays(result.others))}
             {:else if result.kind === "interrupted"}
               {text.interrupted[result.during](at)}
             {:else if result.kind === "unsaved"}
@@ -263,12 +272,20 @@
             {/each}
             {#if auto}<p>{text.drWasAuto}</p>{/if}
             {#if result.props.length === 0}
-              <p>{text.matched(at)}</p>
+              <p>
+                {result.during === "checked"
+                  ? text.mismatchOthers(at, strays(result.others)) + period
+                  : text.matched(at)}
+              </p>
             {:else if result.others.length > 0}
-              <p>{text.mismatchElsewhere(slotNames(result.others))}</p>
+              <p>{text.mismatchElsewhere(strays(result.others))}</p>
             {/if}
             {#if canRestore}
-              {#each camera.pending.filter((item) => result.others.includes(item.slot)) as item (item.slot)}
+              {#each
+                camera.pending.filter((item) =>
+                  result.others.some((other) => other.slot === item.slot),
+                ) as item (item.slot)
+              }
                 <button
                   class={result.props.length === 0 ? "primary" : "plain"}
                   onclick={() => camera.restore(item.slot, item.backupId)}
@@ -314,6 +331,7 @@
             canRestore &&
             "backupId" in result &&
             result.kind !== "checked" &&
+            !(result.kind === "mismatch" && result.during === "checked" && result.props.length === 0) &&
             !(result.kind === "mismatch" && !camera.isUnfinished(result.slot) && result.stuck.length > 0) &&
             !(result.kind === "restored" && result.undone)
           }
@@ -360,6 +378,7 @@
           <p>
             {(!canRestore ? text.pendingLater : camera.isEarlier(backupId) ? text.pendingEarlier : text.pendingBody)(
               i18n.date(saved.takenAt),
+              c(number),
             )}
           </p>
         {:else}
@@ -456,7 +475,11 @@
                     {/each}
                   </div>
                 {/if}
-                {#if !camera.isChecked}
+                {#if camera.hasStrayed}
+                  <p class="hint bad">{text.strayed}</p>
+                {:else if !camera.isChecked && camera.hasFailed(item.number)}
+                  <p class="hint bad">{text.testFailed(c(item.number))}</p>
+                {:else if !camera.isChecked}
                   <h3>{text.firstTitle}</h3>
                   {#if held.length > 0}
                     <p>{text.firstElsewhere(c(item.number), props(held))}</p>
@@ -488,7 +511,7 @@
                   <p class={["hint", { bad: !nameOk }]} id="name-hint">
                     {nameOk ? text.nameHint : badCharacters ? text.nameBad(badCharacters) : text.nameEmpty}
                   </p>
-                  {#if camera.isUnfinished(item.number)}<p class="hint bad">{text.decideFirst(c(item.number))}</p>{/if}
+                  {#if camera.isUnfinished(item.number)}<p class="hint bad">{decideFirst(item.number)}</p>{/if}
                   {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
                   {#if tooOld}<p class="hint bad">{text.tooOld(t.sims[recipes.settings.sim])}</p>{/if}
                   {#if camera.differsInTint(item.number, recipes.settings)}
@@ -545,6 +568,7 @@
                     <p class={["hint", { bad: !isValid }]} id="rename-hint">
                       {isValid ? text.nameHint : bad ? text.nameBad(bad) : text.nameEmpty}
                     </p>
+                    <p class="hint">{text.putCaution(c(item.number))}</p>
                     <button class="primary" disabled={!isValid || next === item.name}>{text.renameDo}</button>
                     <button class="plain" type="button" onclick={() => stopRenaming()}>{text.renameCancel}</button>
                   </form>
@@ -598,7 +622,9 @@
         {#if camera.backups.length > 0 && !camera.isChecked && !camera.busy}
           <p>
             {canRestore
-              ? text.restoreNeedsTest
+              ? camera.hasStrayed
+                ? text.strayed
+                : text.restoreNeedsTest
               : camera.simulated
                 ? text.restoreNeedsPractice(text.simulate)
                 : text.restoreNeedsCamera}
@@ -652,7 +678,7 @@
                   >
                     {text.restoreFrom(c(at))}
                   </button>
-                  {#if canRestore && camera.isUnfinished(at)}<p>{text.decideFirst(c(at))}</p>{/if}
+                  {#if canRestore && camera.isUnfinished(at)}<p>{decideFirst(at)}</p>{/if}
                   {#if unwritable.length > 0}
                     <p>
                       {unwritable.some((prop) => prop !== "dr")
@@ -660,6 +686,9 @@
                         : text.unwritableDr(c(at))}
                     </p>
                     <button class="plain" onclick={() => camera.takeFrom(backup.id, at)}>{text.take(c(at))}</button>
+                  {/if}
+                  {#if canRestore && camera.isChecked && unwritable.length === 0 && !camera.isUnfinished(at)}
+                    <p>{text.putCaution(c(at))}</p>
                   {/if}
                   {#if canRestore && camera.losesDr(backup, at)}<p>{text.losesDr(c(at))}</p>{/if}
                 </div>
