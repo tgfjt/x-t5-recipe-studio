@@ -145,7 +145,7 @@ const skip = (page) => Object.assign(page, { skipped: true });
 const steps = {
   async はじめて開く(browser) {
     const page = await open(browser, { visited: false, view: "1" });
-    await page.getByText("それぞれのレシピを適用した結果です").waitFor();
+    await page.getByText("各レシピを適用した結果です").waitFor();
     ok((await page.locator(".recipes .recipe").count()) === 15, "レシピが15件並ばない");
     await pause(page, 2500);
     await page.screenshot({ path: `${SHOTS}/first.png` });
@@ -219,7 +219,7 @@ const steps = {
     await page.keyboard.press("Enter");
     ok((await page.locator(".panel .tags").innerText()).includes("夜"), "タグが付かない");
     await page.keyboard.press("Control+s");
-    await page.getByText("「雨の路地」を保存しました").waitFor();
+    await page.getByText("「雨の路地」を新しいレシピとして保存しました").waitFor();
     const strip = page.locator("nav .photo + .name");
     ok((await strip.first().innerText()) === "雨の路地", "レシピの列に並ばない");
     await reload(page);
@@ -449,11 +449,11 @@ const steps = {
       await chooser.setFiles({ name: fileName, mimeType: "application/json", buffer });
     };
     await load(await readFile(path));
-    await page.getByText("ファイルのレシピ15件は、すでに一覧にあります").waitFor();
+    await page.getByText("ファイルのレシピ15件は、すべて一覧にあります").waitFor();
     ok((await cards.count()) === 15, "同じ内容のレシピが増えた");
     data.recipes[0].settings.shadow = 2;
     await load(Buffer.from(JSON.stringify(data)));
-    await page.getByText("すでに一覧にある14件は、追加されていません").waitFor();
+    await page.getByText("すでに一覧にある14件は追加されていません").waitFor();
     ok((await cards.count()) === 16, "読み込んだ分が並ばない");
     await page.locator(".notice .act").click();
     await page.waitForFunction(() => document.querySelectorAll(".recipes .recipe").length === 15);
@@ -486,8 +486,8 @@ const steps = {
     const tag = page.locator(".tag", { hasText: "旅行" });
     await tag.click({ position: { x: 8, y: 10 } });
     ok((await tag.count()) === 1, "タグの文字を押しただけで消える");
-    await page.getByRole("button", { name: "タグ「旅行」を削除" }).click();
-    await page.getByText("タグ「旅行」を削除しました").waitFor();
+    await page.getByRole("button", { name: "タグ「旅行」を外す" }).click();
+    await page.getByText("タグ「旅行」を外しました").waitFor();
     ok((await tag.count()) === 0, "タグが消えない");
     await page.keyboard.press("Control+z");
     await tag.waitFor();
@@ -503,7 +503,7 @@ const steps = {
     ok((await tags.count()) === 8, "8個目のタグを追加すると、ほかのタグが消える");
     await page.screenshot({ path: `${SHOTS}/tags-full.png` });
     // 続けて削除しても、1つずつ元に戻せる
-    for (const name of ["追加7", "追加6"]) await page.getByRole("button", { name: `タグ「${name}」を削除` }).click();
+    for (const name of ["追加7", "追加6"]) await page.getByRole("button", { name: `タグ「${name}」を外す` }).click();
     ok((await tags.count()) === 6, "続けて削除できない");
     await page.keyboard.press("Control+z");
     await page.keyboard.press("Control+z");
@@ -547,9 +547,9 @@ const steps = {
     await view("写真");
     // 前の作業の失敗は、次の作業に残らない
     await page.evaluate(() => (location.hash = "#r=zzzz"));
-    await page.getByText("リンクのレシピを読み込めませんでした").waitFor();
+    await page.getByText("リンクのレシピを開けませんでした").waitFor();
     await page.keyboard.press("2");
-    await page.getByText("リンクのレシピを読み込めませんでした").waitFor({ state: "detached" });
+    await page.getByText("リンクのレシピを開けませんでした").waitFor({ state: "detached" });
     return page;
   },
 
@@ -567,7 +567,7 @@ const steps = {
     ok(!other.url().includes("#"), "リンクが残る");
     await other.context().close();
     const broken = await open(browser, { hash: "#r=zzzz", view: "1" });
-    await broken.getByText("リンクのレシピを読み込めませんでした").waitFor();
+    await broken.getByText("リンクのレシピを開けませんでした").waitFor();
     ok(!broken.url().includes("#"), "壊れたリンクが残る");
     await broken.context().close();
     return page;
@@ -662,7 +662,7 @@ const steps = {
     ok(!(await page.locator(".reduced").isVisible()), "拡大していないのに、縮小した写真だと出る");
     await page.keyboard.press("9");
     await page.locator(".zoom .percent", { hasText: "100%" }).waitFor();
-    await page.getByText("長辺4096pxの縮小版のため、細部は元の写真と異なります").waitFor();
+    await page.getByText("長辺4096pxの縮小版のため、細部は元の写真と違います").waitFor();
     return page;
   },
 
@@ -1366,7 +1366,7 @@ const steps = {
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
     // 元に戻せない登録では、テストも始められない
     await page.locator(".slots li > button").nth(6).click();
-    await page.getByText("C7には、このアプリでは登録できない値があります").waitFor();
+    await page.getByText("C7には、このアプリでは書き込めない値があります").waitFor();
     ok((await page.getByRole("button", { name: "登録テストを実行" }).count()) === 0, "元に戻せない登録でテストできる");
     await page.screenshot({ path: `${SHOTS}/camera-untestable.png` });
     await page.locator(".slots li > button").nth(2).click();
@@ -1399,7 +1399,7 @@ const steps = {
     await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).click();
     await page.getByText("C3を変更前の設定に戻しました").waitFor({ timeout: 20_000 });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT", "登録名が戻らない");
-    ok((await page.getByText("登録先を選択してください").count()) === 0, "終わったのに登録先を選ばせる");
+    ok((await page.getByText("登録するカスタム登録を選択してください").count()) === 0, "終わったのに登録先を選ばせる");
     await page.locator(".slots li > button").nth(2).click();
     await page.getByRole("button", { name: "C3の設定を新しいレシピとして保存" }).click();
     await page.getByText("「PORTRAIT」を新しいレシピとして保存しました").waitFor();
@@ -1415,8 +1415,8 @@ const steps = {
     await page.getByRole("button", { name: "登録名を変更", exact: true }).click();
     await page.getByText("C3の登録名を変更しました").waitFor({ timeout: 20_000 });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT B", "登録名だけを変えられない");
-    await page.getByRole("button", { name: "C3の登録名を元に戻す" }).click();
-    await page.getByText("C3の登録名を元に戻しました").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "C3を変更前の登録名に戻す" }).click();
+    await page.getByText("C3を変更前の登録名に戻しました").waitFor({ timeout: 20_000 });
     // ダイナミックレンジがAUTOなら、その場で変えて登録に進める
     await page.keyboard.press("2");
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
@@ -1458,8 +1458,8 @@ const steps = {
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(saved)),
     });
-    const loaded = page.locator(".backups li", { hasText: "ファイルから読み込み" });
-    await loaded.getByRole("combobox", { name: "戻す登録先" }).selectOption("3");
+    const loaded = page.locator(".backups li", { hasText: "ファイルから読み込んだバックアップ" });
+    await loaded.getByRole("combobox", { name: "設定を戻すカスタム登録" }).selectOption("3");
     await loaded.getByRole("button", { name: "C3をこの設定に戻す" }).click();
     const notRestored = page.getByText("C3をバックアップの設定に戻せません");
     await notRestored.waitFor();
@@ -1474,7 +1474,7 @@ const steps = {
     // バックアップから戻した知らせは、見出しから見える。ボタンは、その復元を取り消すものだと分かる
     const saves = page.locator(".backups li", { hasText: "登録する前" }).last();
     await saves.locator(".which").click();
-    await saves.getByRole("combobox", { name: "戻す登録先" }).selectOption("2");
+    await saves.getByRole("combobox", { name: "設定を戻すカスタム登録" }).selectOption("2");
     // 戻す前に、今の設定とバックアップの設定を、写真で比べられる
     await page.locator(".side", { hasText: "今のC2" }).waitFor();
     await page.locator(".side", { hasText: "バックアップのC2" }).waitFor();
@@ -1482,7 +1482,7 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/camera-backup-pair.png` });
     await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
     // 一覧の下のほうで押しても、書き込み中の案内が見える
-    await page.locator(".panel .status:focus", { hasText: "C2の設定を復元中です" }).waitFor();
+    await page.locator(".panel .status:focus", { hasText: "C2の設定を戻す操作を実行中です" }).waitFor();
     ok(
       await page.locator(".panel .status h3").evaluate((item) => {
         const { left, top, height } = item.getBoundingClientRect();
@@ -1503,15 +1503,15 @@ const steps = {
     );
     await page.screenshot({ path: `${SHOTS}/camera-restored.png` });
     // 画面を閉じている間に終わっても、結果が分かる
-    await page.getByRole("button", { name: "C2の復元を取り消す" }).click();
+    await page.getByRole("button", { name: "C2を戻す操作を取り消す" }).click();
     await page.locator(".panel header .icon").click();
-    await page.locator(".banner", { hasText: "C2の設定を復元中です" }).waitFor();
-    await page.locator(".banner", { hasText: "C2の復元を取り消しました" }).waitFor({ timeout: 20_000 });
+    await page.locator(".banner", { hasText: "C2の設定を戻す操作を実行中です" }).waitFor();
+    await page.locator(".banner", { hasText: "C2を戻す操作を取り消しました" }).waitFor({ timeout: 20_000 });
     await page.screenshot({ path: `${SHOTS}/status-done.png` });
     await page.locator(".banner").getByRole("button", { name: "詳細を表示" }).click();
-    await page.locator(".message h3", { hasText: "C2の復元を取り消しました" }).waitFor();
+    await page.locator(".message h3", { hasText: "C2を戻す操作を取り消しました" }).waitFor();
     // 結果は、下の一覧をどこまで送っても見える
-    const done = page.locator(".message h3", { hasText: "C2の復元を取り消しました" });
+    const done = page.locator(".message h3", { hasText: "C2を戻す操作を取り消しました" });
     await page.locator(".backups h3 button").click();
     await page.locator(".panel .body").evaluate((body) => (body.scrollTop = body.scrollHeight));
     ok(
@@ -1531,7 +1531,7 @@ const steps = {
     await page.locator(".side", { hasText: "今のC2" }).waitFor();
     await page.getByRole("button", { name: "接続を解除" }).click();
     await page.locator(".backups .which").first().click();
-    await page.getByText("このバックアップの設定に戻すには、「練習用カメラで試す」を押して").waitFor();
+    await page.getByText("この設定に戻すには、「練習用カメラで試す」を押して").waitFor();
     return page;
   },
 
@@ -1580,7 +1580,7 @@ const steps = {
     await page.keyboard.press("ArrowRight");
     await page.getByRole("button", { name: "C2に登録" }).click();
     await page.getByText("C2への登録が中断されました").waitFor({ timeout: 20_000 });
-    await page.getByText("X-\u2060T5を接続すると元に戻せます").waitFor();
+    await page.getByText("X-\u2060T5を接続すると、変更前の設定に戻せます").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-interrupted.png` });
     // 開き直しても、カメラの画面を開かなくても、中断したままだと分かる
     const slots = await page.evaluate(() => globalThis.lastDevice.slots);
@@ -1602,7 +1602,7 @@ const steps = {
     await plug(page, { slots: others });
     await connect.click();
     await page.getByText("別のカメラの可能性があります").waitFor({ timeout: 15_000 });
-    await page.getByText("このアプリでは元に戻せなくなります: ダイナミックレンジ").waitFor();
+    await page.getByText("このアプリでは今の値に戻せなくなります: ダイナミックレンジ").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-other.png` });
     await page.getByRole("button", { name: "接続を解除" }).click();
     await plug(page, { slots });
@@ -1619,7 +1619,7 @@ const steps = {
     await page.locator(".slots li > button").nth(4).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "C5に登録" }).click();
     await page.getByText("C5の画質モードが変わりました").waitFor({ timeout: 20_000 });
-    await page.getByText("カメラで、変更前の値（画質モード FINE+RAW）に設定してください。").waitFor();
+    await page.getByText("カメラで変更前の値（画質モード FINE+RAW）に設定してください。").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-quality.png` });
     await page.getByRole("button", { name: "C5を変更前の設定に戻す" }).waitFor();
     // 画面を閉じている間の失敗も、どの画面にいても分かる
@@ -1676,7 +1676,7 @@ const steps = {
     await connect.click();
     await page.locator(".slots li > button").nth(0).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
-    await page.getByText("もう一度試しても受け付けられない場合は、別の登録先で").waitFor({ timeout: 20_000 });
+    await page.getByText("もう一度試しても受け付けられない場合は、別のカスタム登録で").waitFor({ timeout: 20_000 });
     ok(
       (await page.getByText("別のフィルムシミュレーションを選択してください").count()) === 0,
       "テストなのに、レシピを変えるように案内する",
@@ -1936,7 +1936,7 @@ const steps = {
     await page.keyboard.press("ArrowRight");
     await page.locator("footer .plain").focus();
     await page.keyboard.press("Enter");
-    await page.getByText("を保存しました").first().waitFor();
+    await page.getByText("保存しました").first().waitFor();
     await at("footer .plain", "保存したあと");
     await range(page, "color").focus();
     await page.keyboard.press("ArrowRight");
@@ -1993,7 +1993,7 @@ const steps = {
     await pause(page, 300);
     ok((await value(page, "shadow")) === "+0.5", "戻ったときに編集が消えた");
     await page.keyboard.press("Control+s");
-    await page.getByText("として別に保存しました").waitFor();
+    await page.getByText("を新しいレシピとして保存しました").waitFor();
     const saved = await page.evaluate(
       () =>
         new Promise((resolve) => {
