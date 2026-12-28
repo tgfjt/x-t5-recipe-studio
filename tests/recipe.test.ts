@@ -86,7 +86,7 @@ describe("検索", () => {
   });
 });
 
-describe("帯", () => {
+describe("設定ごとの値", () => {
   const keys: Array<RowKey> = [
     "sim",
     "wb",

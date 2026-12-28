@@ -5,8 +5,8 @@
 ## 済んだこと
 
 - サンプル写真20枚、現像エンジン、レシピの編集と管理、カメラ連携、日本語と英語の画面。
+- 2026年12月28日の作り直し（名前、文言、画面）。理由は [DECISIONS.md](DECISIONS.md) にあります。
 - 単体テスト（`pnpm test`）と、Chromiumで画面を操作するテスト（`node tests/walk.mjs`）。
-- 2名のレビュー。4回目で2名とも合格しました（点数、指摘、直した内容はREVIEWS.md）。
 
 ## 次にすること
 
@@ -19,17 +19,17 @@ pnpm install
 pnpm run dev --port 5199 --host 127.0.0.1
 pnpm run check
 pnpm test
-node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、RAFの読みこみも確かめる
+node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、RAFの読み込みも確かめる
 ```
 
 `tests/walk.mjs` は、開発サーバーを先に起動して使います。`node tests/walk.mjs カメラ` のように、項目名の一部で絞れます。
 
 ## ファイルの場所
 
-- `src/recipe/` レシピの型、JSON、リンク、付属レシピ、帯の並び
+- `src/recipe/` レシピの型、JSON、リンク、付属レシピ、設定ごとの値
 - `src/engine/` 現像（WebGL 2のシェーダーと色の表）
-- `src/photo/` 写真とRAFの読みこみ
-- `src/camera/` USBの通信、書きこみの制限、模擬カメラ
+- `src/photo/` 写真とRAFの読み込み
+- `src/camera/` USBの通信、書き込みの制限、模擬カメラ
 - `src/store/` 画面が使う状態と保存
 - `src/ui/` 画面
 - `src/text/` 日本語と英語の文言
