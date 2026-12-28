@@ -25,7 +25,7 @@
       {t.photo.add}
     </button>
   </div>
-  <div class="scroll">
+  <div class="scroll" {@attach ui.keepPlace("photos", () => photos.current.id)}>
     <ul>
       {#each photos.all as entry (entry.id)}
         {const name = $derived(photos.nameOf(entry))}
@@ -70,7 +70,8 @@
     gap: 14px;
     align-items: center;
     min-height: 34px;
-    padding: 4px 28px 14px;
+    flex-wrap: wrap;
+    padding: 4px 24px 14px;
   }
   h2 {
     flex: 1;
@@ -81,7 +82,7 @@
     font-size: 12px;
   }
   .scroll {
-    padding: 4px 28px 24px;
+    padding: 4px 24px 24px;
     overflow-y: auto;
   }
   ul {
@@ -117,5 +118,10 @@
     top: 6px;
     right: 6px;
     background: var(--paper);
+  }
+  @media (width < 960px) {
+    .scroll {
+      overflow: visible;
+    }
   }
 </style>

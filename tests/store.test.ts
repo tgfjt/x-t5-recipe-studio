@@ -9,6 +9,8 @@ import type { SimulatorOptions } from "../src/camera/simulator.ts";
 import { camera, suggestCameraName } from "../src/store/camera.svelte.ts";
 import { parseRecipeFile, writeRecipeFile } from "../src/recipe/recipe.ts";
 
+const { locks } = navigator;
+
 const mine = () => recipes.all.filter(({ builtIn }) => !builtIn);
 
 beforeEach(async () => {
@@ -281,7 +283,7 @@ describe("レシピの管理", () => {
 /** 実機と同じ道を通すため、模擬カメラを WebUSB の端末として選ばせる */
 function plug(options: SimulatorOptions = {}): CameraSimulator {
   const device = new CameraSimulator(options);
-  vi.stubGlobal("navigator", { usb: { requestDevice: async () => device, addEventListener: () => undefined } });
+  vi.stubGlobal("navigator", { locks, usb: { requestDevice: async () => device, addEventListener: () => undefined } });
   return device;
 }
 
@@ -348,6 +350,45 @@ describe("カメラへの転送", () => {
       ...Array.from({ length: 6 }, () => false),
       true,
     ]);
+    await camera.disconnect();
+  });
+
+  it("ほかのタブが書いている間は中断と言わず、戻すためのバックアップを消させない", { timeout: 20_000 }, async () => {
+    const backup = { id: "busy", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const writing = navigator.locks.request("test-strip.writing", async () => promise);
+    await db.begin(backup, 2);
+    await camera.refresh();
+    expect(camera.pending).toEqual([]);
+    expect(camera.isNeeded(backup)).toBe(true);
+    await camera.removeBackup(backup);
+    expect(await db.discardBackup("busy")).toBe(false);
+    expect((await db.all("backups")).map(({ id }) => id)).toContain("busy");
+    // 書いていたタブが終われば、残ったしるしを中断として出す
+    resolve();
+    await writing;
+    await vi.waitFor(() => expect(camera.pending).toMatchObject([{ slot: 2, backupId: "busy" }]));
+    await camera.ignorePending(2);
+    expect(await db.discardBackup("busy")).toBe(true);
+  });
+
+  it("一覧を読んだあとに必要になったバックアップも、消さない", async () => {
+    const backup = { id: "late", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    await db.put("backups", backup);
+    await camera.refresh();
+    expect(camera.isNeeded(backup)).toBe(false);
+    await db.put("pending", { id: "C2", slot: 2, backupId: "late" });
+    await camera.removeBackup(backup);
+    expect((await db.all("backups")).map(({ id }) => id)).toContain("late");
+    expect(notices.current?.kind).toBe("problem");
+    await camera.ignorePending(2);
+  });
+
+  it("ダイナミックレンジがAUTOのレシピは、値を抜いて書いたりしない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    await camera.put(2, "AUTO", { ...DEFAULTS, dr: "auto" }, "テスト");
+    expect(device.writes).toEqual([]);
     await camera.disconnect();
   });
 

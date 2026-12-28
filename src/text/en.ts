@@ -259,9 +259,9 @@ export const en: Text = {
     drAuto:
       "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Choose 100%, 200% or 400% in the recipe.",
     drLocked: (slot) =>
-      `Dynamic Range in ${slot} is AUTO. Overwriting it cannot be undone. Set it to 100%, 200% or 400% on the camera, then reconnect.`,
+      `Dynamic Range in ${slot} is AUTO, so its original settings could not be restored after writing. Set it to 100%, 200% or 400% on the camera, then reconnect.`,
     locked: (slot, names) =>
-      `${slot} holds values this app cannot write back (${names}). Overwriting them cannot be undone. Save ${slot} again on the camera, then reconnect.`,
+      `${slot} holds values this app cannot write back (${names}), so its original settings could not be restored after writing. Save ${slot} again on the camera, then reconnect.`,
     cannotPut: (slot) => `Cannot write to ${slot}`,
     unwritableValues: (names) => `This app cannot write the ${names} value in the backup. Set it on the camera.`,
     notRestored: (slot) => `${slot} was not restored`,
@@ -276,7 +276,7 @@ export const en: Text = {
     firstBody: (slot) =>
       `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
     firstCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, Image Quality may change. In that case, run the test on one you have saved before.`,
+      `If you have never saved settings to ${slot} on the camera, the test may change its Image Quality. In that case, run the test on a custom setting you have saved before.`,
     firstDo: "Run write test",
     firstDone: "The write test succeeded",
     writing: {
@@ -292,6 +292,8 @@ export const en: Text = {
     written: (slot, recipe) => `Wrote “${recipe}” to ${slot}`,
     writtenBody: "The values were read back from the camera and match. The other six settings are unchanged.",
     restoredBody: "The settings read back from the camera match the backup.",
+    restoredExceptDr:
+      "The settings read back from the camera match the backup. Dynamic Range cannot be read while D Range Priority is on, so it may differ from its original value. Check it on the camera.",
     renamedBody: "Nothing but the name has changed.",
     renamed: (slot) => `Renamed ${slot}`,
     undone: {
@@ -324,6 +326,8 @@ export const en: Text = {
     restoreNow: "Use the button below to restore them.",
     restoreLater: "Connect the X-\u2060T5 to restore them.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the backup from ${when}.`,
+    pendingLost: (slot) =>
+      `${slot} may be partly changed. The backup made before writing is missing, so this app cannot restore it. Check ${slot} on the camera.`,
     pendingTitles: {
       mismatch: (slot) => `${slot} does not match what was written`,
       other: (slot) => `${slot} was changed unintentionally`,
@@ -353,7 +357,8 @@ export const en: Text = {
     removeBackup: "Delete",
     backupRemoved: "Deleted one backup",
     loadBackup: "Open a file",
-    badBackup: "This file is not an X-\u2060T5 Recipe Studio backup.",
+    badBackup: (file) => `“${file}” could not be opened. Choose a backup saved from X-\u2060T5 Recipe Studio.`,
+    backupInUse: "This backup cannot be deleted until writing to the camera finishes.",
     otherModel: (model) => `This backup belongs to another model (${model}), so it cannot go to the X-\u2060T5.`,
     restoreSlot: "Custom setting to restore",
     restoreNeedsCamera: "To restore settings to the camera, connect the X-\u2060T5.",

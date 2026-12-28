@@ -163,6 +163,23 @@ export const db = {
     });
     return next;
   },
+  /** バックアップを消す。途中で止まった登録や、ほかのタブが今書いている登録を戻すのに要るものは、消さずに false を返す */
+  async discardBackup(id: string): Promise<boolean> {
+    const database = await open();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(["backups", "pending"], "readwrite", { durability: "strict" });
+      const marks = transaction.objectStore("pending").getAll() as IDBRequest<Array<PendingWrite>>;
+      marks.addEventListener("success", () => {
+        const isFree = marks.result.every(({ backupId }) => backupId !== id);
+        if (isFree) {
+          transaction.objectStore("backups").delete(id);
+        }
+        transaction.addEventListener("complete", () => resolve(isFree));
+      });
+      transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("indexedDB: aborted")));
+      transaction.addEventListener("error", () => reject(transaction.error ?? new Error("indexedDB")));
+    });
+  },
   /**
    * カメラに書きはじめるしるしを、書く前の内容といっしょに残す。
    * 前の書きこみが止まったままなら、そのときのしるしを変えずに返す

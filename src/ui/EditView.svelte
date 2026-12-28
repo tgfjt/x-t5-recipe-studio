@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { Film } from "../engine/film.ts";
   import type { RowKey } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
@@ -15,6 +16,8 @@
   const t = $derived(i18n.t);
   /** 値をすべては並べない設定。何を省いたかを添える */
   const hasNote = (key: RowKey): key is keyof typeof t.values.notes => key in t.values.notes;
+  // 狭い画面ではページ全体が動くので、前の画面の位置を引きつがない
+  onMount(() => (document.documentElement.scrollTop = 0));
   let stage: Stage | undefined = $state();
   let view = $state.raw<{ percent: number | null; zoomed: boolean }>({ percent: null, zoomed: false });
 
@@ -161,6 +164,15 @@
     }
     .versus span {
       display: none;
+    }
+  }
+  @media (width < 960px) {
+    .edit {
+      grid-template: max(520px, 80dvh) auto / minmax(0, 1fr);
+    }
+    .edit > :global(.panel) {
+      border-top: 1px solid var(--line);
+      border-left: 0;
     }
   }
   .only {

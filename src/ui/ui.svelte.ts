@@ -1,4 +1,6 @@
-import { tick } from "svelte";
+import { tick, untrack } from "svelte";
+import type { Attachment } from "svelte/attachments";
+import { notices } from "../store/notice.svelte.ts";
 import type { Finished } from "../engine/developer.ts";
 import { NEEDS_CLOSE_UP } from "../engine/look.ts";
 import { matches } from "../recipe/recipe.ts";
@@ -49,8 +51,17 @@ function searchNames(recipe: Recipe): Array<string> {
   ];
 }
 
+/** ブラウザの履歴に残した画面 */
+const viewIn = (state: unknown): View | null => {
+  const view = state && typeof state === "object" && "view" in state ? state.view : null;
+  return view === "recipes" || view === "edit" || view === "photos" ? view : null;
+};
+
 class Ui {
-  view: View = $state("recipes");
+  /** 読みこみ直しても、同じ画面を開く */
+  view: View = $state(viewIn(globalThis.history?.state) ?? "recipes");
+  /** 一覧ごとの、最後に見ていた位置と、そのとき選んでいたもの */
+  readonly #places = new Map<View, { top: number; chosen: string | null }>();
   /** 初めて開いたときだけ、最初の画面に使い方を 1 行出す。レシピを 1 つ開いたら終わり */
   welcome: boolean = $state(remembered(VISITED) === null);
   panel: "recipe" | "camera" = $state("recipe");
@@ -135,7 +146,11 @@ class Ui {
   });
 
   show(view: View): void {
-    this.view = view;
+    if (view !== this.view) {
+      notices.moveOn();
+      history.pushState({ view }, "");
+      this.view = view;
+    }
     this.onlyPhoto = false;
     this.choosing = null;
   }
@@ -145,6 +160,32 @@ class Ui {
     remember(VISITED, "1");
     recipes.select(recipe);
     this.openEdit();
+  }
+
+  /** ブラウザの「戻る」と「進む」。キーボードで操作しているときは、選んでいたものにフォーカスを置く */
+  back(state: unknown): void {
+    this.view = viewIn(state) ?? "recipes";
+    this.onlyPhoto = false;
+    this.choosing = null;
+    if (this.byKeyboard) {
+      void tick().then(() => document.querySelector<HTMLElement>("main > section [aria-current=true]")?.focus());
+    }
+  }
+
+  /** 一覧に戻ったとき、離れたときと同じ位置を出す。その間に別のものを選んでいたら、それが見える位置にする */
+  keepPlace(view: View, chosen: () => string | null): Attachment<HTMLElement> {
+    return (list) => {
+      const scroller = () => (getComputedStyle(list).overflowY === "visible" ? document.documentElement : list);
+      const place = this.#places.get(view);
+      scroller().scrollTop = place?.top ?? 0;
+      if (place && place.chosen !== untrack(chosen)) {
+        list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+      }
+      const keep = () => this.#places.set(view, { top: scroller().scrollTop, chosen: untrack(chosen) });
+      keep();
+      addEventListener("scroll", keep, { capture: true, passive: true });
+      return () => removeEventListener("scroll", keep, { capture: true });
+    };
   }
 
   /** 一覧から選ぶと、押したボタンが画面ごと消える。キーボードの操作を、下の列の同じレシピへ移す */
@@ -169,7 +210,7 @@ class Ui {
       this.endChoosing();
       return;
     }
-    this.view = "edit";
+    this.show("edit");
     this.panel = "recipe";
     this.compare = false;
     this.choosing = key;

@@ -316,9 +316,9 @@ export const ja = {
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
     drLocked: (slot: string) =>
-      `カメラの${slot}はダイナミックレンジがAUTOのため、上書きすると元に戻せません。カメラで100%、200%、400%のどれかに変更し、接続し直してください。`,
+      `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更し、接続し直してください。`,
     locked: (slot: string, names: string) =>
-      `カメラの${slot}に、上書きすると元に戻せない設定があります（${names}）。カメラで${slot}を登録し直してから、接続し直してください。`,
+      `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラで${slot}を登録し直してから、接続し直してください。`,
     cannotPut: (slot: string) => `${slot}に登録できません`,
     unwritableValues: (names: string) =>
       `バックアップの${names}は、このアプリでは登録できない値です。カメラで設定してください。`,
@@ -334,7 +334,7 @@ export const ja = {
     firstBody: (slot: string) =>
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
     firstCaution: (slot: string) =>
-      `カメラで${slot}に設定を保存したことがない場合は、画質モードが変わる可能性があります。保存したことのある登録先でテストしてください。`,
+      `カメラで${slot}に設定を保存したことがない場合は、テストで画質モードが変わる可能性があります。その場合は、設定を保存したことのある別の登録先でテストしてください。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました",
     writing: {
@@ -351,6 +351,8 @@ export const ja = {
     writtenBody:
       "カメラから読み取った設定は、登録した内容と一致しています。ほかの6つのカスタム登録は変更されていません。",
     restoredBody: "カメラから読み取った設定は、バックアップの内容と一致しています。",
+    restoredExceptDr:
+      "カメラから読み取った設定は、バックアップの内容と一致しています。ダイナミックレンジは、Dレンジ優先が有効な間は読み取れません。元の値と違う可能性があるので、カメラで確認してください。",
     renamedBody: "登録名のほかに、変更された設定はありません。",
     renamed: (slot: string) => `${slot}の登録名を変更しました`,
     undone: {
@@ -383,6 +385,8 @@ export const ja = {
     restoreNow: "下のボタンで元に戻せます。",
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
+    pendingLost: (slot: string) =>
+      `${slot}の設定は、一部だけが変わっている可能性があります。変更前のバックアップが見つからないため、このアプリでは元に戻せません。カメラで${slot}の設定を確認してください。`,
     pendingTitles: {
       mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
       other: (slot: string) => `${slot}の設定が意図せず変わったままです`,
@@ -411,7 +415,9 @@ export const ja = {
     removeBackup: "削除",
     backupRemoved: "バックアップを1つ削除しました",
     loadBackup: "ファイルから読み込む",
-    badBackup: "X-\u2060T5 Recipe Studioのバックアップではないファイルです。",
+    badBackup: (file: string) =>
+      `「${file}」を読み込めません。X-\u2060T5 Recipe Studioで保存したバックアップを選択してください。`,
+    backupInUse: "カメラへの登録が終わるまで、このバックアップは削除できません。",
     otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
     restoreSlot: "戻す登録先",
     restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",

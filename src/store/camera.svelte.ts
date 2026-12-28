@@ -92,8 +92,11 @@ class CameraStore {
   readonly backups: Array<StoredBackup> = $derived(this.simulated ? this.#rehearsed : this.#kept);
   #unfinished: Array<PendingWrite> = $state.raw([]);
   #rehearsedUnfinished: Array<PendingWrite> = $state.raw([]);
-  /** 途中で止まったままの登録 */
-  readonly pending: Array<PendingWrite> = $derived(this.simulated ? this.#rehearsedUnfinished : this.#unfinished);
+  /** ほかのタブが今、カメラに書いている */
+  #isElsewhere: boolean = $state(false);
+  readonly #marks: Array<PendingWrite> = $derived(this.simulated ? this.#rehearsedUnfinished : this.#unfinished);
+  /** 途中で止まったままの登録。ほかのタブが書いている間は、止まったのか進行中か分からないので出さない */
+  readonly pending: Array<PendingWrite> = $derived(this.#isElsewhere && !this.simulated ? [] : this.#marks);
   #checked: Array<string> = $state([]);
   readonly isChecked: boolean = $derived(this.info !== null && this.#checked.includes(this.#identity()));
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
@@ -125,12 +128,11 @@ class CameraStore {
     const [backups, pending, checked] = await Promise.all([db.all("backups"), db.all("pending"), db.all("checked")]);
     this.#kept = backups.toSorted((a, b) => b.takenAt - a.takenAt);
     const held = (await navigator.locks?.query())?.held ?? [];
-    if (held.some(({ name }) => name === WRITING)) {
-      // ほかのタブが書いている最中。終わるのを待って、読みなおす
-      this.#unfinished = [];
+    this.#unfinished = pending;
+    this.#isElsewhere = held.some(({ name }) => name === WRITING);
+    if (this.#isElsewhere) {
+      // 終わるのを待って、読みなおす
       void navigator.locks.request(WRITING, { mode: "shared" }, () => undefined).then(async () => this.refresh());
-    } else {
-      this.#unfinished = pending;
     }
     this.#checked = checked.map(({ id }) => id);
   }
@@ -387,7 +389,8 @@ class CameraStore {
 
   /** recipe は、画面に出すレシピの名前 */
   async put(number: number, name: string, settings: Settings, recipe: string): Promise<void> {
-    if (!this.isChecked) {
+    // ダイナミックレンジの AUTO は書けない。黙って抜かずに止める
+    if (!this.isChecked || (settings.dr === "auto" && settings.priority === "off")) {
       return;
     }
     await this.#write({ number, name, values: encodeSettings(settings) }, "written", { recipe });
@@ -431,6 +434,12 @@ class CameraStore {
     return saved ? unrestorable(saved.values) : [];
   }
 
+  /** Dレンジ優先が有効な登録のバックアップには、ダイナミックレンジの値が入っていない */
+  hidesDr(backupId: string, number: number): boolean {
+    const saved = this.backups.find(({ id }) => id === backupId)?.slots.find((slot) => slot.number === number);
+    return saved ? decodeSettings(saved.values, DEFAULTS).settings.priority !== "off" : false;
+  }
+
   /** 接続する前に起きたこと。別のカメラをつないだ見こみがある */
   isEarlier(backupId: string): boolean {
     return (this.backups.find(({ id }) => id === backupId)?.takenAt ?? 0) < this.#connectedAt;
@@ -457,7 +466,7 @@ class CameraStore {
 
   /** 書きかけの登録を戻すためのものは消さない */
   isNeeded({ id }: StoredBackup): boolean {
-    return this.pending.some(({ backupId }) => backupId === id);
+    return this.#marks.some(({ backupId }) => backupId === id);
   }
 
   async removeBackup(backup: StoredBackup): Promise<void> {
@@ -480,7 +489,12 @@ class CameraStore {
       if (simulated) {
         this.#rehearsed = drop(this.#rehearsed);
       } else {
-        await db.remove("backups", backup.id);
+        if (!(await db.discardBackup(backup.id))) {
+          // 一覧を読んだあとに、ほかのタブが書きはじめた
+          notices.show(t.camera.backupInUse, { kind: "problem" });
+          await this.#recall();
+          return;
+        }
         this.#kept = drop(this.#kept);
       }
     } catch {
@@ -518,7 +532,7 @@ class CameraStore {
       await db.put("backups", backup);
       this.#kept = [backup, ...this.#kept];
     } catch (error) {
-      const text = error instanceof BackupFileError ? t.camera.badBackup : t.library.storageFailed;
+      const text = error instanceof BackupFileError ? t.camera.badBackup(file.name) : t.library.storageFailed;
       notices.show(text, { kind: "problem" });
     }
   }

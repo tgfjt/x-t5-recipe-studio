@@ -396,7 +396,7 @@
     </p>
     <p
       class="side"
-      style:right="{room.width - frame.x - frame.width + 10}px"
+      style:right="{Math.max(room.width - frame.x - frame.width + 10, ui.onlyPhoto && frame.y < 48 ? 58 : 0)}px"
       style:top="{frame.y + 10}px"
       style:max-width="{frame.x + frame.width - line - 24}px"
     >

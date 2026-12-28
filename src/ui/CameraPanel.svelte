@@ -173,7 +173,11 @@
           {:else if result.kind === "renamed"}
             <p>{text.renamedBody}</p>
           {:else if result.kind === "restored"}
-            <p>{text.restoredBody}</p>
+            <p>
+              {result.undone !== "name" && camera.hidesDr(result.backupId, result.slot)
+                ? text.restoredExceptDr
+                : text.restoredBody}
+            </p>
           {:else if result.kind === "mismatch"}
             {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
             {const source = $derived(camera.backups.find(({ id }) => id === result.backupId))}
@@ -248,6 +252,8 @@
               i18n.date(saved.takenAt),
             )}
           </p>
+        {:else}
+          <p>{text.pendingLost(c(number))}</p>
         {/if}
         {#if canRestore && camera.looksDifferent(backupId, number)}<p>{text.otherCamera}</p>{/if}
         {#if saved && canRestore}
@@ -357,7 +363,9 @@
                   {#if tintDiffers(item)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
                   {/if}
-                  {#if item.settings.priority !== "off"}<p class="hint">{text.hiddenDr(c(item.number))}</p>{/if}
+                  {#if item.settings.priority !== "off" && recipes.settings.priority === "off"}
+                    <p class="hint">{text.hiddenDr(c(item.number))}</p>
+                  {/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
                   <button
                     class={strength}
@@ -424,7 +432,7 @@
           {#each camera.backups as backup (backup.id)}
             <li>
               <p>
-                <time>{i18n.date(backup.takenAt)}</time>
+                <time id="taken-{backup.id}">{i18n.date(backup.takenAt)}</time>
                 {#if backup.reason}
                   {const { kind, slot: at, name: next, half } = $derived(backup.reason)}
                   <span>{text.backupReasons[kind](c(at), next || text.noName)}</span>
@@ -453,6 +461,7 @@
                 </select>
                 <button
                   class="plain"
+                  aria-describedby="taken-{backup.id}"
                   disabled={!canRestore || !camera.isChecked || unwritable.length > 0}
                   onclick={() => camera.restore(at, backup.id)}
                 >

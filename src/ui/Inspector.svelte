@@ -583,12 +583,12 @@
   input[type="range"] {
     flex: none;
     margin-left: 8px;
-    width: 124px;
+    width: 114px;
     height: 24px;
     appearance: none;
     /* 0 の位置に短い目盛りを置く。つまみの幅のぶん、両端は内側になる */
     background:
-      linear-gradient(var(--track), var(--track)) calc(7.5px + var(--zero, -99%) * 0.878) 50% / 1px 9px no-repeat,
+      linear-gradient(var(--track), var(--track)) calc(7.5px + var(--zero, -99%) * 0.867) 50% / 1px 9px no-repeat,
       linear-gradient(var(--track), var(--track)) 0 50% / 100% 2px no-repeat;
     cursor: pointer;
   }

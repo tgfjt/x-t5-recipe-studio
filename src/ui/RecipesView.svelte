@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { photos } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
@@ -76,6 +77,7 @@
         onclick={() => {
           recipes.create();
           ui.show("edit");
+          void tick().then(() => document.querySelector<HTMLInputElement>(".panel input.name")?.select());
         }}
       >
         {t.recipe.create}
@@ -87,7 +89,7 @@
   <p class="visually-hidden" role="status">
     {ui.shown.length === 0 ? empty[0] : t.library.count(ui.shown.length)}
   </p>
-  <div class="scroll">
+  <div class="scroll" {@attach ui.keepPlace("recipes", () => recipes.draft.source)}>
     {#if ui.welcome && ui.shown.length > 0}<p class="hint">{t.hint}</p>{/if}
     <ul style:--ratio={ratio}>
       {#each ui.shown as recipe (recipe.id)}
@@ -136,7 +138,7 @@
     flex-wrap: wrap;
     gap: 10px 12px;
     align-items: center;
-    padding: 4px 28px 12px;
+    padding: 4px 24px 12px;
   }
   .menu {
     anchor-name: --files-menu;
@@ -172,7 +174,7 @@
   .scroll {
     flex: 1;
     min-height: 0;
-    padding: 6px 28px 32px;
+    padding: 6px 24px 32px;
     overflow-y: auto;
   }
   .hint {
@@ -238,10 +240,11 @@
   @media (width < 1120px) {
     .tools {
       gap: 8px;
-      padding-inline: 24px;
     }
+  }
+  @media (width < 960px) {
     .scroll {
-      padding-inline: 24px;
+      overflow: visible;
     }
   }
   @media (width < 1040px) {

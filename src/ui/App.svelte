@@ -62,7 +62,7 @@
       return;
     }
     const shared = fromHash(location.hash);
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState({ view: ui.view }, "", location.pathname + location.search);
     if (!shared) {
       notices.show(t.recipe.badLink, { kind: "problem" });
       return;
@@ -227,6 +227,7 @@
   onkeydown={keydown}
   onkeyup={(event) => event.key === " " && (ui.peek = false)}
   onblur={() => (ui.peek = false)}
+  onpopstate={({ state }) => isRecipeLink(location.hash) || ui.back(state)}
   onhashchange={receive}
   onstorage={({ key }) => isEditKey(key) && recipes.reloadEdits()}
   ondragover={(event) => {
@@ -340,6 +341,23 @@
   }
   .narrow {
     display: none;
+  }
+  /* 狭い画面や、ページを拡大したとき。横にはみ出さないように折り返し、縦に送って見る */
+  @media (width < 960px) {
+    main:not(.fatal) {
+      grid-template-rows: auto auto auto;
+      align-content: start;
+      min-width: 0;
+      height: auto;
+      min-height: 100dvh;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      justify-content: space-between;
+      padding-block: 10px;
+    }
   }
   @media (width < 1120px) {
     .wide {

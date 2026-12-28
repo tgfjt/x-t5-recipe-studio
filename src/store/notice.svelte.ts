@@ -43,7 +43,14 @@ class Notices {
 
   /** レシピを編集したとき */
   edited(): void {
-    if (this.current?.untilEdit) {
+    if (this.current?.untilEdit || this.current?.kind === "problem") {
+      this.close();
+    }
+  }
+
+  /** 別の作業を始めたとき。前の作業の失敗を残さない */
+  moveOn(): void {
+    if (this.current?.kind === "problem") {
       this.close();
     }
   }

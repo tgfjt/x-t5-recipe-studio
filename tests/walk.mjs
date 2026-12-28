@@ -391,6 +391,42 @@ const steps = {
     return page;
   },
 
+  async 戻る操作(browser) {
+    const page = await open(browser, { view: "1" });
+    const view = async (text) =>
+      page.locator("nav.segments button[aria-current=true]", { hasText: text }).waitFor({ timeout: 5000 });
+    const list = page.locator(".recipes .scroll");
+    await list.evaluate((node) => (node.scrollTop = 600));
+    await pause(page, 200);
+    const top = await list.evaluate((node) => node.scrollTop);
+    await page.locator(".recipes .recipe").nth(9).click();
+    await view("編集");
+    await page.goBack();
+    await view("レシピ");
+    ok((await list.evaluate((node) => node.scrollTop)) === top, "一覧の位置が戻らない");
+    await page.goForward();
+    await view("編集");
+    // 別のレシピへ移ってから戻ると、そのレシピが見える
+    for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("1");
+    await view("レシピ");
+    await pause(page, 200);
+    const isSeen = await page.locator('.recipes .recipe[aria-current="true"]').evaluate((node) => {
+      const { top: from, bottom } = node.getBoundingClientRect();
+      return from >= 0 && bottom <= innerHeight;
+    });
+    ok(isSeen, "選んでいるレシピが見えない");
+    await page.keyboard.press("3");
+    await page.reload();
+    await view("写真");
+    // 前の作業の失敗は、次の作業に残らない
+    await page.evaluate(() => (location.hash = "#r=zzzz"));
+    await page.getByText("リンクのレシピを読み込めませんでした").waitFor();
+    await page.keyboard.press("2");
+    await page.getByText("リンクのレシピを読み込めませんでした").waitFor({ state: "detached" });
+    return page;
+  },
+
   async リンク(browser) {
     const page = await open(browser);
     await page.keyboard.press("ArrowRight");
@@ -404,7 +440,7 @@ const steps = {
     ok((await name(other)) === recipe && (await value(other, "sim")) === sim, "リンクで開けない");
     ok(!other.url().includes("#"), "リンクが残る");
     await other.context().close();
-    const broken = await open(browser, { hash: "#r=zzzz" });
+    const broken = await open(browser, { hash: "#r=zzzz", view: "1" });
     await broken.getByText("リンクのレシピを読み込めませんでした").waitFor();
     ok(!broken.url().includes("#"), "壊れたリンクが残る");
     await broken.context().close();
@@ -1124,6 +1160,7 @@ const steps = {
     for (const lang of ["ja-JP", "en-US"]) {
       const page = await open(browser, { lang });
       for (const [width, height] of [
+        [720, 450],
         [960, 640],
         [1024, 700],
         [1280, 720],
@@ -1168,6 +1205,8 @@ const steps = {
               }
               return found;
             });
+            const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            ok(wide <= 0, `${lang} ${width}px ${view} ${mode}: 横に${wide}pxはみ出す`);
             ok(over.length === 0, `${lang} ${width}px ${view} ${mode}: ${over.join(" / ")}`);
             await page.screenshot({ path: `${SHOTS}/size-${lang}-${width}-${view}-${mode}.png` });
             if (mode === "カメラ") await cameraTab(page).click();

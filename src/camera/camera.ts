@@ -12,7 +12,7 @@ import {
   unrestorable,
 } from "./properties.ts";
 import type { Difference, SettingProp, Slot, SlotProp, SlotValues } from "./properties.ts";
-import { BUSY, OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
+import { DEVICE_BUSY, OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
 import { CameraError } from "./usb.ts";
 import type { Transport } from "./usb.ts";
 
@@ -126,7 +126,7 @@ export class Camera {
   async #set(prop: number, data: Uint8Array): Promise<void> {
     let { code } = await this.#transport.request(OP.setProperty, [prop], data);
     // 処理中と返されたら、まだ何も書かれていないので、少し待って送りなおす
-    for (let tries = 0; code === BUSY && tries < 5; tries++) {
+    for (let tries = 0; code === DEVICE_BUSY && tries < 5; tries++) {
       await wait(this.#pace.select);
       ({ code } = await this.#transport.request(OP.setProperty, [prop], data));
     }

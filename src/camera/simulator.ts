@@ -3,7 +3,7 @@ import type { SettingProp, Slot, SlotValues } from "./properties.ts";
 import {
   CONTAINER,
   HEADER,
-  BUSY,
+  DEVICE_BUSY,
   OK,
   OP,
   SESSION_ALREADY_OPEN,
@@ -415,7 +415,7 @@ export class CameraSimulator implements UsbDevice {
       this.unplug();
     }
     if (this.writes.length === this.#options.busyAt) {
-      return BUSY;
+      return DEVICE_BUSY;
     }
     const slot = this.slots[this.cursor - 1];
     if (!slot) {
