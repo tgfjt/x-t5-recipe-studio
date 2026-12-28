@@ -104,10 +104,14 @@
           <button
             class="recipe"
             aria-current={!ui.welcome && recipe.id === recipes.draft.source}
+            title={name + mark}
             onclick={() => ui.edit(recipe)}
           >
-            <span class="photo frame"><Thumb entry={photos.current} {settings} /></span>
-            <span class="name">{name}{mark}</span>
+            <span class="photo frame">
+              <Thumb entry={photos.current} {settings} />
+              {#if mark}<span class="mark" aria-hidden="true">{mark.replace(/[（）()]/g, "").trim()}</span>{/if}
+            </span>
+            <span class="name">{name}<span class="visually-hidden">{mark}</span></span>
             <span class="sim">{t.sims[settings.sim]}</span>
           </button>
           {#if !recipes.unsaved.includes(recipe)}
@@ -212,6 +216,7 @@
     line-height: 1.6;
   }
   .photo {
+    position: relative;
     aspect-ratio: var(--ratio);
     margin: 0 -34px 7px 0;
   }
@@ -227,11 +232,19 @@
     outline: none;
   }
   .name {
+    display: -webkit-box;
     overflow: hidden;
     font-size: 14px;
     font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+  }
+  .mark {
+    bottom: 6px;
+    left: 6px;
+    font-size: 12px;
+    line-height: 20px;
   }
   .sim {
     overflow: hidden;

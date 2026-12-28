@@ -180,6 +180,18 @@ export class Stage {
     this.#settle();
   }
 
+  /** ボタンやキーでの拡大と縮小。100% をまたぐときは、そこで止める */
+  step(factor: number): void {
+    const actual = this.#actual();
+    const before = this.#zoom.target;
+    const after = before + Math.log(factor);
+    if (actual > 0 && (before - actual) * (after - actual) < -1e-6) {
+      this.actual();
+    } else {
+      this.zoomBy(factor);
+    }
+  }
+
   /** 位置 (x, y) の下にある絵柄を動かさずに拡大する */
   zoomBy(factor: number, x = this.#width / 2, y = this.#height / 2, direct = false): void {
     const photo = this.#photo;

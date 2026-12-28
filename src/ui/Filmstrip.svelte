@@ -94,20 +94,10 @@
   }
   /* 長い名前でも切れないように、写真に重ねる */
   .mark {
-    display: block;
-    position: absolute;
     top: 53px;
     left: 3px;
-    padding: 0 4px;
-    color: #fff;
     font-size: 11px;
     line-height: 16px;
-    white-space: nowrap;
-    background: rgb(0 0 0 / 72%);
-    border-radius: 3px;
-  }
-  .mark::first-letter {
-    text-transform: uppercase;
   }
   button[aria-current="true"] .name {
     color: var(--ink);

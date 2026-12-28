@@ -207,7 +207,9 @@
                 >
                   {text.restore(c(item.slot))}
                 </button>
-                <button class="plain" onclick={() => camera.ignorePending(item.slot)}>{text.ignore}</button>
+                <button class="plain" onclick={() => camera.ignorePending(item.slot)}>
+                  {text.ignore(c(item.slot))}
+                </button>
               {/each}
             {/if}
           {:else if result.kind === "interrupted"}
@@ -261,7 +263,7 @@
             {/if}
             {#if camera.isUnfinished(number)}
               <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>
-                {text.ignore}
+                {text.ignore(at)}
               </button>
             {/if}
           {/if}
@@ -299,7 +301,9 @@
             {text.restore(c(number))}
           </button>
         {/if}
-        <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>{text.ignore}</button>
+        <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>
+          {text.ignore(c(number))}
+        </button>
       </div>
     {/each}
 
@@ -335,7 +339,7 @@
       {#if phase === "writing"}
         <div class="status" role="status" tabindex="-1">
           {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
-          <p>{text.keepCable}</p>
+          {#if !camera.simulated}<p>{text.keepCable}</p>{/if}
           <p class="quiet">{stepText}</p>
         </div>
         {@render meter(progress.done, progress.total)}

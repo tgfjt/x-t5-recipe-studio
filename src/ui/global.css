@@ -202,6 +202,19 @@ input[type="search"]::-webkit-search-cancel-button {
 .quiet {
   color: var(--quiet);
 }
+/* 写真に重ねる「変更あり」と「未保存」 */
+.mark {
+  position: absolute;
+  display: block;
+  padding: 0 5px;
+  color: #fff;
+  white-space: nowrap;
+  background: rgb(0 0 0 / 72%);
+  border-radius: 3px;
+}
+.mark::first-letter {
+  text-transform: uppercase;
+}
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -237,6 +250,10 @@ input[type="search"]::-webkit-search-cancel-button {
   width: 100%;
   padding: 6px 12px;
   border-radius: 6px;
+}
+.actions p {
+  max-width: 240px;
+  padding: 6px 12px;
 }
 .actions button:disabled {
   color: #767676;

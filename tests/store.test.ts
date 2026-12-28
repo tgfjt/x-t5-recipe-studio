@@ -5,9 +5,11 @@ import { notices } from "../src/store/notice.svelte.ts";
 import { recipes } from "../src/store/recipes.svelte.ts";
 import { DEFAULTS } from "../src/recipe/settings.ts";
 import { CameraSimulator, sampleSlots } from "../src/camera/simulator.ts";
+import { writeBackupFile } from "../src/camera/backup.ts";
 import type { SimulatorOptions } from "../src/camera/simulator.ts";
 import { camera, suggestCameraName } from "../src/store/camera.svelte.ts";
 import { parseRecipeFile, writeRecipeFile } from "../src/recipe/recipe.ts";
+import { i18n } from "../src/text/i18n.svelte.ts";
 import { hurry } from "./hurry.ts";
 
 hurry();
@@ -537,6 +539,20 @@ describe("カメラへの転送", () => {
       await camera.disconnect();
     },
   );
+
+  it("模擬カメラのバックアップは、実際のカメラには読み込めない", { timeout: 20_000 }, async () => {
+    const plain = { model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    const file = (simulated: boolean) => new File([writeBackupFile(plain, simulated)], "backup.json");
+    plug({ firmware: "4.32" });
+    await camera.connect(false);
+    const count = camera.backups.length;
+    await camera.loadBackup(file(true));
+    expect(camera.backups).toHaveLength(count);
+    expect(notices.current?.text).toBe(i18n.t.camera.simulatedBackup);
+    await camera.loadBackup(file(false));
+    expect(camera.backups).toHaveLength(count + 1);
+    await camera.disconnect();
+  });
 
   it("今の設定のままにしても、取り消せば元に戻す案内が戻る", { timeout: 20_000 }, async () => {
     const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });

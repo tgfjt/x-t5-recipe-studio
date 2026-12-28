@@ -219,6 +219,7 @@ export const ja = {
     duplicate: "複製",
     duplicated: (name: string) => `「${name}」として複製しました`,
     delete: "削除",
+    builtInStays: "付属のレシピは削除できません",
     deleted: (name: string) => `「${name}」を削除しました`,
     export: "JSONに書き出す",
     notStored: (name: string) =>
@@ -324,7 +325,7 @@ export const ja = {
     drLocked: (slot: string) =>
       `カメラの${slot}はダイナミックレンジがAUTOのため、登録すると元の設定に戻せなくなります。カメラで100%、200%、400%のどれかに変更し、接続し直してください。`,
     locked: (slot: string, names: string) =>
-      `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラで${slot}を登録し直してから、接続し直してください。`,
+      `カメラの${slot}には、登録すると元に戻せなくなる設定があります（${names}）。カメラでこの設定を別の値に変更して${slot}に保存し、接続し直してください。`,
     cannotPut: (slot: string) => `${slot}に登録できません`,
     unwritableValues: (names: string) =>
       `バックアップの${names}には、このアプリで登録できない値が入っています。カメラで設定してください。`,
@@ -373,7 +374,7 @@ export const ja = {
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
     undoRestore: (slot: string) => `${slot}の復元を取り消す`,
     decideFirst: (slot: string) =>
-      `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「今の設定のままにする」を選択してください。`,
+      `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
@@ -417,7 +418,7 @@ export const ja = {
     pendingEarlier: (when: string) => `${when}に接続していたX-\u2060T5であれば、そのときのバックアップに戻せます。`,
     otherCamera:
       "接続しているカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
-    ignore: "今の設定のままにする",
+    ignore: (slot: string) => `${slot}を今の設定のままにする`,
     ignored: (slot: string) => `${slot}は今の設定のままです`,
     reconnect: "接続し直す",
     chooseAgain: "もう一度選択",
@@ -441,8 +442,9 @@ export const ja = {
     loadBackup: "ファイルから読み込む",
     badBackup: (file: string) =>
       `「${file}」を読み込めません。X-\u2060T5 Recipe Studioで保存したバックアップを選択してください。`,
-    backupInUse: "カメラへの登録が終わるまで、このバックアップは削除できません。",
+    backupInUse: "このバックアップは、カメラの設定を元に戻すために必要なため、削除できません。",
     otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
+    simulatedBackup: "模擬カメラのバックアップです。模擬カメラに接続しているときだけ読み込めます。",
     restoreSlot: "戻す登録先",
     restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",
     restoreNeedsTest:

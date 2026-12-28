@@ -501,14 +501,15 @@ describe("書きこみの安全", () => {
 describe("バックアップのファイル", () => {
   it("書きだして読みこむと同じ中身になる", () => {
     const backup: Backup = { model: "X-T5", firmware: "4.32", takenAt: 1_798_000_000_000, slots: sampleSlots() };
-    expect(parseBackupFile(writeBackupFile(backup))).toEqual(backup);
+    expect(parseBackupFile(writeBackupFile(backup))).toEqual({ backup, simulated: false });
+    expect(parseBackupFile(writeBackupFile(backup, true))).toEqual({ backup, simulated: true });
   });
 
   it("書きもどせない登録名があっても、ファイルは読める", () => {
     const slots = sampleSlots();
     slots[0].name = "ÉTÉ";
     const backup: Backup = { model: "X-T5", firmware: "4.32", takenAt: 1_798_000_000_000, slots };
-    expect(parseBackupFile(writeBackupFile(backup))).toEqual(backup);
+    expect(parseBackupFile(writeBackupFile(backup)).backup).toEqual(backup);
     expect(() => parseBackupFile(writeBackupFile({ ...backup, takenAt: 1e30 }))).toThrow();
   });
 

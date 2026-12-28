@@ -174,7 +174,9 @@
     if (isField && !isSave(event)) {
       const own = OWN_KEYS[target.type];
       const isCommand = event.metaKey || event.ctrlKey;
-      if (!own || (!isCommand && own.test(event.key))) {
+      // マウスで選んだあとのスペースは、どの欄の上でも元の写真を表示する
+      const isPeek = own && event.key === " " && !ui.byKeyboard && ui.view === "edit" && !ui.choices;
+      if (!own || (!isCommand && !isPeek && own.test(event.key))) {
         return;
       }
     }

@@ -234,8 +234,8 @@
   });
 
   export const zoom = {
-    in: () => stage?.zoomBy(1.5),
-    out: () => stage?.zoomBy(1 / 1.5),
+    in: () => stage?.step(1.5),
+    out: () => stage?.step(1 / 1.5),
     fit: () => stage?.fit(),
     actual: () => stage?.actual(),
     toggle: () => (zoomed ? stage?.fit() : stage?.actual()),

@@ -1,5 +1,5 @@
 import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } from "../camera/backup.ts";
-import { Camera, CannotRestore, InterruptedWrite, lostBy } from "../camera/camera.ts";
+import { Camera, CannotRestore, InterruptedWrite, SUPPORTED_MODEL, lostBy } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
 import {
   compareSlot,
@@ -605,14 +605,20 @@ class CameraStore {
 
   downloadBackup(backup: StoredBackup): void {
     const { id: _id, reason: _reason, ...plain } = backup;
-    download(backupFileName(plain), writeBackupFile(plain));
+    download(backupFileName(plain, this.simulated), writeBackupFile(plain, this.simulated));
   }
 
   async loadBackup(file: File): Promise<void> {
     const { t } = i18n;
     try {
-      const backup: StoredBackup = { ...parseBackupFile(await file.text()), id: crypto.randomUUID() };
-      if (this.info && backup.model !== this.info.model) {
+      const read = parseBackupFile(await file.text());
+      const backup: StoredBackup = { ...read.backup, id: crypto.randomUUID() };
+      // 模擬カメラの設定を、実際のカメラに書かない
+      if (read.simulated && !this.simulated) {
+        notices.show(t.camera.simulatedBackup, { kind: "problem" });
+        return;
+      }
+      if (backup.model !== SUPPORTED_MODEL) {
         notices.show(t.camera.otherModel(backup.model), { kind: "problem" });
         return;
       }

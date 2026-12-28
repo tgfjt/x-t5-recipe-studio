@@ -175,9 +175,11 @@
         <button onclick={act(copyLink)}>{t.recipe.share}</button>
         <button onclick={act(() => exportRecipes([currentRecipe()]))}>{t.recipe.export}</button>
         <button disabled={!source || !recipes.changed} onclick={act(() => recipes.revert())}>{t.recipe.revert}</button>
-        <button disabled={source?.builtIn} onclick={act(() => (source ? recipes.remove(source) : recipes.discard()))}>
-          {t.recipe.delete}
-        </button>
+        {#if source?.builtIn}
+          <p class="quiet">{t.recipe.builtInStays}</p>
+        {:else}
+          <button onclick={act(() => (source ? recipes.remove(source) : recipes.discard()))}>{t.recipe.delete}</button>
+        {/if}
       </div>
     </div>
     <ul class="tags" aria-label={t.recipe.tags} bind:this={tagList}>
@@ -561,7 +563,7 @@
     font-size: 12px;
   }
   .segments label {
-    padding: 2px 6px;
+    padding: 3px 6px;
   }
   .off .segments {
     color: #767676;
@@ -587,9 +589,11 @@
     color: #c4c4c4;
   }
   input[type="range"] {
-    flex: none;
+    /* 名前の長い設定では、名前と数字を残して短くする */
+    flex: 0 1 114px;
+    min-width: 72px;
     margin-left: 8px;
-    width: 114px;
+    border-radius: 6px;
     height: 24px;
     appearance: none;
     /* 0 の位置に短い目盛りを置く。つまみの幅のぶん、両端は内側になる */

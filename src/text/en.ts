@@ -159,6 +159,7 @@ export const en: Text = {
     duplicate: "Duplicate",
     duplicated: (name) => `Duplicated as “${name}”`,
     delete: "Delete",
+    builtInStays: "Built-in recipes cannot be deleted",
     deleted: (name) => `Deleted “${name}”`,
     export: "Export as JSON",
     notStored: (name) => `“${name}” will be lost when you close this page. To keep it, export it as JSON.`,
@@ -267,7 +268,7 @@ export const en: Text = {
     drLocked: (slot) =>
       `Dynamic Range in ${slot} is AUTO, so its original settings could not be restored after writing. Set it to 100%, 200% or 400% on the camera, then reconnect.`,
     locked: (slot, names) =>
-      `${slot} holds values this app cannot write back (${names}), so its original settings could not be restored after writing. Save ${slot} again on the camera, then reconnect.`,
+      `${slot} holds values this app cannot write back (${names}), so its original settings could not be restored after writing. On the camera, choose another value, save it to ${slot}, then reconnect.`,
     cannotPut: (slot) => `Cannot write to ${slot}`,
     unwritableValues: (names) => `This app cannot write the ${names} value in the backup. Set it on the camera.`,
     notRestored: (slot) => `${slot} was not restored`,
@@ -313,7 +314,7 @@ export const en: Text = {
     restoreName: (slot) => `Restore ${slot}’s previous name`,
     undoRestore: (slot) => `Undo restoring ${slot}`,
     decideFirst: (slot) =>
-      `The last change to ${slot} did not finish correctly. First choose “Restore ${slot}’s previous settings” or “Keep the current settings”.`,
+      `The last change to ${slot} did not finish correctly. First choose “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
     untouched: (slot) => `Writing to ${slot} had not started. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
@@ -358,7 +359,7 @@ export const en: Text = {
       `If this is the X-\u2060T5 that was connected on ${when}, you can restore the backup from that time.`,
     otherCamera:
       "The custom settings on this camera are very different from the saved ones. It may not be the same camera.",
-    ignore: "Keep the current settings",
+    ignore: (slot) => `Keep ${slot}’s current settings`,
     ignored: (slot) => `${slot} keeps its current settings`,
     reconnect: "Reconnect",
     chooseAgain: "Choose again",
@@ -381,8 +382,10 @@ export const en: Text = {
     backupRemoved: "Deleted one backup",
     loadBackup: "Open a file",
     badBackup: (file) => `“${file}” could not be opened. Choose a backup saved from X-\u2060T5 Recipe Studio.`,
-    backupInUse: "This backup cannot be deleted until writing to the camera finishes.",
-    otherModel: (model) => `This backup belongs to another model (${model}), so it cannot go to the X-\u2060T5.`,
+    backupInUse: "This backup cannot be deleted because it is needed to restore the camera’s settings.",
+    otherModel: (model) => `This backup is from another model (${model}) and cannot be used with the X-\u2060T5.`,
+    simulatedBackup:
+      "This backup is from the simulated camera. It can only be opened while the simulated camera is connected.",
     restoreSlot: "Custom setting to restore",
     restoreNeedsCamera: "To restore settings to the camera, connect the X-\u2060T5.",
     restoreNeedsTest:
@@ -468,7 +471,7 @@ export const en: Text = {
     items: [
       {
         name: "Film simulations",
-        body: "Drawn from measurements of an X100VI (firmware 1.32, ISO 125, DR100%). It shares the X-\u2060T5’s sensor and processor generation, but these are not X-\u2060T5 measurements.",
+        body: "Based on measurements of an X100VI (firmware 1.32, ISO 125, DR100%). It shares the X-\u2060T5’s sensor and processor generation, but these are not X-\u2060T5 measurements.",
       },
       {
         name: "Other settings",

@@ -958,6 +958,15 @@ const steps = {
     await page.locator(".zoom .percent", { hasText: "100%" }).waitFor();
     await page.keyboard.press("0");
     await page.locator(".zoom .percent", { hasText: `${fit}%` }).waitFor();
+    // 1段ずつ拡大しても、100%をとばさない
+    for (let percentNow = fit; percentNow < 100;) {
+      await page.keyboard.press("+");
+      await pause(page, 700);
+      percentNow = await percent();
+      ok(percentNow <= 100, `拡大が100%で止まらない: ${percentNow}%`);
+    }
+    await page.keyboard.press("0");
+    await page.locator(".zoom .percent", { hasText: `${fit}%` }).waitFor();
     const canvas = await page.locator(".stage canvas").boundingBox();
     await page.mouse.click(canvas.x + 400, canvas.y + 300);
     await page.waitForFunction(
@@ -985,6 +994,20 @@ const steps = {
       await page.evaluate(() => document.activeElement === document.querySelector("nav li [aria-current=true]")),
       "矢印でレシピを変えると、フォーカスが前のレシピに残る",
     );
+    // 選択ボタンやメニューを使った直後でも、同じように見える
+    for (const used of [".row .segments label", ".row select"]) {
+      const target = page.locator(used).last();
+      if (used.endsWith("select")) await target.evaluate((select) => select.focus());
+      else await target.click();
+      await pause(page, 600);
+      const changed = await shot();
+      await page.keyboard.down("Space");
+      await pause(page, 600);
+      ok((await shot()) !== changed, `${used} を使った直後に、スペースで元の写真が出ない`);
+      await page.keyboard.up("Space");
+      await pause(page, 600);
+      ok((await shot()) === changed, `${used}: スペースを離しても、レシピに戻らない`);
+    }
     await blur(page);
     await page.keyboard.press("f");
     await pause(page, 500);
@@ -1041,9 +1064,7 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/camera-writing.png` });
     // ほかの画面へ移っても、登録中だと分かる
     await page.keyboard.press("1");
-    await page
-      .locator(".banner", { hasText: /C3に「夕方の暖かい光」を登録中です。\s*USBケーブルを抜かないでください/ })
-      .waitFor();
+    await page.locator(".banner", { hasText: /C3に「夕方の暖かい光」を登録中です。(?!\s*USB)/ }).waitFor();
     await page.screenshot({ path: `${SHOTS}/status-writing.png` });
     await page.getByRole("button", { name: "詳細を表示" }).click();
     await page.getByText("C3に「夕方の暖かい光」を登録しました").waitFor({ timeout: 20_000 });
@@ -1313,7 +1334,11 @@ const steps = {
         await page.setViewportSize({ width, height });
         for (const view of ["1", "2", "3"]) {
           await show(page, view);
-          for (const mode of view === "2" ? ["設定", "モノクロ", "カメラ"] : ["一覧"]) {
+          for (const mode of view === "2" ? ["設定", "色温度", "モノクロ", "カメラ"] : ["一覧"]) {
+            if (mode === "色温度") {
+              await page.locator("nav li button", { hasText: /青い夜の街|Blue Night Streets/ }).click();
+              await page.locator(".number input").waitFor();
+            }
             if (mode === "モノクロ") await page.locator("nav li button").nth(12).click();
             if (mode === "カメラ") await cameraTab(page).click();
             await pause(page, 400);
