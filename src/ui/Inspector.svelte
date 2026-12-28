@@ -354,7 +354,7 @@
     <button class="plain" title={KEY_NAMES.save} disabled={!recipes.changed && !typing} onclick={() => recipes.save()}>
       {t.recipe.save}
     </button>
-    <button class="primary" onclick={() => ui.openCamera()}>{t.camera.register}</button>
+    <button class="primary register" onclick={() => ui.openCamera()}>{t.camera.register}</button>
   </footer>
 </section>
 

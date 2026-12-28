@@ -3,6 +3,7 @@
   import { loadFilm } from "../engine/film.ts";
   import type { Film } from "../engine/film.ts";
   import { fromHash } from "../recipe/link.ts";
+  import { isEditKey } from "../store/edits.ts";
   import { camera } from "../store/camera.svelte.ts";
   import { photos } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
@@ -222,6 +223,7 @@
   onkeyup={(event) => event.key === " " && (ui.peek = false)}
   onblur={() => (ui.peek = false)}
   onhashchange={receive}
+  onstorage={({ key }) => isEditKey(key) && recipes.reloadEdits()}
   ondragover={(event) => {
     if (!isFiles(event)) return;
     event.preventDefault();

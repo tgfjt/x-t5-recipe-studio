@@ -92,7 +92,7 @@ const problems: Record<CameraProblem, { title: string; body: string }> = {
   },
   "in-use": {
     title: "ほかのアプリがカメラを使用しています",
-    body: "「写真」やFUJIFILM X RAW STUDIOなど、カメラを使用しているアプリを終了してから、接続し直してください。",
+    body: "macOSの「写真」やFUJIFILM X RAW STUDIOなど、カメラを使用しているアプリを終了してから、接続し直してください。",
   },
   "wrong-mode": {
     title: "カメラの接続モードが違います",
@@ -177,7 +177,7 @@ export const ja = {
     originalFile: (sim: string | null) => (sim ? `読み込んだ画像（${sim}）` : "読み込んだ画像"),
     originalSample: "元の写真（PROVIA）",
     approximate: "近似プレビュー",
-    fromJpeg: "JPEGからの近似プレビュー",
+    fromJpeg: "画像ファイルからの近似プレビュー",
     byCamera: "カメラで現像",
     about: "プレビューについて",
     onlyPhoto: "写真だけを表示",
@@ -191,8 +191,8 @@ export const ja = {
     close: "比較を閉じる",
     notPreviewed: "プレビューに反映されない設定",
     notes: {
-      shift: "右へ行くほどRが、上へ行くほどBが大きくなります。今の値に近い25通りです。",
-      tint: "右へ行くほどWCが、上へ行くほどMGが大きくなります。今の値に近い25通りです。",
+      shift: "右へ行くほどRが、上へ行くほどBが大きくなります。今の値に近い25通りが並んでいます。",
+      tint: "右へ行くほどWCが、上へ行くほどMGが大きくなります。今の値に近い25通りが並んでいます。",
       wb: "カスタム1〜3は、プレビューではAUTOと同じ色になるため、省略されています。",
       kelvin: "2500 K〜10000 Kの代表的な10通りが並んでいます。",
     },
@@ -280,8 +280,8 @@ export const ja = {
     openedShort: "接続中",
     close: "閉じる",
     steps: [
-      "カメラの「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
-      "X-\u2060T5をUSBケーブルでパソコンに接続し、電源を入れます。",
+      "X-\u2060T5の電源を入れ、「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
+      "X-\u2060T5をUSBケーブルでパソコンに接続します。",
       "下のボタンを押し、表示された一覧からX-\u2060T5を選びます。",
     ],
     connect: "X-\u2060T5を選択",
@@ -335,7 +335,7 @@ export const ja = {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
       renamed: (slot: string) => `${slot}の登録名を変更中です。`,
-      restored: (slot: string) => `${slot}をバックアップの設定に戻しています。`,
+      restored: (slot: string) => `${slot}の設定を戻しています。`,
     },
     keepCable: "USBケーブルを抜かないでください。",
     backingUp: "C1〜C7をバックアップ中",
@@ -364,18 +364,20 @@ export const ja = {
       written: (slot: string) => `${slot}への登録が中断されました`,
       checked: (slot: string) => `${slot}の登録テストが中断されました`,
       renamed: (slot: string) => `${slot}の登録名の変更が中断されました`,
-      restored: (slot: string) => `${slot}を元の設定に戻す操作が中断されました`,
+      restored: (slot: string) => `${slot}の設定を戻す操作が中断されました`,
     },
     notBackedUp: (slot: string) => `${slot}への書き込みは中止されました`,
     notBackedUpBody:
       "書き込む前のバックアップを、ブラウザに保存できませんでした。カメラの設定は変更されていません。ブラウザの保存領域と、パソコンの空き容量を確認してください。",
     interruptedBody: (slot: string) =>
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前の設定はバックアップにあります。`,
+    refusedSetting: (name: string) => `カメラが「${name}」の設定を受け付けませんでした。`,
+    refusedAdvice:
+      "カメラのドライブモードが1コマ撮影ではない場合は、元に戻したあとに1コマ撮影に変更して、もう一度試してください。",
     restoreNow: "下のボタンで元に戻せます。",
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
     pendingTitles: {
-      interrupted: (slot: string) => `${slot}の設定の書き込みが中断されたままです`,
       mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
       other: (slot: string) => `${slot}の設定が意図せず変わったままです`,
     },
@@ -392,7 +394,7 @@ export const ja = {
     backupsHintSimulated: "模擬カメラのバックアップです。このページを閉じると消えます。",
     backupReasons: {
       written: (slot: string, name: string) => `${slot}に「${name}」を登録する前`,
-      restored: (slot: string) => `${slot}をバックアップの設定に戻す前`,
+      restored: (slot: string) => `${slot}の設定を戻す前`,
       checked: (slot: string) => `${slot}の登録テストの前`,
       renamed: (slot: string, name: string) => `${slot}の登録名を「${name}」に変更する前`,
     },
@@ -405,6 +407,10 @@ export const ja = {
     loadBackup: "ファイルから読み込む",
     badBackup: "X-\u2060T5 Recipe Studioのバックアップではないファイルです。",
     otherModel: (model: string) => `${model}のバックアップです。X-\u2060T5では使えません。`,
+    restoreSlot: "戻す登録先",
+    restoreNeedsCamera: "カメラの設定を戻すには、X-\u2060T5を接続してください。",
+    restoreNeedsTest:
+      "カメラの設定を戻すには、登録テストが必要です。上の一覧でC1〜C7のどれかを選んで、テストを実行してください。",
     restoreFrom: (slot: string) => `${slot}をこの設定に戻す`,
     develop: "カメラで現像",
     developHint:
@@ -461,18 +467,18 @@ export const ja = {
       },
       {
         name: "RAF",
-        body: "ブラウザで現像した画像です。明るさは、RAFに含まれるカメラのJPEGと同じになるように調整されています。",
+        body: "ブラウザで現像した画像です。中間の明るさが、RAFに含まれるカメラのJPEGとそろうように調整されています。明るい部分と暗い部分は、JPEGと違うことがあります。",
       },
       {
-        name: "JPEG",
-        body: "PROVIA/スタンダードを使い、昼の光（5300 K）の下で撮影したJPEGとして扱われます。ほかのフィルムシミュレーションで撮影したJPEGでは、その色にレシピの色が重なります。電球などの下で撮影したJPEGでは、ホワイトバランスの効果がカメラと違います。",
+        name: "JPEGなどの画像ファイル",
+        body: "PROVIA/スタンダードを使い、昼の光（5300 K）の下で撮影した写真として扱われます。ほかのフィルムシミュレーションで撮影した写真では、その色にレシピの色が重なります。電球などの下で撮影した写真では、ホワイトバランスの効果がカメラと違います。",
       },
       {
         name: "大きな写真",
         body: "長辺が4096pxを超える写真は、4096pxに縮小して表示されます。ピントやシャープネスを、元の写真の画素単位で確認することはできません。",
       },
       {
-        name: "カメラでの仕上がりを確認するには",
+        name: "カメラでの仕上がりの確認",
         body: "X-\u2060T5を接続し、X-\u2060T5で撮影したRAFを読み込んで「カメラで現像」を押してください。カメラで現像した画像と、近似プレビューを並べて比較できます。",
       },
     ],

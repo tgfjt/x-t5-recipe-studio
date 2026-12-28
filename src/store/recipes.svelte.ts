@@ -6,6 +6,7 @@ import type { Settings } from "../recipe/settings.ts";
 import { TEXTS, i18n, remember, remembered, rememberedHere } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
 import { download, fileName } from "./download.ts";
+import { SharedEdits } from "./edits.ts";
 import { notices } from "./notice.svelte.ts";
 
 /** いま写真に当てているレシピ。保存するまで、もとのレシピは変わらない */
@@ -25,7 +26,6 @@ interface History {
 }
 
 const DRAFT = "test-strip.draft";
-const KEPT = "test-strip.kept";
 const UNDO_LIMIT = 200;
 const MERGE_WITHIN = 900;
 const BUILT_IN = "built-in:";
@@ -41,14 +41,6 @@ function readDraft({ source, base, name, tags, settings }: Draft): Draft {
     tags: Array.isArray(tags) ? cleanTags(tags) : null,
     settings: parseSettings(settings, ""),
   };
-}
-
-function firstKept(): Array<Draft> {
-  try {
-    return (JSON.parse(rememberedHere(KEPT) ?? remembered(KEPT) ?? "[]") as Array<Draft>).map(readDraft);
-  } catch {
-    return [];
-  }
 }
 
 function firstDraft(): Draft {
@@ -86,7 +78,9 @@ class Recipes {
   #marks: Array<string> = $state([]);
   draft: Draft = $state.raw(firstDraft());
   /** ほかのレシピへ移るときに残した、保存していない編集。レシピごとに 1 つ */
-  #kept: ReadonlyArray<Draft> = $state.raw(firstKept());
+  #kept: ReadonlyArray<Draft> = $state.raw([]);
+  readonly #shared = new SharedEdits();
+  #started = false;
   #past: Array<Draft> = $state.raw([]);
   #future: Array<Draft> = $state.raw([]);
   /** ほかのレシピの、取り消しとやり直しの履歴。レシピの切りかえは取り消しの対象にしない */
@@ -155,6 +149,30 @@ class Recipes {
     } catch {
       this.blocked = true;
     }
+    this.reloadEdits();
+    this.#started = true;
+    this.#share();
+  }
+
+  /** 保存していない編集を読みなおす。ほかのタブで始めた編集も、一覧に出す */
+  reloadEdits(): void {
+    const drafts = this.#shared.read();
+    if (drafts) {
+      this.#kept = drafts
+        .map((draft) => readDraft(draft as Draft))
+        .filter(({ source }) => source !== this.draft.source);
+    }
+  }
+
+  /** いまの編集も含めて残す。2 つのタブを閉じても、どちらの編集も失わない */
+  #share(): void {
+    // 自分のレシピを読みおわるまでは、変更があるかどうかが分からない
+    if (!this.#started) {
+      return;
+    }
+    const { draft, changed } = this;
+    const others = this.#kept.filter(({ source }) => source !== draft.source);
+    this.#shared.write(changed && !isBlank(draft) ? [draft, ...others] : others);
   }
 
   /** ほかのタブで保存した分を読みなおす */
@@ -193,11 +211,12 @@ class Recipes {
   #keep(draft: Draft): void {
     this.draft = draft;
     remember(DRAFT, JSON.stringify(draft), true);
+    this.#share();
   }
 
   #keepEdits(kept: ReadonlyArray<Draft>): void {
     this.#kept = kept;
-    remember(KEPT, JSON.stringify(kept), true);
+    this.#share();
   }
 
   #forgetEdits(source: string): void {

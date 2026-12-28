@@ -23,6 +23,7 @@
   const c = (number: number) => `C${number}`;
   const slotNames = (numbers: ReadonlyArray<number>) => numbers.map(c).join(separator);
   const isDone = (kind: Result["kind"]) => ["written", "renamed", "restored", "checked"].includes(kind);
+  const period = $derived(i18n.lang === "ja" ? "。" : ". ");
   const separator = $derived(i18n.lang === "ja" ? "、" : ", ");
   const props = (names: ReadonlyArray<keyof typeof text.props>) =>
     names.map((name) => text.props[name]).join(separator);
@@ -35,6 +36,8 @@
     typed = null;
   });
   const nameOk = $derived(isCameraName(name) && name.trim() !== "");
+  /** 元に戻す操作が残っているときは、そちらを目立たせる */
+  const strength = $derived(camera.needsRestore ? "plain" : "primary");
   const canRestore = $derived(info?.supported === true && phase === "ready");
   const isTinted = ({ monoWarm, monoMagenta }: Settings) => monoWarm !== 0 || monoMagenta !== 0;
   /** レシピのモノクロームカラーが、登録に入っている値と違う */
@@ -57,6 +60,7 @@
   function select(item: SlotView): void {
     camera.developed = null;
     camera.selected = camera.selected === item.number ? null : item.number;
+    void tick().then(() => panel.querySelector(".slots .open")?.scrollIntoView({ block: "nearest" }));
   }
   function develop(): void {
     camera.selected = null;
@@ -87,6 +91,8 @@
       }
     });
   });
+  /** バックアップごとに選んだ、戻す登録先 */
+  const targets: Record<string, number> = $state({});
   let showBackups = $state(false);
   let backupList: HTMLElement;
   /** 画面の下の端で開いても、中身が見えるようにする */
@@ -176,18 +182,23 @@
             {/if}
             {#if canRestore}
               {#each camera.pending.filter((item) => result.others.includes(item.slot)) as item (item.slot)}
-                <button class="plain" onclick={() => camera.restore(item.slot, item.backupId)}>
+                <button
+                  class={result.props.length === 0 ? "primary" : "plain"}
+                  onclick={() => camera.restore(item.slot, item.backupId)}
+                >
                   {text.restore(c(item.slot))}
                 </button>
               {/each}
             {/if}
           {:else if result.kind === "interrupted"}
-            <p>
-              {text.problems[result.problem].title}{i18n.lang === "ja" ? "。" : ". "}{
-                text.problems[result.problem].body
-              }
-            </p>
+            {const { title, body } = $derived(text.problems[result.problem])}
+            {#if result.problem === "refused"}
+              <p>{result.prop ? text.refusedSetting(text.props[result.prop]) : title + period}</p>
+            {:else}
+              <p>{title}{period}{body}</p>
+            {/if}
             <p>{text.interruptedBody(at)}{i18n.lang === "ja" ? "" : " "}{info ? text.restoreNow : text.restoreLater}</p>
+            {#if result.problem === "refused"}<p>{text.refusedAdvice}</p>{/if}
           {:else if result.kind === "unsaved"}
             <p>{text.notBackedUpBody}</p>
           {:else if result.kind === "locked"}
@@ -206,17 +217,25 @@
             !(result.kind === "restored" && result.undone)
           }
             {const { slot: number, backupId } = $derived(result)}
-            <button class="plain" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
+            {const isUrgent = $derived(
+              result.kind === "interrupted" || (result.kind === "mismatch" && result.props.length > 0),
+            )}
+            <button
+              class={isUrgent ? "primary" : "plain"}
+              disabled={camera.busy}
+              onclick={() => camera.restore(number, backupId)}
+            >
               {(result.kind === "renamed" ? text.restoreName : text.restore)(at)}
             </button>
           {/if}
         </div>
       {/key}
     {/if}
-    {#each phase === "writing" ? [] : pending as { slot: number, backupId, cause } (number)}
+    {#each phase === "writing" ? [] : pending as item (item.slot)}
+      {const { slot: number, backupId } = $derived(item)}
       {const saved = $derived(camera.backups.find(({ id }) => id === backupId))}
       <div class="message" role="alert">
-        <h3><Icon name="warning" />{text.pendingTitles[cause ?? "interrupted"](c(number))}</h3>
+        <h3><Icon name="warning" />{ui.pendingTitle(item)}</h3>
         {#if saved}
           <p>
             {(!canRestore ? text.pendingLater : camera.isEarlier(backupId) ? text.pendingEarlier : text.pendingBody)(
@@ -226,7 +245,11 @@
         {/if}
         {#if canRestore && camera.looksDifferent(backupId, number)}<p>{text.otherCamera}</p>{/if}
         {#if saved && canRestore}
-          <button class="plain" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
+          <button
+            class={camera.looksDifferent(backupId, number) ? "plain" : "primary"}
+            disabled={camera.busy}
+            onclick={() => camera.restore(number, backupId)}
+          >
             {text.restore(c(number))}
           </button>
         {/if}
@@ -273,11 +296,11 @@
         </div>
         {@render meter(progress.done, progress.total)}
       {/if}
-      <h3 class="pick">{phase === "ready" ? text.pick : text.slots}</h3>
+      <h3 class="pick">{phase === "ready" && !slot && !result ? text.pick : text.slots}</h3>
       <ol class="slots" aria-label={text.slots}>
         {#each camera.slots as item (item.number)}
           {const on = $derived(item.number === camera.selected)}
-          <li>
+          <li class={{ open: on }}>
             <button class={{ on }} aria-expanded={on} disabled={camera.busy} onclick={() => select(item)}>
               <b>{c(item.number)}</b>
               <span class="small"><Thumb entry={photos.current} settings={item.settings} /></span>
@@ -297,7 +320,7 @@
                   {#if !camera.simulated}
                     <p class="caution"><Icon name="warning" />{text.unverified}</p>
                   {/if}
-                  <button class="primary" onclick={() => camera.check(item.number)}>{text.firstDo}</button>
+                  <button class={strength} onclick={() => camera.check(item.number)}>{text.firstDo}</button>
                 {:else}
                   <label>
                     <span>{text.nameLabel}</span>
@@ -322,7 +345,7 @@
                   {#if item.settings.priority !== "off"}<p class="hint">{text.hiddenDr(c(item.number))}</p>{/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
                   <button
-                    class="primary"
+                    class={strength}
                     disabled={!nameOk || !sendable}
                     onclick={() => camera.put(item.number, name.trim(), recipes.settings, recipes.name)}
                   >
@@ -379,6 +402,9 @@
         >
           {text.loadBackup}
         </button>
+        {#if camera.backups.length > 0 && !camera.isChecked}
+          <p>{canRestore ? text.restoreNeedsTest : text.restoreNeedsCamera}</p>
+        {/if}
         <ul>
           {#each camera.backups as backup (backup.id)}
             <li>
@@ -398,11 +424,25 @@
                   {text.removeBackup}
                 </button>
               {/if}
-              {#if slot && phase === "ready" && camera.isChecked}
-                <button class="plain" onclick={() => camera.restore(slot.number, backup.id)}>
-                  {text.restoreFrom(c(slot.number))}
+              {const at = $derived(targets[backup.id] ?? backup.reason?.slot ?? 1)}
+              <div class="back">
+                <select
+                  aria-label={text.restoreSlot}
+                  value={at}
+                  onchange={(event) => (targets[backup.id] = Number(event.currentTarget.value))}
+                >
+                  {#each backup.slots as { number, name: saved } (number)}
+                    <option value={number}>{c(number)} {saved || text.noName}</option>
+                  {/each}
+                </select>
+                <button
+                  class="plain"
+                  disabled={!canRestore || !camera.isChecked}
+                  onclick={() => camera.restore(at, backup.id)}
+                >
+                  {text.restoreFrom(c(at))}
                 </button>
-              {/if}
+              </div>
             </li>
           {/each}
         </ul>
@@ -558,6 +598,10 @@
   .slots > li {
     border-top: 1px solid var(--line);
   }
+  .slots > li {
+    /* 上に残る、登録するレシピの行の分 */
+    scroll-margin: 66px 0 12px;
+  }
   .slots > li:last-child {
     border-bottom: 1px solid var(--line);
   }
@@ -629,7 +673,6 @@
     border-radius: var(--round);
   }
   .develop,
-  .develop,
   .backups {
     scroll-margin-top: 62px;
     display: grid;
@@ -671,8 +714,19 @@
     padding: 10px 0;
     border-top: 1px solid var(--line);
   }
-  .backups li p {
+  .backups li p,
+  .back {
     width: 100%;
+  }
+  .back {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .back select {
+    flex: 1;
+    min-width: 120px;
+    height: 34px;
   }
   .backups li p span {
     display: block;

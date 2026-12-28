@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { CELLS, filmTable, sample } from "../src/engine/film.ts";
 import { lookOf, neutral, whiteBalanceGain } from "../src/engine/look.ts";
 import { fromHalf, toHalf } from "../src/photo/pixels.ts";
-import { isDamaged, reduce } from "../src/photo/raf.ts";
+import { brighten, isDamaged, reduce } from "../src/photo/raf.ts";
 import { DEFAULTS, SIMS } from "../src/recipe/settings.ts";
 
 async function table(path: string): Promise<Uint16Array> {
@@ -162,6 +162,25 @@ describe("RAF", () => {
     );
     const greens = [...slope.data].flatMap((value, i) => (i % 4 === 1 ? [fromHalf(value)] : []));
     expect(greens.reduce((sum, value) => sum + value, 0) / greens.length).toBeCloseTo(50 / 101, 3);
+  });
+
+  it("暗くそろえても、白は白のまま、明るさの順も変えず、色のついた光の色も変えない", () => {
+    const grays = Array.from({ length: 101 }, (_, i) => i / 100);
+    const pixels = (values: Array<[number, number, number]>) => ({
+      kind: "camera" as const,
+      width: values.length,
+      height: 1,
+      data: Uint16Array.from(values.flatMap(([r, g, b]) => [r, g, b, 1].map(toHalf))),
+    });
+    const ramp = pixels(grays.map((value) => [value, value, value]));
+    brighten(ramp, 0.475);
+    const seen = grays.map((_, i) => fromHalf(ramp.data[i * 4] ?? 0));
+    expect(seen.at(-1)).toBeCloseTo(1, 3);
+    expect(seen[50]).toBeCloseTo(0.2375, 3);
+    expect(seen).toEqual(seen.toSorted((a, b) => a - b));
+    const blue = pixels([[0.2, 0.4, 1]]);
+    brighten(blue, 0.475);
+    expect([...blue.data.subarray(0, 3)].map(fromHalf)[2]).toBeCloseTo(0.475, 3);
   });
 
   it("明るさの大きく違う横の帯だけを、壊れたファイルとして見分ける", () => {

@@ -116,6 +116,18 @@ export class Camera {
     }
   }
 
+  /** カメラが断ったときに、どの設定だったかが分かるようにする */
+  async #put(prop: SlotProp, data: Uint8Array): Promise<void> {
+    try {
+      await this.#set(PROP[prop], data);
+    } catch (error) {
+      if (error instanceof CameraError && error.problem === "refused") {
+        throw new CameraError("refused", error.detail, { prop, cause: error });
+      }
+      throw error;
+    }
+  }
+
   async requireMode(): Promise<void> {
     const { code, data } = await this.#transport.request(OP.getProperty, [PROP.mode]);
     if (code !== OK || data.length !== 2 || readWord16(data) !== RAW_CONVERSION_MODE) {
@@ -224,11 +236,11 @@ export class Camera {
         }
         started = true;
         for (const [prop, word] of steps) {
-          await this.#set(PROP[prop], word16(word));
+          await this.#put(prop, word16(word));
           await wait(this.#pace.write);
         }
         // 名前は最後に変える。新しい名前が付いていれば、設定はすべて書きおわっている
-        await this.#set(PROP.name, encodeString(target.name));
+        await this.#put("name", encodeString(target.name));
         progress?.(SLOT_COUNT + 1, total);
         const after = await this.#readAll((done) => progress?.(SLOT_COUNT + 1 + done, total));
         const differences = after.flatMap((slot, i) => {

@@ -112,7 +112,7 @@ export const en: Text = {
     originalFile: (sim) => (sim ? `Opened image (${sim})` : "Opened image"),
     originalSample: "Original (PROVIA)",
     approximate: "Approximate preview",
-    fromJpeg: "Approximate, from JPEG",
+    fromJpeg: "Approximate, from an image file",
     byCamera: "Developed by the camera",
     about: "About the preview",
     onlyPhoto: "Photo only",
@@ -131,8 +131,8 @@ export const en: Text = {
     close: "Close comparison",
     notPreviewed: "Not shown in the preview",
     notes: {
-      shift: "R increases to the right, B upward. 25 values around the current one.",
-      tint: "WC increases to the right, MG upward. 25 values around the current one.",
+      shift: "R increases to the right, B upward. These are 25 values around the current one.",
+      tint: "WC increases to the right, MG upward. These are 25 values around the current one.",
       wb: "Custom 1–3 are left out because they look the same as AUTO in the preview.",
       kelvin: "10 typical values from 2500 K to 10000 K.",
     },
@@ -223,8 +223,8 @@ export const en: Text = {
     openedShort: "Connected",
     close: "Close",
     steps: [
-      "On the camera, open NETWORK/USB SETTING → CONNECTION MODE and choose USB RAW CONV./BACKUP RESTORE.",
-      "Connect the X-\u2060T5 to this computer with a USB cable and turn it on.",
+      "Turn on the X-\u2060T5, open NETWORK/USB SETTING → CONNECTION MODE and choose USB RAW CONV./BACKUP RESTORE.",
+      "Connect the X-\u2060T5 to this computer with a USB cable.",
       "Press the button below and choose X-\u2060T5 from the list.",
     ],
     connect: "Choose X-\u2060T5",
@@ -278,7 +278,7 @@ export const en: Text = {
       written: (slot, recipe) => `Writing “${recipe}” to ${slot}.`,
       checked: (slot) => `Running the write test on ${slot}.`,
       renamed: (slot) => `Renaming ${slot}.`,
-      restored: (slot) => `Restoring ${slot} from the backup.`,
+      restored: (slot) => `Restoring the settings of ${slot}.`,
     },
     keepCable: "Keep the USB cable connected.",
     backingUp: "Saving C1–C7 before writing",
@@ -290,12 +290,12 @@ export const en: Text = {
     renamedBody: "Nothing but the name has changed.",
     renamed: (slot) => `Renamed ${slot}`,
     undone: {
-      all: (slot) => `Put back the previous settings of ${slot}`,
-      name: (slot) => `Put back the previous name of ${slot}`,
+      all: (slot) => `Restored ${slot}’s previous settings`,
+      name: (slot) => `Restored ${slot}’s previous name`,
     },
     restored: (slot) => `Restored ${slot} from the backup`,
-    restoreName: (slot) => `Put back the name of ${slot}`,
-    restore: (slot) => `Put back the settings of ${slot}`,
+    restoreName: (slot) => `Restore ${slot}’s previous name`,
+    restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
     mismatchOthers: (slot, others) => `Writing to ${slot} also changed ${others}`,
     matched: (slot) => `${slot} matches what was written.`,
@@ -313,11 +313,13 @@ export const en: Text = {
       "The backup made before writing could not be saved in this browser. The camera’s settings have not changed. Check the browser’s storage and your free disk space.",
     interruptedBody: (slot) =>
       `Some settings of ${slot} may have changed. The settings from before the write are in Backups.`,
+    refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
+    refusedAdvice:
+      "If the camera’s drive mode is not single frame, change it to single frame after restoring, then try again.",
     restoreNow: "Use the button below to restore them.",
     restoreLater: "Connect the X-\u2060T5 to restore them.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the backup from ${when}.`,
     pendingTitles: {
-      interrupted: (slot) => `${slot} was left partly written`,
       mismatch: (slot) => `${slot} does not match what was written`,
       other: (slot) => `${slot} was changed unintentionally`,
     },
@@ -348,6 +350,10 @@ export const en: Text = {
     loadBackup: "Open a file",
     badBackup: "This file is not an X-\u2060T5 Recipe Studio backup.",
     otherModel: (model) => `This backup belongs to another model (${model}), so it cannot go to the X-\u2060T5.`,
+    restoreSlot: "Slot to restore",
+    restoreNeedsCamera: "To restore settings to the camera, connect the X-\u2060T5.",
+    restoreNeedsTest:
+      "To restore settings to the camera, a write test is required. Choose one of C1–C7 in the list above and run it.",
     restoreFrom: (slot) => `Restore ${slot} from this backup`,
     develop: "Develop in camera",
     developHint:
@@ -396,7 +402,7 @@ export const en: Text = {
       },
       "in-use": {
         title: "Another app is using the camera",
-        body: "Quit apps that talk to cameras, such as Photos or FUJIFILM X RAW STUDIO, then reconnect.",
+        body: "Quit apps that talk to cameras, such as Photos on macOS or FUJIFILM X RAW STUDIO, then reconnect.",
       },
       "wrong-mode": {
         title: "The camera is in a different connection mode",
@@ -439,11 +445,11 @@ export const en: Text = {
       },
       {
         name: "RAF files",
-        body: "Developed from the sensor data, with brightness matched to the camera JPEG inside the file.",
+        body: "Developed from the sensor data, with midtone brightness matched to the camera JPEG inside the file. Highlights and shadows can differ from the JPEG.",
       },
       {
-        name: "JPEG files",
-        body: "Treated as if shot with PROVIA/STANDARD in daylight (5300 K). If a JPEG used another film simulation, the recipe is added on top of that look. For a JPEG shot under other light, such as incandescent, White Balance changes differ from the camera’s.",
+        name: "JPEG and other image files",
+        body: "Treated as if shot with PROVIA/STANDARD in daylight (5300 K). If a photo used another film simulation, the recipe is added on top of that look. For a photo shot under other light, such as incandescent, White Balance changes differ from the camera’s.",
       },
       {
         name: "Large photos",

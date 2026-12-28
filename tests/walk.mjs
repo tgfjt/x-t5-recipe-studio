@@ -1,6 +1,5 @@
 // 開発サーバーを開いた Chromium で、画面を実際に操作して確かめる
 // 使い方: node tests/walk.mjs [項目名 ...]   RAF=ファイルのパス を付けると RAF も読む。
-//   撮影時に WB シフトをかけたファイルなら RAF_SHIFT=R,B も付ける（色の差を、同じ設定どうしで測るため）
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -15,6 +14,19 @@ await mkdir(SHOTS, { recursive: true });
 
 function ok(condition, message) {
   if (!condition) throw new Error(message);
+}
+/** RAF に記録された WB シフト（R、B）。FUJIFILM のメーカー用の欄の 0x100a に、20 倍した値がある */
+function shiftOf(raf) {
+  let at = raf.indexOf("FUJIFILM", 100, "latin1");
+  while (at !== -1 && raf.readUInt32LE(at + 8) !== 12) at = raf.indexOf("FUJIFILM", at + 1, "latin1");
+  const count = at === -1 ? 0 : raf.readUInt16LE(at + 12);
+  for (let i = 0; i < count; i++) {
+    const entry = at + 14 + i * 12;
+    if (raf.readUInt16LE(entry) !== 0x10_0a) continue;
+    const values = at + raf.readUInt32LE(entry + 8);
+    return [raf.readInt32LE(values) / 20, raf.readInt32LE(values + 4) / 20];
+  }
+  return [0, 0];
 }
 const pause = (page, ms) => page.waitForTimeout(ms);
 const stageReady = (page) => page.locator('.stage canvas[aria-busy="false"]').waitFor({ timeout: 30_000 });
@@ -444,7 +456,7 @@ const steps = {
     };
     await load({ name: "縦の写真.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png) });
     await page.locator(".tools .open", { hasText: "縦の写真" }).waitFor();
-    await page.locator(".about", { hasText: "JPEGからの近似プレビュー" }).waitFor();
+    await page.locator(".about", { hasText: "画像ファイルからの近似プレビュー" }).waitFor();
     await page.keyboard.press("t");
     await pause(page, 900);
     await page.screenshot({ path: `${SHOTS}/portrait.png` });
@@ -555,15 +567,12 @@ const steps = {
     const label = await page.locator(".side", { hasText: "カメラのJPEG" }).innerText();
     await compareAll(page, "sim");
     await page.locator(".tiles button", { hasText: label.match(/（(.+)）/)[1] }).click();
-    if (process.env.RAF_SHIFT) {
-      // 撮影時のWBシフトもそろえる
-      const [r, b] = process.env.RAF_SHIFT.split(",").map(Number);
-      for (const [at, steps] of [r, b].entries()) {
-        await range(page, "shift").nth(at).focus();
-        for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "ArrowRight" : "ArrowLeft");
-      }
-      console.log(`  ${await value(page, "shift")}`);
+    // 撮影時のWBシフトもそろえる
+    for (const [at, steps] of shiftOf(await readFile(process.env.RAF)).entries()) {
+      await range(page, "shift").nth(at).focus();
+      for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? "ArrowRight" : "ArrowLeft");
     }
+    console.log(`  ${await value(page, "shift")}`);
     await stageReady(page);
     await page.keyboard.press("c");
     await page.locator(".divider").waitFor();
@@ -824,6 +833,8 @@ const steps = {
     await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).click();
     await page.getByText("C3を変更前の設定に戻しました").waitFor({ timeout: 20_000 });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "PORTRAIT", "登録名が戻らない");
+    ok((await page.getByText("登録先を選択してください").count()) === 0, "終わったのに登録先を選ばせる");
+    await page.locator(".slots li > button").nth(2).click();
     await page.getByRole("button", { name: "C3の設定を新しいレシピとして保存" }).click();
     await page.getByText("「PORTRAIT」を新しいレシピとして保存しました").waitFor();
     await page.locator(".slots li > button").nth(6).click();
@@ -849,10 +860,9 @@ const steps = {
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(saved)),
     });
-    await page
-      .locator(".backups li", { hasText: "ファイルから読み込み" })
-      .getByRole("button", { name: "C3をこの設定に戻す" })
-      .click();
+    const loaded = page.locator(".backups li", { hasText: "ファイルから読み込み" });
+    await loaded.getByRole("combobox", { name: "戻す登録先" }).selectOption("3");
+    await loaded.getByRole("button", { name: "C3をこの設定に戻す" }).click();
     const notRestored = page.getByText("C3をバックアップの設定に戻せません");
     await notRestored.waitFor();
     await pause(page, 700);
@@ -915,7 +925,7 @@ const steps = {
     // 開き直しても、カメラの画面を開かなくても、中断したままだと分かる
     const slots = await page.evaluate(() => globalThis.lastDevice.slots);
     await reload(page, "1");
-    await page.getByText("C2の設定の書き込みが中断されたままです").waitFor();
+    await page.getByText("C2への登録が中断されました").waitFor();
     await page.screenshot({ path: `${SHOTS}/status-pending.png` });
     await page.getByRole("button", { name: "カメラの画面を開く" }).click();
     await plug(page, { model: "X-H2", slots });
@@ -1159,6 +1169,26 @@ const steps = {
         }),
     );
     ok(JSON.stringify(saved.toSorted()) === "[[0,0.5],[0.5,0]]", `片方の保存が消えた: ${JSON.stringify(saved)}`);
+    // 保存していない編集は、もう片方で別のレシピを操作しても残り、両方を閉じて開き直しても残る
+    await show(page, "2");
+    await show(other, "2");
+    const strip = (tab, text) => tab.locator("section.edit nav button", { hasText: text });
+    await strip(page, "深い緑の森").click();
+    await nudge(page, "color");
+    await strip(other, "やわらかい肌").click();
+    await nudge(other, "color");
+    await strip(other, "鮮やかな山").click();
+    await strip(other, "深い緑の森（変更あり）").waitFor();
+    const third = await page.context().newPage();
+    await page.goto(`${URL_}samples/CREDITS.md`);
+    await other.goto(`${URL_}samples/CREDITS.md`);
+    await third.goto(URL_);
+    await show(third, "2");
+    await strip(third, "深い緑の森（変更あり）").waitFor();
+    await strip(third, "やわらかい肌（変更あり）").waitFor();
+    await third.close();
+    await page.goto(URL_);
+    await other.goto(URL_);
     // 片方で外した写真は、もう片方の一覧からも消える
     const mine = (tab) => tab.getByRole("button", { name: /一覧から外す: ぼくの写真/ });
     const png = await page.screenshot();
@@ -1167,6 +1197,8 @@ const steps = {
     await chooser.setFiles({ name: "ぼくの写真.png", mimeType: "image/png", buffer: png });
     await show(page, "3");
     await mine(page).first().waitFor();
+    // 保存まで終わってから、もう片方で読みなおす
+    await page.locator(".adding").waitFor({ state: "detached", timeout: 20_000 });
     await comeBack(other);
     await show(other, "3");
     await mine(other).first().waitFor();

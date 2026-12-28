@@ -219,12 +219,28 @@ export function isDamaged(
 
 const median = (values: ReadonlyArray<number>) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
-export function brighten(pixels: RawPixels, gain: number): void {
-  const table = Uint16Array.from({ length: 0x80_00 }, (_, bits) => toHalf(fromHalf(bits) * gain));
-  const { data } = pixels;
-  for (let at = 0; at < data.length; at++) {
-    if (at % 4 !== 3) {
-      data[at] = table[data[at] ?? 0] ?? 0;
+/** 白とびへ近づけはじめる明るさ（センサーが記録できる上限を 1 とする） */
+const KNEE = 0.6;
+
+/** 明るさをそろえる。暗くするときも、センサーの上限まで記録された白は白のまま残す */
+export function brighten({ data }: RawPixels, gain: number): void {
+  const linear = Float32Array.from({ length: 0x80_00 }, (_, bits) => fromHalf(bits));
+  const table = Uint16Array.from(linear, (value) => toHalf(value * gain));
+  for (let at = 0; at < data.length; at += 4) {
+    const r = data[at] ?? 0;
+    const g = data[at + 1] ?? 0;
+    const b = data[at + 2] ?? 0;
+    // 色のついた明るい所の色を変えないように、3 色に共通する分だけを持ちあげる
+    const white = Math.min(1, linear[Math.min(r, g, b)] ?? 0);
+    if (gain < 1 && white > KNEE) {
+      const lift = (1 - gain) * ((white - KNEE) / (1 - KNEE)) ** 2;
+      data[at] = toHalf((linear[r] ?? 0) * gain + lift);
+      data[at + 1] = toHalf((linear[g] ?? 0) * gain + lift);
+      data[at + 2] = toHalf((linear[b] ?? 0) * gain + lift);
+    } else {
+      data[at] = table[r] ?? 0;
+      data[at + 1] = table[g] ?? 0;
+      data[at + 2] = table[b] ?? 0;
     }
   }
 }

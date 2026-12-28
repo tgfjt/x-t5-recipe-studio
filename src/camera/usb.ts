@@ -1,5 +1,6 @@
 import { CONTAINER, HEADER, OK, OP, SESSION_ALREADY_OPEN, container, encodeString, words32 } from "./ptp.ts";
 import type { PtpResponse } from "./ptp.ts";
+import type { SlotProp } from "./properties.ts";
 import { CAMERA_NAME_MAX, PROP, SETTING_PROPS, SLOT_COUNT, isWritable } from "./properties.ts";
 
 export const FUJIFILM = 0x04_cb;
@@ -43,10 +44,17 @@ export type CameraProblem =
 export class CameraError extends Error {
   readonly problem: CameraProblem;
   readonly detail: string;
-  constructor(problem: CameraProblem, detail = "", options?: ErrorOptions) {
+  /** カメラが受け付けなかった設定 */
+  readonly prop: SlotProp | null;
+  constructor(
+    problem: CameraProblem,
+    detail = "",
+    { prop = null, ...options }: ErrorOptions & { prop?: SlotProp | null } = {},
+  ) {
     super(detail ? `${problem}: ${detail}` : problem, options);
     this.problem = problem;
     this.detail = detail;
+    this.prop = prop;
   }
 }
 

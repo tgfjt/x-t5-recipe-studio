@@ -7,6 +7,7 @@ import type { Settings } from "../recipe/settings.ts";
 import { isGrid, valuesOf } from "../recipe/values.ts";
 import type { RowKey, Step } from "../recipe/values.ts";
 import { camera } from "../store/camera.svelte.ts";
+import type { PendingWrite } from "../store/db.ts";
 import { photos } from "../store/photos.svelte.ts";
 import { presetOf, recipes } from "../store/recipes.svelte.ts";
 import { TEXTS, i18n, remember, remembered } from "../text/i18n.svelte.ts";
@@ -214,11 +215,30 @@ class Ui {
     void tick().then(() => document.querySelector<HTMLElement>(on ? ".leave" : ".enter")?.focus());
   }
 
+  /** 元に戻していない登録の見出し。中断した直後の知らせと同じ言葉を使う */
+  pendingTitle({ slot, backupId, cause }: PendingWrite): string {
+    const { interrupted, pendingTitles } = i18n.t.camera;
+    const kind = camera.backups.find(({ id }) => id === backupId)?.reason?.kind ?? "written";
+    return (cause ? pendingTitles[cause] : interrupted[kind])(`C${slot}`);
+  }
+
+  /** 閉じたときにフォーカスを戻す、カメラの画面を開いたボタン */
+  #opener = ".camera";
+
   openCamera(): void {
     const isOpen = this.view === "edit" && this.panel === "camera";
     this.show("edit");
     this.panel = isOpen ? "recipe" : "camera";
     this.compare = false;
+    if (!isOpen) {
+      this.#opener = document.activeElement?.matches(".register") ? ".register" : ".camera";
+      return;
+    }
+    void tick().then(() => {
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLElement>(this.#opener)?.focus();
+      }
+    });
   }
 
   clearFilters(): void {

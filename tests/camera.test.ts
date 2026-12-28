@@ -392,7 +392,10 @@ describe("書きこみと復元", () => {
 
   it("カメラが断った設定があれば、そこで止まる", async () => {
     const { camera } = await connect({ refuse: "clarity" });
-    await expect(write(camera, target({}))).rejects.toMatchObject({ slot: 3, reason: { problem: "refused" } });
+    await expect(write(camera, target({}))).rejects.toMatchObject({
+      slot: 3,
+      reason: { problem: "refused", prop: "clarity" },
+    });
   });
 
   it("受けつけたと返しながら変わっていない設定を、照合で見つける", async () => {

@@ -13,16 +13,23 @@
     void recipes.draft.source;
     follow(list);
   });
+  // Tab では選んだレシピだけに止まり、矢印で前後へ移る
+  const hasCurrent = $derived(ui.all.some(({ id }) => id === recipes.draft.source));
   const ratio = $derived(Math.min(1.6, Math.max(1, ratioOf(photos.current))));
 </script>
 
 <nav aria-label={i18n.t.recipe.list}>
   <ul bind:this={list} style:--ratio={ratio}>
-    {#each ui.all as recipe (recipe.id)}
+    {#each ui.all as recipe, i (recipe.id)}
       {const on = $derived(recipe.id === recipes.draft.source)}
       {const { name, settings } = $derived(ui.look(recipe))}
       <li>
-        <button aria-current={on} onclick={() => recipes.select(recipe)} title={name}>
+        <button
+          aria-current={on}
+          tabindex={on || (i === 0 && !hasCurrent) ? 0 : -1}
+          onclick={() => recipes.select(recipe)}
+          title={name}
+        >
           <span class="photo frame">
             <Thumb entry={photos.current} {settings} />
           </span>

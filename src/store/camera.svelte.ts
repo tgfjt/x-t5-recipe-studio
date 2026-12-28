@@ -37,7 +37,14 @@ export type Result =
   | { kind: "restored"; slot: number; backupId: string; undone: "all" | "name" | null }
   /** others は、書いていないのに変わっていた登録 */
   | { kind: "mismatch"; slot: number; backupId: string; props: Array<SlotProp>; others: Array<number> }
-  | { kind: "interrupted"; slot: number; backupId: string; problem: CameraProblem; during: Purpose }
+  | {
+      kind: "interrupted";
+      slot: number;
+      backupId: string;
+      problem: CameraProblem;
+      prop: SlotProp | null;
+      during: Purpose;
+    }
   /** 書く前のバックアップを保存できなかったので、何も書いていない */
   | { kind: "unsaved"; slot: number }
   | { kind: "locked"; slot: number; props: ReadonlyArray<SlotProp> }
@@ -279,6 +286,10 @@ class CameraStore {
         } else {
           this.result = { kind: purpose, ...done };
         }
+        if (purpose !== "checked") {
+          // 登録先の選択を閉じ、終わったことが分かるようにする
+          this.selected = null;
+        }
         // 書きかけの登録は、確かめたり名前を変えたりしても書きかけのまま
         if (!wasPending || purpose === "written" || purpose === "restored") {
           await this.#settle(slot);
@@ -295,7 +306,7 @@ class CameraStore {
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
-        await this.#interrupted(camera, slot, backupId, error.reason.problem, purpose);
+        await this.#interrupted(camera, slot, backupId, error.reason, purpose);
         return;
       }
       // 1 文字も書いていないので、このために付けたしるしは外す
@@ -323,7 +334,7 @@ class CameraStore {
     camera: Camera,
     slot: number,
     backupId: string,
-    problem: CameraProblem,
+    { problem, prop }: CameraError,
     during: Purpose,
   ): Promise<void> {
     // 断られただけなら接続は生きている。今の中身を読みなおし、つながったまま、元に戻す操作を出す
@@ -336,7 +347,7 @@ class CameraStore {
     } catch {
       this.#drop(null);
     }
-    this.result = { kind: "interrupted", slot, backupId, problem, during };
+    this.result = { kind: "interrupted", slot, backupId, problem, prop, during };
   }
 
   async #markChecked(): Promise<void> {
@@ -401,6 +412,11 @@ class CameraStore {
     });
     return differing.length >= 3;
   }
+
+  /** 書きこみが途中で止まったか、意図しない変化が残っている。登録より先に、元に戻してもらう */
+  readonly needsRestore: boolean = $derived(
+    this.pending.length > 0 || this.result?.kind === "interrupted" || this.result?.kind === "mismatch",
+  );
 
   /** 書きかけの登録を戻すためのものは消さない */
   isNeeded({ id }: StoredBackup): boolean {

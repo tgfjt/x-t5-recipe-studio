@@ -50,10 +50,11 @@
 </script>
 
 <svg viewBox="0 0 256 {HEIGHT}" preserveAspectRatio="none" role="img" aria-label={i18n.t.photo.histogram}>
+  <!-- 3 色が重なった所が、色のない灰色になる組み合わせ -->
   {#if data}
-    <path d={path(data.r)} fill="#ff8f86" />
-    <path d={path(data.g)} fill="#86d486" />
-    <path d={path(data.b)} fill="#8fb4ff" />
+    <path d={path(data.r)} fill="#ff8f8f" />
+    <path d={path(data.g)} fill="#8ad48a" />
+    <path d={path(data.b)} fill="#8fa6ff" />
   {/if}
 </svg>
 

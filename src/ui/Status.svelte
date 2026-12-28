@@ -24,7 +24,7 @@
   {:else if camera.pending[0] && !isCameraOpen}
     {const [first] = $derived(camera.pending)}
     <p role="alert">
-      <span>{t.camera.pendingTitles[first.cause ?? "interrupted"](c(first.slot))}</span>
+      <span>{ui.pendingTitle(first)}</span>
       <button class="plain" onclick={() => ui.showCamera()}>{t.camera.look}</button>
     </p>
   {/if}
