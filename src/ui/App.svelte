@@ -8,34 +8,31 @@
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import type { Lang } from "../text/i18n.svelte.ts";
-  import CameraPanel from "./CameraPanel.svelte";
-  import Contact from "./Contact.svelte";
   import Dialog from "./Dialog.svelte";
-  import Icon from "./Icon.svelte";
-  import Library from "./Library.svelte";
+  import EditView from "./EditView.svelte";
   import { importRecipes } from "./library.ts";
-  import Mark from "./Mark.svelte";
   import Notice from "./Notice.svelte";
-  import PhotoRail from "./PhotoRail.svelte";
-  import RecipePanel from "./RecipePanel.svelte";
-  import Shelf from "./Shelf.svelte";
-  import Stage from "./Stage.svelte";
+  import PhotosView from "./PhotosView.svelte";
+  import RecipesView from "./RecipesView.svelte";
   import { thumbs } from "./thumbs.ts";
   import { isSave } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
   import type { View } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
-  const views: ReadonlyArray<View> = ["photo", "recipes", "photos"];
+  const views: ReadonlyArray<View> = ["recipes", "edit", "photos"];
   const langs: ReadonlyArray<[Lang, string]> = [
     ["ja", "日本語"],
     ["en", "English"],
   ];
 
+  /** スライダー、ラジオボタン、選択欄が自分で使うキー */
+  const VALUE_KEYS = /^(Arrow|Home$|End$|Page| $|Enter$|[a-z0-9]$)/i;
+
   let film: Film | null = $state.raw(null);
   let fatal: "webgl" | "film" | null = $state(null);
-  let stage: Stage | undefined = $state();
-  let library: Library | undefined = $state();
+  let edit: EditView | undefined = $state();
+  let library: RecipesView | undefined = $state();
 
   async function begin(): Promise<void> {
     fatal = null;
@@ -60,12 +57,11 @@
     }
     history.replaceState(null, "", location.pathname + location.search);
     recipes.receive(shared.name, shared.settings, shared.tags);
-    ui.cancelStrip();
+    ui.show("edit");
   }
 
   onMount(() => {
     void Promise.allSettled([recipes.start(), photos.start(), camera.start()]).then(() => {
-      ui.start();
       receive();
     });
     void begin();
@@ -105,7 +101,7 @@
       case "1":
       case "2":
       case "3":
-        return () => ui.show(views[Number(event.key) - 1] ?? "photo");
+        return () => ui.show(views[Number(event.key) - 1] ?? "recipes");
       case "ArrowUp":
         return () => photos.step(-1);
       case "ArrowDown":
@@ -115,23 +111,21 @@
       case "ArrowRight":
         return () => ui.stepRecipe(1);
       case "t":
-        return () => ui.openStrip("sim");
-      case "r":
-        return () => ui.openStrip("recipes");
+        return () => ui.choose("sim");
       case "c":
-        return () => ui.view === "photo" && !ui.strip && (ui.compare = !ui.compare);
+        return () => ui.view === "edit" && !ui.choices && ui.panel === "recipe" && (ui.compare = !ui.compare);
       case "+":
       case "=":
       case ";":
-        return () => stage?.zoom.in();
+        return () => edit?.zoom()?.in();
       case "-":
-        return () => stage?.zoom.out();
+        return () => edit?.zoom()?.out();
       case "0":
-        return () => stage?.zoom.fit();
+        return () => edit?.zoom()?.fit();
       case "9":
-        return () => stage?.zoom.actual();
+        return () => edit?.zoom()?.actual();
       case "f":
-        return () => ui.view === "photo" && (ui.onlyPhoto = !ui.onlyPhoto);
+        return () => ui.view === "edit" && !ui.choices && (ui.onlyPhoto = !ui.onlyPhoto);
       case "/":
         return () => {
           ui.show("recipes");
@@ -141,8 +135,8 @@
         return () => (ui.dialog = "keys");
       case "Escape":
         return () => {
-          if (ui.strip) {
-            ui.cancelStrip();
+          if (ui.choices) {
+            ui.endChoosing();
           } else if (ui.onlyPhoto) {
             ui.onlyPhoto = false;
           } else {
@@ -162,13 +156,16 @@
       return;
     }
     const { target } = event;
-    const typing = target instanceof HTMLInputElement;
-    if (typing && !isSave(event)) {
+    // 文字を入れる欄では何もしない。スライダーと選択欄では、値を変えるキーだけを渡す
+    const isField = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
+    const isText = isField && !["range", "radio"].includes(target.type);
+    const isCommand = event.metaKey || event.ctrlKey;
+    if (!isSave(event) && (isText ? true : isField && !isCommand && VALUE_KEYS.test(event.key))) {
       return;
     }
     // キーボードで選んだボタンの上では、スペースはそのボタンを押す
     const pressing = target instanceof HTMLButtonElement && ui.byKeyboard;
-    if (event.key === " " && ui.view === "photo" && !ui.strip && !pressing) {
+    if (event.key === " " && ui.view === "edit" && !ui.choices && !pressing) {
       event.preventDefault();
       ui.peek = true;
       return;
@@ -196,7 +193,7 @@
     }
     const pictures = files.filter((file) => !json.includes(file));
     if (pictures.length > 0) {
-      ui.show("photo");
+      ui.show("edit");
       void photos.open(pictures);
     }
   }
@@ -223,59 +220,49 @@
 
 {#if fatal}
   <main class="fatal">
-    <Mark />
     <h1>{t.fatal[fatal]}</h1>
     <p>{fatal === "webgl" ? t.fatal.webglBody : t.fatal.filmBody}</p>
-    <button class="solid" onclick={() => (fatal === "webgl" ? location.reload() : begin())}>{t.fatal.reload}</button>
+    <button class="primary" onclick={() => (fatal === "webgl" ? location.reload() : begin())}>{t.fatal.reload}</button>
   </main>
 {:else}
-  <main class={[ui.view, { only: ui.onlyPhoto }]}>
-    <header class="top">
-      <h1><Mark />{t.app.name}</h1>
-      <nav aria-label={t.views.label}>
+  <main>
+    <header>
+      <h1>{t.app.name}</h1>
+      <nav class="segments" aria-label={t.views.label}>
         {#each views as view (view)}
           <button aria-current={ui.view === view} onclick={() => ui.show(view)}>{t.views[view]}</button>
         {/each}
       </nav>
       <div class="end">
-        <div class="lang" role="group" aria-label="Language">
-          {#each langs as [lang, label] (lang)}
-            <button {lang} aria-pressed={i18n.lang === lang} onclick={() => i18n.set(lang)}>{label}</button>
-          {/each}
-        </div>
-        <button class="help" aria-label={t.keys.title} title={t.keys.title} onclick={() => (ui.dialog = "keys")}>
-          ?
-        </button>
-        <button class="line camera" aria-pressed={ui.panel === "camera"} onclick={() => ui.toggleCamera()}>
+        <button
+          class="plain camera"
+          aria-pressed={ui.view === "edit" && ui.panel === "camera"}
+          onclick={() => ui.openCamera()}
+        >
           {camera.info ? t.camera.opened(camera.simulated ? t.camera.simulated : camera.info.model) : t.camera.open}
+        </button>
+        <select
+          aria-label={t.app.language}
+          value={i18n.lang}
+          onchange={(event) => i18n.set(event.currentTarget.value as Lang)}
+        >
+          {#each langs as [lang, label] (lang)}<option value={lang} {lang}>{label}</option>{/each}
+        </select>
+        <button class="icon" aria-label={t.keys.title} title={t.keys.title} onclick={() => (ui.dialog = "keys")}>
+          <span class="help">?</span>
         </button>
       </div>
     </header>
-    {#if film}
-      {#if ui.view !== "photos"}<PhotoRail />{/if}
-      {#if ui.view === "photo"}
-        <Stage bind:this={stage} {film} onfatal={() => (fatal = "webgl")} />
-      {:else if ui.view === "photos"}
-        <Contact />
-      {:else}
-        <Library bind:this={library} />
-      {/if}
-      {#if ui.view !== "recipes"}<Shelf />{/if}
-      {#if ui.panel === "camera"}<CameraPanel />{:else}<RecipePanel />{/if}
-    {:else}
+    {#if !film}
       <p class="starting" role="status">{t.common.starting}</p>
+    {:else if ui.view === "recipes"}
+      <RecipesView bind:this={library} />
+    {:else if ui.view === "edit"}
+      <EditView bind:this={edit} {film} onfatal={() => (fatal = "webgl")} />
+    {:else}
+      <PhotosView />
     {/if}
   </main>
-{/if}
-{#if ui.onlyPhoto}
-  <button
-    class="leave"
-    aria-label={t.photo.leaveOnlyPhoto}
-    title={t.photo.leaveOnlyPhoto}
-    onclick={() => (ui.onlyPhoto = false)}
-  >
-    <Icon name="close" />
-  </button>
 {/if}
 {#if dropping}
   <div class="drop"><p>{t.photo.drop}</p></div>
@@ -291,104 +278,42 @@
 <style>
   main:not(.fatal) {
     display: grid;
-    grid-template:
-      "top top top" 40px
-      "rail stage panel" minmax(0, 1fr)
-      "rail scale panel" 76px
-      "rail shelf panel" 100px / 92px minmax(0, 1fr) 292px;
-    column-gap: 24px;
+    grid-template: 56px minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 960px;
     height: 100dvh;
-    padding: 10px 24px 14px 20px;
   }
-  main.photos {
-    grid-template:
-      "top top top" 40px
-      "stage stage panel" minmax(0, 1fr)
-      "scale scale panel" 76px
-      "shelf shelf panel" 100px / 92px minmax(0, 1fr) 292px;
-  }
-  .top {
-    grid-area: top;
+  header {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
-    align-items: start;
+    align-items: center;
+    padding: 0 20px 0 24px;
   }
   h1 {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    font-size: 16px;
-    line-height: 28px;
-    letter-spacing: 0.04em;
-  }
-  h1 :global(svg) {
-    width: 24px;
-    height: 18px;
-  }
-  nav {
-    display: flex;
-    gap: 28px;
+    font-size: 15px;
   }
   nav button {
-    height: 28px;
-    font-size: 14px;
-  }
-  nav button:hover {
-    color: #fff;
-  }
-  nav button[aria-current="true"] {
-    color: #fff;
-    font-weight: 700;
-    box-shadow: 0 2px 0 #fff;
+    min-width: 76px;
+    padding-block: 5px;
   }
   .end {
     display: flex;
-    gap: 18px;
+    gap: 8px;
     align-items: center;
     justify-content: flex-end;
   }
-  .lang {
-    display: flex;
-    gap: 12px;
-    font-size: 12px;
+  .camera {
+    font-weight: 500;
   }
-  .lang button[aria-pressed="true"],
-  .lang button:hover,
-  .help:hover {
-    color: #fff;
+  select {
+    height: 34px;
   }
   .help {
-    width: 24px;
-    height: 28px;
     font-size: 15px;
-    text-align: center;
-  }
-  .camera[aria-pressed="true"] {
-    color: #000;
-    background: #fff;
+    font-weight: 500;
   }
   .starting {
-    grid-area: stage;
     place-self: center;
-  }
-  main.only {
-    grid-template: "stage" 1fr / 1fr;
-    padding: 0;
-  }
-  main.only > :global(:not(.stage)) {
-    display: none;
-  }
-  .leave {
-    position: fixed;
-    top: 12px;
-    right: 12px;
-    display: grid;
-    place-content: center;
-    width: 36px;
-    height: 36px;
-    color: #fff;
-    background: #000;
+    color: var(--quiet);
   }
   .fatal {
     display: grid;
@@ -401,7 +326,7 @@
     font-size: 15px;
   }
   .fatal h1 {
-    font-size: 26px;
+    font-size: 24px;
     line-height: 1.4;
   }
   .drop {
@@ -410,12 +335,11 @@
     z-index: 20;
     display: grid;
     place-content: center;
-    color: #fff;
-    font-size: 26px;
-    font-weight: 700;
+    font-size: 24px;
+    font-weight: 600;
     pointer-events: none;
-    background: rgb(0 0 0 / 60%);
-    outline: 4px solid #fff;
+    background: rgb(244 244 244 / 90%);
+    outline: 3px solid var(--ink);
     outline-offset: -16px;
   }
   .adding {
@@ -425,7 +349,8 @@
     z-index: 10;
     padding: 12px 22px;
     color: #fff;
-    background: #000;
+    background: var(--ink);
+    border-radius: 10px;
     translate: -50% -50%;
   }
 </style>

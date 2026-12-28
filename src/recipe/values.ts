@@ -1,24 +1,21 @@
 import type { Text } from "../text/ja.ts";
-import { CHOICES, FILTERS, GRAINS, LEVELS, PRIORITIES, RANGES, clampStep, joinSim, splitSim } from "./settings.ts";
+import { CHOICES, FILTERS, GRAINS, LEVELS, PRIORITIES, RANGES, joinSim, splitSim } from "./settings.ts";
 import type { NumericKey, Settings, Sim } from "./settings.ts";
 
 /** 2 つの値を縦と横にとって、格子で選ぶもの */
 export type GridKey = "shift" | "tint";
 export const isGrid = (key: string | null): key is GridKey => key === "shift" || key === "tint";
 
-/** 試し焼きの目盛りになるもの。設定の一覧の 1 行に当たる */
-export type StripKey = Exclude<keyof Settings, "shiftR" | "shiftB" | "monoWarm" | "monoMagenta"> | "filter" | GridKey;
+/** 設定の一覧の 1 行に当たるもの */
+export type RowKey = Exclude<keyof Settings, "shiftR" | "shiftB" | "monoWarm" | "monoMagenta"> | "filter" | GridKey;
 
 export interface Step {
   settings: Settings;
-  /** 帯の下に出す短い名前 */
-  short: string;
-  /** 読みあげと、広げたときの名前 */
   label: string;
 }
 
-export interface Strip {
-  key: StripKey;
+/** 1 つの設定がとる値の並び */
+export interface Values {
   columns: number;
   rows: number;
   /** 上の行から順に、左から右へ */
@@ -26,7 +23,7 @@ export interface Strip {
   current: number;
 }
 
-/** 帯に並べる順。カラーを先に、近い調子どうしを隣にする */
+/** 並べる順。カラーを先に、近い調子どうしを隣にする */
 export const SIM_ORDER: ReadonlyArray<Sim> = [
   "provia",
   "velvia",
@@ -53,7 +50,7 @@ export function signedText(value: number): string {
   return `${value > 0 ? "+" : "−"}${Math.abs(value)}`;
 }
 
-export function valueText(key: StripKey, s: Settings, t: Text): string {
+export function valueText(key: RowKey, s: Settings, t: Text): string {
   switch (key) {
     case "sim": {
       const split = splitSim(s.sim);
@@ -89,7 +86,7 @@ function numeric(key: Exclude<NumericKey, "kelvin" | "shiftR" | "shiftB" | "mono
   return Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => min + i * step);
 }
 
-function variants(key: Exclude<StripKey, GridKey>, s: Settings): Array<Settings> {
+function variants(key: Exclude<RowKey, GridKey>, s: Settings): Array<Settings> {
   switch (key) {
     case "sim": {
       // フィルターは、同じ種類のモノクロへ移っても保つ
@@ -124,14 +121,13 @@ function variants(key: Exclude<StripKey, GridKey>, s: Settings): Array<Settings>
 const GRID_SIDE = 5;
 
 const GRIDS = {
-  shift: { x: "shiftR", y: "shiftB", steps: [1, 2, 3] },
-  tint: { x: "monoWarm", y: "monoMagenta", steps: [1, 4, 8] },
+  shift: { x: "shiftR", y: "shiftB", step: 2 },
+  tint: { x: "monoWarm", y: "monoMagenta", step: 4 },
 } as const;
-export const gridSteps = (key: GridKey): ReadonlyArray<number> => GRIDS[key].steps;
 
 /** 縦と横に 5 つずつの格子。今の値をなるべく中央に置く */
-function makeGrid(key: GridKey, s: Settings, step: number, t: Text): Strip {
-  const { x, y } = GRIDS[key];
+function gridOf(key: GridKey, s: Settings, t: Text): Values {
+  const { x, y, step } = GRIDS[key];
   const window = (value: number) => {
     const reach = 2 * step;
     const edge = RANGES[x].max;
@@ -154,33 +150,22 @@ function makeGrid(key: GridKey, s: Settings, step: number, t: Text): Strip {
   const steps = down.flatMap((vertical) =>
     across.map((horizontal) => {
       const settings = { ...s, [x]: horizontal, [y]: vertical };
-      const label = valueText(key, settings, t);
-      return { settings, short: label, label };
+      return { settings, label: valueText(key, settings, t) };
     }),
   );
   const current = steps.findIndex(({ settings }) => settings[x] === s[x] && settings[y] === s[y]);
-  return { key, columns: GRID_SIDE, rows: GRID_SIDE, steps, current };
+  return { columns: GRID_SIDE, rows: GRID_SIDE, steps, current };
 }
 
-export function makeStrip(key: StripKey, settings: Settings, t: Text, gridStep = 2): Strip {
+export function valuesOf(key: RowKey, settings: Settings, t: Text): Values {
   if (isGrid(key)) {
-    return makeGrid(key, settings, gridStep, t);
+    return gridOf(key, settings, t);
   }
-  const steps = variants(key, settings).map((item) => {
-    const label = key === "sim" ? t.sims[item.sim] : valueText(key, item, t);
-    const base = splitSim(item.sim)?.base ?? item.sim;
-    return { settings: item, label, short: key === "sim" ? (t.simsShort[base] ?? t.sims[base]) : label };
-  });
+  const steps = variants(key, settings).map((item) => ({
+    settings: item,
+    label: key === "sim" ? t.sims[item.sim] : valueText(key, item, t),
+  }));
   const same = (item: Settings) =>
     key === "sim" || key === "filter" ? item.sim === settings.sim : item[key] === settings[key];
-  return { key, columns: steps.length, rows: 1, steps, current: steps.findIndex((step) => same(step.settings)) };
-}
-
-/** 一覧の行で値を 1 段だけ動かす。端ではそのまま */
-export function nudge(key: StripKey, settings: Settings, direction: 1 | -1, t: Text): Settings {
-  if (key === "kelvin") {
-    return { ...settings, kelvin: clampStep(settings.kelvin + direction * 100, RANGES.kelvin) };
-  }
-  const { steps, current } = makeStrip(key, settings, t);
-  return steps[current + direction]?.settings ?? settings;
+  return { columns: steps.length, rows: 1, steps, current: steps.findIndex((step) => same(step.settings)) };
 }

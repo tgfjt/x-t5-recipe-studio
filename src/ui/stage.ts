@@ -7,25 +7,24 @@ export type Cell = Look | "original";
 export interface Layout {
   /** 写真が見えている四角（CSS ピクセル） */
   frame: Rect;
-  /** 帯の境目。左端から右端まで */
-  columns: Array<number>;
-  rows: Array<number>;
+  /** 比べているときの境界線の位置 */
+  line: number;
   /** 写真の 1 画素が、画面の何画素になっているか */
   scale: number;
 }
 
-export interface Grid {
-  /** これが変わると、開きなおす */
-  id: string;
-  columns: number;
-  rows: number;
+export interface Tiles {
   cells: Array<Cell>;
-  current: number;
+  boxes: Array<Rect>;
+  /** 写真の一部だけを大きく見せるときの、写真の中の位置。null なら全体 */
+  at: [number, number] | null;
 }
 
-const GRAY = 0x76 / 255;
-const UNEXPOSED = [0.36, 0.36, 0.36] as const;
+/** 画面の地の色（global.css の --back と同じ） */
+export const BACK: number = 0xf4 / 255;
 const MAX_ZOOM = 16;
+/** 粒状やシャープネスを見せるときに、写真の 1 画素を画面の何画素にするか */
+const CLOSE_UP = 2;
 
 /** 写真の中の位置を、room の幅の窓が写真からはみ出さない範囲に収める */
 function within(value: number, size: number, room: number): number {
@@ -33,12 +32,18 @@ function within(value: number, size: number, room: number): number {
   return Math.min(1 - half, Math.max(half, value));
 }
 
+function between(a: Rect, b: Rect, t: number): Rect {
+  const mix = (from: number, to: number) => from + (to - from) * t;
+  return { x: mix(a.x, b.x), y: mix(a.y, b.y), width: mix(a.width, b.width), height: mix(a.height, b.height) };
+}
+
 type Mode =
   | { kind: "whole" }
-  | { kind: "strip"; grid: Grid; closing: boolean }
-  | { kind: "pair"; left: Cell; closing: boolean };
+  | { kind: "pair"; left: Cell; closing: boolean }
+  /** lead は、開くときと閉じるときに 1 枚の写真とつながって見える枠 */
+  | { kind: "tiles"; tiles: Tiles; lead: number; closing: boolean };
 
-/** 写真を帯に分けて描き、帯の幅、拡大、移動をばねで動かす */
+/** 写真を描く。1 枚、2 つに分けた比較、並べた比較の 3 通りがある */
 export class Stage {
   onlayout: (layout: Layout) => void = () => undefined;
   readonly #developer: Developer;
@@ -46,22 +51,18 @@ export class Stage {
   #photo: Photo | null = null;
   #whole: Cell | null = null;
   #mode: Mode = { kind: "whole" };
-  #columns: Array<Spring> = [];
-  #rows: Array<Spring> = [];
   readonly #split = new Spring(0);
+  /** 並べた枠の 1 つが、写真の全体まで広がっている度合い */
+  readonly #grow = new Spring(0, 18);
   readonly #zoom = new Spring(0, 14);
   readonly #x = new Spring(0.5, 14);
   readonly #y = new Spring(0.5, 14);
-  readonly #repeat = new Spring(0, 13);
+  readonly #springs = [this.#split, this.#grow, this.#zoom, this.#x, this.#y];
   #width = 1;
   #height = 1;
-  /** 下に目盛りがあるとき */
-  low = true;
   #ratio = 1;
   #frame = 0;
   #last = 0;
-  /** 最初の 1 枚だけ、帯を左から順に焼きつける */
-  #exposure: { start: number; step: number } | null = null;
 
   constructor(developer: Developer, still: () => boolean) {
     this.#developer = developer;
@@ -86,56 +87,28 @@ export class Stage {
     this.wake();
   }
 
-  /** 1 枚に当てるもの。帯を開いていない間はこれだけを描く */
   setWhole(cell: Cell): void {
     this.#whole = cell;
     this.wake();
   }
 
-  expose(step: number): void {
-    if (!this.#still()) {
-      this.#exposure = { start: performance.now(), step };
+  /** 1 つの設定の値を並べる。今の値の枠が、1 枚の写真から縮んで収まる */
+  tiles(tiles: Tiles, lead: number): void {
+    if (this.#mode.kind !== "tiles" || this.#mode.closing) {
+      this.#grow.jump(1);
+      this.#grow.target = 0;
     }
-    this.wake();
-  }
-
-  open(grid: Grid): void {
-    const mode = this.#mode;
-    if (
-      mode.kind === "strip" &&
-      !mode.closing &&
-      mode.grid.id === grid.id &&
-      mode.grid.cells.length === grid.cells.length
-    ) {
-      this.#mode = { kind: "strip", grid, closing: false };
-      this.wake();
-      return;
-    }
-    const column = Math.max(0, grid.current) % grid.columns;
-    const row = Math.floor(Math.max(0, grid.current) / grid.columns);
-    const started = mode.kind === "strip" && mode.grid.id === grid.id && mode.grid.cells.length === grid.cells.length;
-    if (!started) {
-      this.#columns = Array.from({ length: grid.columns }, (_, i) => new Spring(i === column ? 1 : 0));
-      this.#rows = Array.from({ length: grid.rows }, (_, i) => new Spring(i === row ? 1 : 0));
-    }
-    this.#mode = { kind: "strip", grid, closing: false };
-    this.hover(-1);
+    this.#mode = { kind: "tiles", tiles, lead, closing: false };
     this.#settle();
   }
 
-  /** 選んだ帯を写真全体に広げて閉じる */
-  close(chosen: number): void {
-    const mode = this.#mode;
-    if (mode.kind === "pair") {
-      this.#mode = { ...mode, closing: true };
-      this.#split.target = 0;
-    } else if (mode.kind === "strip") {
-      const at = Math.max(0, chosen);
-      this.#mode = { ...mode, closing: true };
-      this.#columns.forEach((spring, i) => (spring.target = i === at % mode.grid.columns ? 1 : 0));
-      this.#rows.forEach((spring, i) => (spring.target = i === Math.floor(at / mode.grid.columns) ? 1 : 0));
+  /** 選んだ枠が、1 枚の写真に戻る */
+  endTiles(lead: number): void {
+    if (this.#mode.kind === "tiles") {
+      this.#mode = { ...this.#mode, lead, closing: true };
+      this.#grow.target = 1;
+      this.#settle();
     }
-    this.#settle();
   }
 
   pair(left: Cell, at = 0.5): void {
@@ -147,7 +120,15 @@ export class Stage {
     this.#settle();
   }
 
-  /** 境目をポインターに合わせる。指に遅れないよう、ばねを通さない */
+  endPair(): void {
+    if (this.#mode.kind === "pair") {
+      this.#mode = { ...this.#mode, closing: true };
+      this.#split.target = 0;
+      this.#settle();
+    }
+  }
+
+  /** 境界線をポインターに合わせる。指に遅れないよう、ばねを通さない */
   drag(at: number): void {
     this.#split.jump(Math.min(1, Math.max(0, at)));
     this.wake();
@@ -157,60 +138,13 @@ export class Stage {
     return this.#split.target;
   }
 
-  /** 指している帯を広げる */
-  hover(index: number): void {
-    const mode = this.#mode;
-    if (mode.kind !== "strip" || mode.closing) {
-      return;
-    }
-    const { columns, rows } = mode.grid;
-    const wide = (count: number) => (count >= 8 ? 1.8 : count >= 4 ? 1.7 : 1.25);
-    this.#columns.forEach((spring, i) => (spring.target = index >= 0 && i === index % columns ? wide(columns) : 1));
-    this.#rows.forEach(
-      (spring, i) => (spring.target = index >= 0 && rows > 1 && i === Math.floor(index / columns) ? wide(rows) : 1),
-    );
-    this.#settle();
-  }
-
-  /** CSS ピクセルの位置にある帯 */
-  indexAt(x: number, y: number): number {
-    const mode = this.#mode;
-    if (mode.kind !== "strip" || mode.closing) {
-      return -1;
-    }
-    const { frame, columns, rows } = this.layout();
-    if (x < frame.x || y < frame.y || x >= frame.x + frame.width || y >= frame.y + frame.height) {
-      return -1;
-    }
-    const column = columns.findIndex((edge, i) => x >= edge && x < (columns[i + 1] ?? 0));
-    const row = rows.findIndex((edge, i) => y >= edge && y < (rows[i + 1] ?? 0));
-    return column < 0 || row < 0 ? -1 : row * mode.grid.columns + column;
-  }
-
-  /** どの帯にも同じ場所を見せる。at は写真の中の位置、zoom は 1 画素を画面の何画素にするか */
-  repeat(at: [number, number] | null, zoom?: number): void {
-    this.#repeat.target = at ? 1 : 0;
-    if (at) {
-      [this.#x.target, this.#y.target] = at;
-    }
-    if (zoom !== undefined) {
-      this.#zoom.target = Math.max(0, this.#actual() + Math.log(zoom));
-    }
-    this.#clamp();
-    this.#settle();
-  }
-
   #settle(): void {
     if (this.#still()) {
-      for (const spring of this.#springs()) {
+      for (const spring of this.#springs) {
         spring.jump(spring.target);
       }
     }
     this.wake();
-  }
-
-  #springs(): Array<Spring> {
-    return [...this.#columns, ...this.#rows, this.#split, this.#zoom, this.#x, this.#y, this.#repeat];
   }
 
   // ── 拡大と移動
@@ -224,10 +158,6 @@ export class Stage {
   /** 写真の 1 画素を画面の 1 画素で表す倍率（全体表示を 0 とした対数） */
   #actual(): number {
     return Math.max(0, Math.log(1 / this.#ratio / this.#fit()));
-  }
-
-  get center(): [number, number] {
-    return [this.#x.target, this.#y.target];
   }
 
   get isFit(): boolean {
@@ -258,8 +188,7 @@ export class Stage {
     this.#zoom.target = Math.min(Math.max(top, 0), Math.max(0, this.#zoom.target + Math.log(factor)));
     const after = Math.exp(this.#zoom.target) * this.#fit();
     this.#x.target += ((x - this.#width / 2) / photo.width) * (1 / before - 1 / after);
-    const away = (scale: number) => (y - this.#height / 2 - this.#rest(photo.height * scale)) / (photo.height * scale);
-    this.#y.target += away(before) - away(after);
+    this.#y.target += ((y - this.#height / 2) / photo.height) * (1 / before - 1 / after);
     this.#clamp();
     if (direct) {
       for (const spring of [this.#zoom, this.#x, this.#y]) {
@@ -289,65 +218,32 @@ export class Stage {
       return;
     }
     const scale = Math.exp(this.#zoom.target) * this.#fit();
-    // 同じ場所をくりかえすときは、帯 1 本の幅に入ればよい
-    const { columns = 1, rows = 1 } =
-      this.#repeat.target > 0 && this.#mode.kind === "strip" && !this.#mode.closing ? this.#mode.grid : {};
-    const [width, height] = [photo.width * scale, photo.height * scale];
-    this.#x.target = within(this.#x.target, width, Math.min(width, this.#width) / columns);
-    this.#y.target = within(this.#y.target, height, Math.min(height, this.#height) / rows);
+    this.#x.target = within(this.#x.target, photo.width * scale, this.#width);
+    this.#y.target = within(this.#y.target, photo.height * scale, this.#height);
   }
 
   // ── 描画
 
   layout(): Layout {
-    const photo = this.#photo;
     const scale = Math.exp(this.#zoom.value) * this.#fit();
-    const at = this.#place(photo, scale, 0);
-    const left = Math.max(0, at.x);
-    const top = Math.max(0, at.y);
+    const at = this.#place(scale);
+    const x = Math.max(0, at.x);
+    const y = Math.max(0, at.y);
     const frame = {
-      x: left,
-      y: top,
-      width: Math.min(this.#width, at.x + at.width) - left,
-      height: Math.min(this.#height, at.y + at.height) - top,
+      x,
+      y,
+      width: Math.min(this.#width, at.x + at.width) - x,
+      height: Math.min(this.#height, at.y + at.height) - y,
     };
-    const edges = (weights: Array<number>, from: number, size: number) => {
-      const sum = weights.reduce((a, b) => a + b, 0) || 1;
-      let run = 0;
-      return [from, ...weights.map((weight) => from + (size * (run += weight)) / sum)];
-    };
-    const mode = this.#mode;
-    const columns =
-      mode.kind === "strip"
-        ? this.#columns.map(({ value }) => Math.max(0, value))
-        : mode.kind === "pair"
-          ? [this.#split.value, 1 - this.#split.value]
-          : [1];
-    const rows = mode.kind === "strip" ? this.#rows.map(({ value }) => Math.max(0, value)) : [1];
-    return {
-      frame,
-      columns: edges(columns, frame.x, frame.width),
-      rows: edges(rows, frame.y, frame.height),
-      scale: scale * this.#ratio,
-    };
+    return { frame, line: x + frame.width * this.#split.value, scale: scale * this.#ratio };
   }
 
-  /** 低い写真は下にそろえ、帯の名前との間をあけない。height は写真の高さ */
-  #rest(height: number): number {
-    return this.low ? Math.max(0, (this.#height - height) / 2) : 0;
-  }
-
-  /** free が 1 のときは、写真の端が画面の内側へ来てもよい */
-  #place(photo: Photo | null, scale: number, free: number): Rect {
-    const width = (photo?.width ?? 0) * scale;
-    const height = (photo?.height ?? 0) * scale;
-    const at = (value: number, size: number, room: number) => {
-      const inside = within(value, size, room);
-      return inside + (value - inside) * free;
-    };
+  #place(scale: number): Rect {
+    const width = (this.#photo?.width ?? 0) * scale;
+    const height = (this.#photo?.height ?? 0) * scale;
     return {
-      x: this.#width / 2 - at(this.#x.value, width, this.#width) * width,
-      y: this.#height / 2 + this.#rest(height) - at(this.#y.value, height, this.#height) * height,
+      x: this.#width / 2 - within(this.#x.value, width, this.#width) * width,
+      y: this.#height / 2 - within(this.#y.value, height, this.#height) * height,
       width,
       height,
     };
@@ -365,17 +261,16 @@ export class Stage {
     this.#frame = 0;
     const seconds = Math.min(0.05, Math.max(0.001, (time - this.#last) / 1000));
     let moving = false;
-    for (const spring of this.#springs()) {
+    for (const spring of this.#springs) {
       if (spring.step(seconds)) {
         moving = true;
       }
     }
-    const mode = this.#mode;
-    if (!moving && mode.kind !== "whole" && mode.closing) {
+    if (!moving && this.#mode.kind !== "whole" && this.#mode.closing) {
       this.#mode = { kind: "whole" };
     }
     this.draw();
-    if (moving || this.#exposure) {
+    if (moving) {
       this.#last = time;
       this.#frame = requestAnimationFrame((next) => this.#tick(next));
     }
@@ -388,52 +283,59 @@ export class Stage {
     if (developer.lost) {
       return;
     }
-    developer.clear([GRAY, GRAY, GRAY]);
+    developer.clear([BACK, BACK, BACK]);
     const photo = this.#photo;
     const whole = this.#whole;
-    if (!photo || whole === null) {
-      return;
+    if (photo && whole !== null) {
+      developer.draw(photo, this.#bands(photo, whole, layout));
     }
-    const { frame, columns, rows } = layout;
-    const repeat = this.#repeat.value;
-    const at = this.#place(photo, layout.scale / this.#ratio, repeat);
-    const mode = this.#mode;
-    const cells: Array<Cell> =
-      mode.kind === "strip" ? mode.grid.cells : mode.kind === "pair" ? [mode.left, whole] : [whole];
-    const bands: Array<Band> = [];
-    const shown = this.#exposed(cells.length);
-    const wide = columns.length - 1;
-    for (const [i, look] of cells.slice(0, shown).entries()) {
-      const column = i % wide;
-      const row = Math.floor(i / wide);
-      const [left = 0, right = 0] = columns.slice(column, column + 2);
-      const [top = 0, bottom = 0] = rows.slice(row, row + 2);
-      if (right - left < 0.01 || bottom - top < 0.01) {
-        continue;
-      }
-      const dx = repeat * ((left + right) / 2 - (frame.x + frame.width / 2));
-      const dy = repeat * ((top + bottom) / 2 - (frame.y + frame.height / 2));
-      bands.push({
-        clip: this.#scaled({ x: left, y: top, width: right - left, height: bottom - top }),
-        photo: this.#scaled({ ...at, x: at.x + dx, y: at.y + dy }),
-        look,
-      });
-    }
-    if (shown < cells.length) {
-      developer.fill(this.#scaled(frame), UNEXPOSED);
-    }
-    developer.draw(photo, bands);
   }
 
-  #exposed(count: number): number {
-    if (!this.#exposure) {
-      return count;
+  #bands(photo: Photo, whole: Cell, { frame, line, scale }: Layout): Array<Band> {
+    const mode = this.#mode;
+    const whither = this.#place(scale / this.#ratio);
+    if (mode.kind === "tiles") {
+      const { cells, boxes, at } = mode.tiles;
+      const grow = this.#grow.value;
+      const bands = boxes.flatMap((box, i): Array<Band> => {
+        const look = cells[i];
+        if (!look) {
+          return [];
+        }
+        const inside = this.#inside(photo, box, at);
+        const isLead = i === mode.lead;
+        const clip = isLead ? between(box, frame, grow) : box;
+        const place = isLead ? between(inside, whither, grow) : inside;
+        return [{ clip: this.#scaled(clip), photo: this.#scaled(place), look }];
+      });
+      // 広がる枠を、ほかの枠の手前に描く
+      const [lead] = bands.splice(Math.max(0, mode.lead), 1);
+      return lead ? [...bands, lead] : bands;
     }
-    const shown = Math.floor((performance.now() - this.#exposure.start) / this.#exposure.step);
-    if (shown >= count) {
-      this.#exposure = null;
+    const place = this.#scaled(whither);
+    if (mode.kind === "whole") {
+      return [{ clip: this.#scaled(frame), photo: place, look: whole }];
     }
-    return Math.min(shown, count);
+    const width = line - frame.x;
+    return [
+      { clip: this.#scaled({ ...frame, width }), photo: place, look: mode.left },
+      { clip: this.#scaled({ ...frame, x: line, width: frame.width - width }), photo: place, look: whole },
+    ];
+  }
+
+  /** 並べた枠の 1 つに写真を置く */
+  #inside(photo: Photo, box: Rect, at: [number, number] | null): Rect {
+    if (!at) {
+      return box;
+    }
+    const width = (photo.width * CLOSE_UP) / this.#ratio;
+    const height = (photo.height * CLOSE_UP) / this.#ratio;
+    return {
+      x: box.x + box.width / 2 - within(at[0], width, box.width) * width,
+      y: box.y + box.height / 2 - within(at[1], height, box.height) * height,
+      width,
+      height,
+    };
   }
 
   #scaled({ x, y, width, height }: Rect): Rect {

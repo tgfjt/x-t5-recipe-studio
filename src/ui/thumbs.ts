@@ -1,17 +1,15 @@
 import { Developer } from "../engine/developer.ts";
-import type { Band, Histogram, Photo } from "../engine/developer.ts";
+import type { Histogram, Photo } from "../engine/developer.ts";
 import type { Film } from "../engine/film.ts";
 import type { Look } from "../engine/look.ts";
+import { BACK } from "./stage.ts";
 import type { Cell } from "./stage.ts";
 import { photos } from "../store/photos.svelte.ts";
 import type { PhotoEntry } from "../store/photos.svelte.ts";
 
 export interface ThumbSpec {
   entry: PhotoEntry;
-  cells: Array<Cell>;
-  columns: number;
-  /** cover: 枠を写真で埋める、contain: 写真の全体を入れる */
-  fit: "cover" | "contain";
+  look: Cell;
 }
 
 const SIDE = 640;
@@ -101,30 +99,18 @@ class Thumbs {
     this.#wake();
   }
 
-  #draw(developer: Developer, canvas: HTMLCanvasElement, photo: Photo, { cells, columns, fit }: ThumbSpec): void {
+  #draw(developer: Developer, canvas: HTMLCanvasElement, photo: Photo, { look }: ThumbSpec): void {
     const { width, height } = canvas;
     if (width === 0 || height === 0 || developer.lost) {
       return;
     }
-    const ratios = [width / photo.width, height / photo.height] as const;
-    const scale = fit === "cover" ? Math.max(...ratios) : Math.min(...ratios);
+    // 枠を写真で埋め、はみ出す部分を切る
+    const scale = Math.max(width / photo.width, height / photo.height);
     const w = photo.width * scale;
     const h = photo.height * scale;
     const at = { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
-    const frame = {
-      x: Math.max(0, at.x),
-      y: Math.max(0, at.y),
-      width: Math.min(w, width),
-      height: Math.min(h, height),
-    };
-    const rows = Math.ceil(cells.length / columns);
-    const bands = cells.map((look, i): Band => {
-      const x = frame.x + (frame.width * (i % columns)) / columns;
-      const y = frame.y + (frame.height * Math.floor(i / columns)) / rows;
-      return { clip: { x, y, width: frame.width / columns, height: frame.height / rows }, photo: at, look };
-    });
-    developer.clear([0x76 / 255, 0x76 / 255, 0x76 / 255]);
-    developer.draw(photo, bands);
+    developer.clear([BACK, BACK, BACK]);
+    developer.draw(photo, [{ clip: { x: 0, y: 0, width, height }, photo: at, look }]);
     canvas.getContext("2d")?.drawImage(developer.canvas, 0, 0, width, height, 0, 0, width, height);
   }
 }

@@ -6,7 +6,7 @@
   import type { StoredBackup } from "../store/db.ts";
   import { isInactive } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
-  import { valueText } from "../recipe/strip.ts";
+  import { valueText } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
@@ -77,13 +77,13 @@
   /** 一覧の下のほうで操作していても、結果が見えるようにする */
   const show = (message: HTMLElement) => message.scrollIntoView({ block: "nearest" });
   let panel: HTMLElement;
-  // 接続や書きこみの間に、押したボタンが消える。キーボードの操作を、次に使う場所へ移す
+  // 接続や書き込みの間に、押したボタンが消える。キーボードの操作を、次に使う場所へ移す
   $effect(() => {
     void camera.isChecked;
     if (camera.busy) {
       return;
     }
-    const next = !result ? ".slots button, .body > .solid" : result.kind === "checked" ? ".put .solid" : ".message";
+    const next = !result ? ".slots button, .body > .primary" : result.kind === "checked" ? ".put .primary" : ".message";
     void tick().then(() => {
       if (ui.byKeyboard && document.activeElement === document.body) {
         panel.querySelector<HTMLElement>(next)?.focus();
@@ -102,18 +102,26 @@
 <section class="panel" aria-label={text.title} bind:this={panel}>
   <header>
     <h2>{info ? info.model : text.title}</h2>
-    <button aria-label={text.close} title={text.close} onclick={() => ui.toggleCamera()}><Icon name="close" /></button>
+    <button class="icon" aria-label={text.close} title={text.close} onclick={() => ui.openCamera()}>
+      <Icon name="close" />
+    </button>
   </header>
 
   {#if info}
-    <p class="sub">
+    <div class="about">
       <span>{camera.simulated ? text.simulated : text.firmware(info.firmware)}</span>
-      <button class="line" disabled={camera.busy} onclick={() => camera.disconnect()}>{text.disconnect}</button>
-    </p>
-    {#if camera.simulated}<p class="hint">{text.simulatedNote}</p>{/if}
+      <button class="plain" disabled={camera.busy} onclick={() => camera.disconnect()}>{text.disconnect}</button>
+      {#if camera.simulated}<p class="hint">{text.simulatedNote}</p>{/if}
+    </div>
   {/if}
 
   <div class="body">
+    {#if phase === "ready" && info?.supported}
+      <div class="recipe">
+        <span class="small"><Thumb entry={photos.current} settings={recipes.settings} /></span>
+        <p><span class="quiet">{text.recipe}</span>{ui.recipeName}</p>
+      </div>
+    {/if}
     {#if problem}
       <div class="message" role="alert" tabindex="-1" {@attach show}>
         <h3>{text.problems[problem].title}</h3>
@@ -159,7 +167,7 @@
           {/if}
           {#if canRestore && "backupId" in result && result.kind !== "restored" && result.kind !== "checked"}
             {const { slot: number, backupId } = $derived(result)}
-            <button class="line" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
+            <button class="plain" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
               {text.restore(at)}
             </button>
           {/if}
@@ -174,12 +182,12 @@
           <p>{(canRestore ? text.pendingBody : text.pendingLater)(i18n.date(saved.takenAt))}</p>
         {/if}
         {#if saved && canRestore}
-          <button class="line" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
+          <button class="plain" disabled={camera.busy} onclick={() => camera.restore(number, backupId)}>
             {text.restore(c(number))}
           </button>
         {/if}
         {#if canRestore && camera.looksDifferent(backupId, number)}<p>{text.otherCamera}</p>{/if}
-        <button class="line" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>{text.ignore}</button>
+        <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>{text.ignore}</button>
       </div>
     {/each}
 
@@ -188,7 +196,7 @@
         <ol class="steps">
           {#each text.steps as step, i (i)}<li>{step}</li>{/each}
         </ol>
-        <button class="solid" onclick={() => camera.connect(false)}>
+        <button class="primary" onclick={() => camera.connect(false)}>
           {problem || result ? text.reconnect : text.connect}
         </button>
       {:else if !problem}
@@ -197,7 +205,7 @@
           <p>{text.problems["no-webusb"].body}</p>
         </div>
       {/if}
-      <button class="line rehearse" onclick={() => camera.connect(true)}>{text.simulate}</button>
+      <button class="plain rehearse" onclick={() => camera.connect(true)}>{text.simulate}</button>
     {:else if phase === "choosing" || phase === "connecting"}
       <p class="status" role="status">{phase === "choosing" ? text.waiting : text.connecting}</p>
     {:else if phase === "reading"}
@@ -219,7 +227,7 @@
           <li>
             <button class={{ on }} aria-expanded={on} disabled={camera.busy} onclick={() => select(item)}>
               <b>{c(item.number)}</b>
-              <span class="print"><Thumb entry={photos.current} settings={[item.settings]} /></span>
+              <span class="small"><Thumb entry={photos.current} settings={item.settings} /></span>
               <span class="what">
                 <span class="name">{item.name || text.noName}</span>
                 <span>{t.sims[item.settings.sim]}</span>
@@ -231,7 +239,7 @@
                 {#if !camera.isChecked}
                   <h3>{text.firstTitle}</h3>
                   <p>{text.firstBody(c(item.number))}</p>
-                  <button class="solid" onclick={() => camera.check(item)}>{text.firstDo}</button>
+                  <button class="primary" onclick={() => camera.check(item)}>{text.firstDo}</button>
                 {:else}
                   <label>
                     <span>{text.nameLabel}</span>
@@ -254,21 +262,21 @@
                   {#if item.settings.priority !== "off"}<p class="hint">{text.hiddenDr(c(item.number))}</p>{/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
                   <button
-                    class="solid"
+                    class="primary"
                     disabled={!nameOk || !sendable}
                     onclick={() => camera.put(item.number, name.trim(), recipes.settings)}
                   >
                     {text.put(c(item.number))}
                   </button>
                   <button
-                    class="line"
+                    class="plain"
                     disabled={!nameOk || name.trim() === item.name}
                     onclick={() => camera.rename(item, name.trim())}
                   >
                     {text.rename}
                   </button>
                 {/if}
-                <button class="line" onclick={() => camera.take(item)}>{text.take}</button>
+                <button class="plain" onclick={() => camera.take(item)}>{text.take}</button>
               </div>
             {/if}
           </li>
@@ -284,7 +292,7 @@
           {#if camera.developed?.photo === photos.current.id && camera.developed.skipped.length > 0}
             <p class="hint">{text.developSkipped(props(camera.developed.skipped))}</p>
           {/if}
-          <button class="line" disabled={!isXt5Raf || camera.busy} onclick={develop}>{text.develop}</button>
+          <button class="plain" disabled={!isXt5Raf || camera.busy} onclick={develop}>{text.develop}</button>
         {/if}
       </div>
     {/if}
@@ -292,13 +300,13 @@
     <div class="backups">
       <h3>
         <button aria-expanded={showBackups} onclick={() => (showBackups = !showBackups)}>
-          {text.backups}<span>{camera.backups.length}</span>
+          <Icon name="right" />{text.backups}<span>{camera.backups.length}</span>
         </button>
       </h3>
       {#if showBackups}
         <p>{camera.backups.length > 0 ? text.backupsHint : text.noBackups}</p>
         <button
-          class="line"
+          class="plain"
           onclick={async () => {
             for (const file of await chooseFiles(".json,application/json")) await camera.loadBackup(file);
           }}
@@ -318,14 +326,14 @@
                   <span>{text.fromFile}</span>
                 {/if}
               </p>
-              <button class="line" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
+              <button class="plain" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
               {#if !camera.isNeeded(backup)}
-                <button class="line" disabled={camera.busy} onclick={() => removeBackup(backup)}>
+                <button class="plain" disabled={camera.busy} onclick={() => removeBackup(backup)}>
                   {text.removeBackup}
                 </button>
               {/if}
               {#if slot && phase === "ready" && camera.isChecked}
-                <button class="line" onclick={() => camera.restore(slot.number, backup.id)}>
+                <button class="plain" onclick={() => camera.restore(slot.number, backup.id)}>
                   {text.restoreFrom(c(slot.number))}
                 </button>
               {/if}
@@ -339,52 +347,47 @@
 
 <style>
   .panel {
-    grid-area: panel;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
     min-height: 0;
+    background: var(--paper);
+    border-left: 1px solid var(--line);
   }
   header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding: 11px 12px 8px 18px;
   }
   h2 {
-    font-size: 23px;
-    line-height: 1.3;
+    font-size: 17px;
   }
-  header button {
+  .about {
     display: grid;
-    place-content: center;
-    width: 32px;
-    height: 32px;
-  }
-  header button:hover {
-    color: #fff;
-  }
-  .sub {
-    display: flex;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 8px;
+    padding: 0 18px 12px;
+    font-size: 12px;
+  }
+  .about .hint {
+    grid-column: 1 / -1;
   }
   .body {
-    flex: 1;
-    min-height: 0;
-    padding: 6px 4px 12px;
-    margin: 0 -4px;
+    grid-row: 3;
+    padding: 4px 18px 20px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-  h3 {
-    font-size: 14px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--track) transparent;
   }
   .hint {
+    color: var(--quiet);
     font-size: 12px;
   }
   .bad {
-    color: #fff;
+    color: var(--ink);
+    font-weight: 600;
   }
   .message {
     display: grid;
@@ -392,39 +395,38 @@
     justify-items: start;
     padding: 14px 16px;
     margin-bottom: 16px;
-    background: #fff;
+    background: var(--back);
+    border-left: 3px solid var(--ink);
   }
-  .message .line {
+  .message .plain {
     margin-top: 4px;
+    white-space: normal;
   }
   .steps {
-    margin: 8px 0 18px;
+    margin: 4px 0 18px;
     counter-reset: step;
   }
   .steps li {
     position: relative;
-    padding: 10px 0 10px 28px;
-    border-top: 1px solid var(--rule);
+    padding: 8px 0 8px 26px;
     counter-increment: step;
   }
   .steps li::before {
     content: counter(step);
     position: absolute;
-    left: 0;
-    color: #fff;
-    font-size: 17px;
-    line-height: 1.1;
+    left: 2px;
+    font-weight: 600;
   }
-  .body > .solid {
+  .body > .primary,
+  .rehearse {
     width: 100%;
   }
   .rehearse {
-    margin-top: 12px;
+    margin-top: 8px;
   }
   .status {
     margin: 4px 0 8px;
-    color: #fff;
-    font-size: 14px;
+    font-weight: 500;
   }
   .meter {
     display: flex;
@@ -433,31 +435,56 @@
   }
   .meter i {
     flex: 1;
-    height: 8px;
-    border: 1px solid #000;
+    height: 4px;
+    background: var(--line);
   }
   .meter .done {
-    background: #000;
+    background: var(--ink);
+  }
+  .small {
+    flex: none;
+    width: 60px;
+    height: 40px;
+  }
+  .recipe {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 14px;
+    font-weight: 600;
+  }
+  .recipe .quiet {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
   }
   .slots > li {
-    border-top: 1px solid var(--rule);
+    border-top: 1px solid var(--line);
+  }
+  .slots > li:last-child {
+    border-bottom: 1px solid var(--line);
   }
   .slots > li > button {
-    display: grid;
-    grid-template-columns: 28px 64px 1fr;
-    gap: 10px;
+    display: flex;
+    gap: 12px;
     align-items: center;
-    width: 100%;
-    padding: 6px 0;
+    width: calc(100% + 36px);
+    padding: 7px 18px;
+    margin: 0 -18px;
   }
-  .slots > li > button:disabled {
-    opacity: 1;
+  .slots > li > button:not(:disabled):hover,
+  .slots .on {
+    background: var(--back);
+  }
+  .slots > li > button:focus-visible {
+    outline-offset: -3px;
   }
   .slots b {
-    font-size: 16px;
+    width: 20px;
+    font-weight: 600;
   }
-  .print {
-    height: 42px;
+  .what {
+    flex: 1;
   }
   .what,
   .what span {
@@ -467,56 +494,43 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .what {
+  .what span {
+    color: var(--quiet);
     font-size: 12px;
   }
   .what .name {
-    font-size: 14px;
-  }
-  .slots .on b,
-  .slots .on .name,
-  .slots button:not(:disabled):hover .name {
-    color: #fff;
-  }
-  .slots .on .print {
-    outline: 2px solid #fff;
-    outline-offset: 1px;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 500;
   }
   .put {
     display: grid;
-    grid-template-columns: 1fr 1fr;
     gap: 8px;
-    padding: 6px 0 16px;
-  }
-  .put > :not(.line) {
-    grid-column: 1 / -1;
-  }
-  .put > .line:last-child:nth-child(even) {
-    grid-column: auto;
+    padding: 12px 0 18px;
   }
   label span {
     display: block;
+    margin-bottom: 4px;
     font-size: 12px;
   }
   label input {
     width: 100%;
-    height: 32px;
-    padding: 0 8px;
-    font-size: 15px;
-    background: #fff;
-    border: 0;
+    height: 34px;
+    padding: 0 10px;
+    background: var(--paper);
+    border: 1px solid #8a8a8a;
+    border-radius: var(--round);
   }
   .develop,
   .backups {
     display: grid;
     gap: 8px;
     justify-items: start;
-    padding-top: 14px;
-    margin-top: 14px;
-    border-top: 1px solid var(--rule);
+    margin-top: 20px;
   }
   .develop p,
   .backups p {
+    color: var(--quiet);
     font-size: 12px;
   }
   .backups h3,
@@ -526,22 +540,35 @@
   }
   .backups h3 button {
     display: flex;
-    justify-content: space-between;
+    gap: 6px;
+    align-items: center;
+    font-weight: 600;
   }
-  .backups h3 button:hover {
-    color: #fff;
+  .backups h3 span {
+    margin-left: auto;
+    color: var(--quiet);
+    font-weight: 400;
+  }
+  .backups h3 button :global(svg) {
+    transition: rotate 0.2s var(--ease);
+  }
+  .backups h3 [aria-expanded="true"] :global(svg) {
+    rotate: 90deg;
   }
   .backups li {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 8px 0;
-    border-top: 1px solid var(--rule);
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .backups li p {
+    width: 100%;
   }
   .backups li p span {
     display: block;
   }
-  .backups li p {
-    width: 100%;
+  time {
+    color: var(--ink);
   }
 </style>

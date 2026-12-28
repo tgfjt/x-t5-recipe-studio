@@ -50,11 +50,10 @@
 </script>
 
 <svg viewBox="0 0 256 {HEIGHT}" preserveAspectRatio="none" role="img" aria-label={i18n.t.photo.histogram}>
-  <rect width="256" height={HEIGHT} fill="#000" />
   {#if data}
-    <path d={path(data.r)} fill="#f00" />
-    <path d={path(data.g)} fill="#0f0" />
-    <path d={path(data.b)} fill="#00f" />
+    <path d={path(data.r)} fill="#ff8f86" />
+    <path d={path(data.g)} fill="#86d486" />
+    <path d={path(data.b)} fill="#8fb4ff" />
   {/if}
 </svg>
 
@@ -62,11 +61,11 @@
   svg {
     display: block;
     width: 100%;
-    height: 72px;
+    height: 56px;
+    background: var(--back);
     isolation: isolate;
   }
   path {
-    mix-blend-mode: screen;
-    fill-opacity: 0.86;
+    mix-blend-mode: multiply;
   }
 </style>

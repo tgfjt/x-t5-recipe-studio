@@ -11,12 +11,9 @@ importers:
 
   .:
     dependencies:
-      '@fontsource-variable/archivo':
-        specifier: ^5.3.0
-        version: 5.3.1
-      '@fontsource/biz-udpgothic':
-        specifier: ^5.3.0
-        version: 5.3.1
+      '@fontsource/ibm-plex-sans-jp':
+        specifier: ^6.0.0
+        version: 6.0.0
       libraw-wasm-nothread:
         specifier: 1.6.0-nothread.1
         version: 1.6.0-nothread.1
@@ -725,11 +722,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fontsource-variable/archivo@5.3.1':
-    resolution: {integrity: sha512-kslyKExv7f1/M2puYDcNKh7cqWIBkkjKguP4cX2luuXuAW4Ogzz9DFvm6g8p92sozdTBUaxum0KNyrLvZt+DYg==}
-
-  '@fontsource/biz-udpgothic@5.3.1':
-    resolution: {integrity: sha512-Qfsd4rL0pluMdbNMf/hgdosMi+QNnuwMQNuH323oi7n6v6uqJenD6dZ9F6rfd9B8ak/e2h3ocNqrE6nAu4iUcA==}
+  '@fontsource/ibm-plex-sans-jp@6.0.0':
+    resolution: {integrity: sha512-7ZgVpOEYgAj9oPHLo8IkNlMN5FJKSAoPwc0d7nMrEX7FqzmnaqPmIjLQl+DSCpj49Qec5CYnZBpPG1Ns7z8YXA==}
 
   '@hono/bun@1.0.3':
     resolution: {integrity: sha512-1wbXG+EUJw7q96U/KOLudYF3Qd8FAvmteh/p7oFofEYcpuOD7Y3B0l6alafU4+58ubtEldIW+gMDNGBIQ+VEQQ==}
@@ -3224,9 +3218,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fontsource-variable/archivo@5.3.1': {}
-
-  '@fontsource/biz-udpgothic@5.3.1': {}
+  '@fontsource/ibm-plex-sans-jp@6.0.0': {}
 
   '@hono/bun@1.0.3(hono@5.0.6)':
     dependencies:

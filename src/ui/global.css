@@ -1,22 +1,27 @@
-@import "@fontsource-variable/archivo/wdth.css";
-@import "@fontsource/biz-udpgothic/400.css";
-@import "@fontsource/biz-udpgothic/700.css";
+@import "@fontsource/ibm-plex-sans-jp/400.css";
+@import "@fontsource/ibm-plex-sans-jp/500.css";
+@import "@fontsource/ibm-plex-sans-jp/600.css";
 
-/* 写真の色を正しく見るため、まわりは 18% グレー。文字は黒と白だけで、どちらも AA のコントラスト比がある */
+/* 色があるのは写真だけ。画面は無彩色で、選んでいるものと主な実行を黒で示す */
 :root {
-  --gray: #767676;
-  --rule: rgb(0 0 0 / 34%);
-  --press: cubic-bezier(0.2, 0, 0, 1);
-  color: #000;
-  background: var(--gray);
+  --back: #f4f4f4;
+  --paper: #fff;
+  --ink: #1a1a1a;
+  --quiet: #626262;
+  --line: #dedede;
+  --fill: #e9e9e9;
+  --track: #b4b4b4;
+  --round: 7px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  color: var(--ink);
+  background: var(--back);
   font:
-    13px / 1.45 "Archivo Variable",
-    "BIZ UDPGothic",
+    13px / 1.5 "IBM Plex Sans JP",
     "Hiragino Sans",
     "Yu Gothic UI",
     sans-serif;
   color-scheme: light;
-  accent-color: #000;
+  accent-color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -25,7 +30,6 @@
 ::after {
   box-sizing: border-box;
 }
-
 html,
 body {
   height: 100%;
@@ -33,7 +37,6 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
 }
-
 h1,
 h2,
 h3,
@@ -42,19 +45,21 @@ ol,
 ul,
 dl,
 dd,
-figure {
+fieldset {
+  min-width: 0;
   margin: 0;
   padding: 0;
+  border: 0;
   list-style: none;
 }
-
 h1,
 h2,
 h3 {
   font-size: inherit;
+  font-weight: 600;
 }
-
 p,
+h1,
 h2,
 h3,
 button,
@@ -62,123 +67,136 @@ li {
   text-wrap: pretty;
   word-break: auto-phrase;
 }
-
 button,
-input {
+input,
+select {
   margin: 0;
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
 }
-
 button {
   padding: 0;
   text-align: inherit;
   background: none;
   border: 0;
-  border-radius: 0;
   cursor: pointer;
 }
 button:disabled {
-  opacity: 0.4;
   cursor: default;
 }
 
 :focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px #000;
 }
 ::selection {
   color: #fff;
-  background: #000;
+  background: var(--ink);
 }
 
-/* 実行のボタン。画面に 1 つだけ */
-button.solid {
-  min-height: 38px;
-  padding: 6px 18px;
-  color: #fff;
-  font-weight: 700;
+/* 画面でいちばん重要な実行 */
+button.primary,
+button.plain {
+  min-height: 34px;
+  padding: 5px 16px;
+  font-weight: 500;
   text-align: center;
-  background: #000;
-  transition: transform 0.16s var(--press);
+  white-space: nowrap;
+  border-radius: var(--round);
+}
+button.primary {
+  color: #fff;
+  background: var(--ink);
+}
+button.primary:not(:disabled):hover {
+  background: #444;
 }
 /* そのほかの操作 */
-button.line {
-  min-height: 26px;
-  padding: 2px 12px;
-  font-size: 12px;
-  text-align: center;
-  white-space: nowrap;
-  border: 1px solid #000;
+button.plain {
+  background: var(--fill);
 }
-button.solid:not(:disabled):hover {
-  color: #000;
-  background: #fff;
+button.plain:not(:disabled):hover {
+  background: #dcdcdc;
 }
-button.line:not(:disabled):hover {
+/* 入っている切り替え */
+button.plain[aria-pressed="true"],
+button.plain[aria-pressed="true"]:hover {
   color: #fff;
-  background: #000;
+  background: var(--ink);
 }
-button.solid:not(:disabled):active,
-button.line:not(:disabled):active {
-  transform: scale(0.97);
+button.primary:disabled,
+button.plain:disabled {
+  color: #767676;
+  background: #efefef;
 }
-/* 入／切 */
-button.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-button.switch::before {
-  content: "";
-  width: 28px;
-  height: 14px;
-  background: linear-gradient(#000, #000) 2px 50% / 10px 8px no-repeat;
-  border: 1px solid #000;
-  transition: background-position 0.18s var(--press);
-}
-button.switch[aria-checked="true"] {
-  color: #fff;
-}
-button.switch[aria-checked="true"]::before {
-  background: linear-gradient(#000, #000) 14px 50% / 10px 8px no-repeat #fff;
-}
-/* 1 目盛りの増減 */
-button.step {
+/* 絵だけのボタン */
+button.icon {
   display: grid;
+  flex: none;
   place-content: center;
-  width: 24px;
-  height: 24px;
-  font-size: 17px;
-  line-height: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--round);
 }
-button.step:not(:disabled):hover {
-  color: #fff;
-  background: #000;
+button.icon:not(:disabled):hover {
+  background: var(--fill);
 }
+button.icon:disabled {
+  color: #a8a8a8;
+}
+
 /* 1 つを選ぶ並び */
 .segments {
   display: flex;
-  border: 1px solid #000;
+  padding: 2px;
+  background: var(--fill);
+  border-radius: var(--round);
 }
+.segments label,
 .segments button {
-  min-height: 24px;
-  padding: 1px 10px;
-  font-size: 12px;
+  position: relative;
+  padding: 3px 11px;
+  text-align: center;
   white-space: nowrap;
+  border-radius: 5px;
+  cursor: pointer;
 }
-.segments button:hover {
-  color: #fff;
+.segments input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
 }
+.segments label:has(:checked),
+.segments button[aria-current="true"],
 .segments button[aria-pressed="true"] {
-  color: #000;
-  background: #fff;
+  font-weight: 500;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 18%),
+    0 1px 2px rgb(0 0 0 / 14%);
+}
+.segments label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 
+select {
+  height: 30px;
+  padding: 0 28px 0 11px;
+  appearance: none;
+  background: var(--fill)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%231a1a1a' stroke-width='1.4'%3E%3Cpath d='M2 3.500l3 3 3-3'/%3E%3C/svg%3E")
+    right 9px center / 10px no-repeat;
+  border: 0;
+  border-radius: var(--round);
+  cursor: pointer;
+}
+
+.quiet {
+  color: var(--quiet);
+}
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -186,6 +204,20 @@ button.step:not(:disabled):hover {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ボタンの下に開く小さな画面 */
+[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 6px 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 22%),
+    0 10px 34px rgb(0 0 0 / 20%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -197,8 +229,12 @@ button.step:not(:disabled):hover {
   }
 }
 @media (forced-colors: active) {
-  button.solid,
-  button.line {
+  button.primary,
+  button.plain,
+  select {
     border: 1px solid ButtonText;
+  }
+  .segments :is(label:has(:checked), [aria-current="true"], [aria-pressed="true"]) {
+    outline: 2px solid Highlight;
   }
 }

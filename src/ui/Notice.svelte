@@ -21,7 +21,7 @@
         {#if notice.action}
           <button class="act" onclick={() => notices.act()}>{notice.action.label}</button>
         {/if}
-        <button class="close" aria-label={i18n.t.common.dismiss} onclick={() => notices.close()}>
+        <button class="icon close" aria-label={i18n.t.common.dismiss} onclick={() => notices.close()}>
           <Icon name="close" />
         </button>
       </div>
@@ -32,41 +32,45 @@
 <style>
   .place {
     position: fixed;
-    /* レシピの列と目盛りの操作をふさがない高さ */
-    bottom: 204px;
+    /* レシピの列をふさがない高さ */
+    bottom: 140px;
     left: 50%;
     z-index: 10;
     translate: -50% 0;
   }
   .notice {
     display: flex;
-    gap: 18px;
+    gap: 14px;
     align-items: center;
     max-width: min(640px, 90vw);
-    padding: 10px 8px 10px 18px;
+    padding: 8px 8px 8px 18px;
     color: #fff;
-    background: #000;
-    animation: rise 0.22s var(--press);
+    background: var(--ink);
+    border-radius: 10px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+    animation: rise 0.22s var(--ease);
   }
   .problem {
-    color: #000;
-    background: #fff;
-    box-shadow: 0 0 0 1px #000;
+    color: var(--ink);
+    background: var(--paper);
+    border: 2px solid var(--ink);
   }
   .act {
-    padding: 3px 12px;
+    padding: 4px 13px;
+    color: var(--ink);
+    font-weight: 500;
     white-space: nowrap;
-    border: 1px solid currentcolor;
+    background: #fff;
+    border-radius: 6px;
   }
   .act:hover {
-    color: #000;
-    background: #fff;
+    background: #dcdcdc;
   }
-  .close {
-    display: grid;
-    place-content: center;
-    width: 28px;
-    height: 28px;
+  .notice:not(.problem) .close:hover {
+    background: #444;
+  }
+  .notice :focus-visible {
+    outline-color: currentcolor;
   }
   @keyframes rise {
     from {

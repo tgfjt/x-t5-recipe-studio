@@ -197,8 +197,18 @@ class Recipes {
     if (recipe.id === this.draft.source && !this.changed) {
       return;
     }
+    this.#leaveFor(open(recipe));
+  }
+
+  /** 標準の値から、新しいレシピを作り始める */
+  create(): void {
+    this.#leaveFor({ source: null, base: null, name: null, tags: [], settings: { ...DEFAULTS } });
+  }
+
+  /** 保存していない変更があれば、戻れるように知らせてから移る */
+  #leaveFor(next: Draft): void {
     const leaving = this.changed ? this.name : null;
-    this.change(open(recipe));
+    this.change(next);
     if (leaving !== null) {
       const { t } = i18n;
       notices.show(t.recipe.left(leaving), {

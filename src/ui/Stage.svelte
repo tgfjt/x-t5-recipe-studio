@@ -2,25 +2,31 @@
   import { Developer } from "../engine/developer.ts";
   import type { Photo } from "../engine/developer.ts";
   import type { Film } from "../engine/film.ts";
-  import { TONE_OF, lookOf } from "../engine/look.ts";
-  import { DEFAULTS } from "../recipe/settings.ts";
+  import { lookOf } from "../engine/look.ts";
+  import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
   import type { Settings } from "../recipe/settings.ts";
   import { camera } from "../store/camera.svelte.ts";
   import { photos } from "../store/photos.svelte.ts";
   import type { PhotoEntry } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
-  import Scale from "./Scale.svelte";
   import { Stage } from "./stage.ts";
   import type { Cell, Layout } from "./stage.ts";
+  import { CAPTION, arrange } from "./tiles.ts";
   import { ui } from "./ui.svelte.ts";
+  import type { Choices } from "./ui.svelte.ts";
 
-  let { film, onfatal }: { film: Film; onfatal: () => void } = $props();
+  interface Props {
+    film: Film;
+    onfatal: () => void;
+    /** 拡大率が変わったとき */
+    onview: (view: { percent: number; zoomed: boolean }) => void;
+  }
+  let { film, onfatal, onview }: Props = $props();
   const t = $derived(i18n.t);
 
   let canvas: HTMLCanvasElement;
   let host: HTMLDivElement;
-  let scale: Scale | undefined = $state();
   let stage: Stage | null = $state.raw(null);
   let developer: Developer | null = null;
   let photo: Photo | null = $state.raw(null);
@@ -28,7 +34,7 @@
   let phase: "loading" | "ready" | "failed" = $state("loading");
   let attempt = $state(0);
   let layout = $state.raw<Layout | null>(null);
-  let hovered = $state(-1);
+  let room = $state.raw({ width: 0, height: 0 });
   let zoomed = $state(false);
 
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -46,7 +52,6 @@
       engine.onlayout = (next) => {
         layout = next;
         zoomed = !engine.isFit;
-        scale?.place(next);
       };
       stage = engine;
       photo = null;
@@ -56,7 +61,10 @@
     if (!build()) {
       return;
     }
-    const measure = () => engine.resize(host.clientWidth, host.clientHeight, Math.min(devicePixelRatio, 2));
+    const measure = () => {
+      room = { width: host.clientWidth, height: host.clientHeight };
+      engine.resize(room.width, room.height, Math.min(devicePixelRatio, 2));
+    };
     const watch = new ResizeObserver(measure);
     watch.observe(host);
     const lost = (event: Event) => event.preventDefault();
@@ -73,6 +81,8 @@
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
       engine.dispose();
+      // ブラウザが同時に持てる数には限りがあるので、使い終えたらすぐに返す
+      canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
     };
   });
 
@@ -88,15 +98,11 @@
     phase = "loading";
     const swap = (next: Photo, keepView: boolean) => {
       const old = photo;
-      const first = photoOf === "";
       photo = next;
       photoOf = entry.id;
       engine.setPhoto(next, keepView);
       if (old) {
         developer?.remove(old);
-      }
-      if (first && ui.welcome) {
-        engine.expose(55);
       }
     };
     void (async () => {
@@ -105,14 +111,12 @@
         if (gone || !developer) {
           return;
         }
-        if (photoOf !== "") {
-          swap(developer.add(small), false);
-        }
+        swap(developer.add(small), false);
         const full = await photos.full(entry);
         if (gone || !developer) {
           return;
         }
-        swap(developer.add(full.pixels, full.original), photoOf === entry.id);
+        swap(developer.add(full.pixels, full.original), true);
         phase = "ready";
       } catch {
         if (!gone) {
@@ -141,94 +145,88 @@
     }
   });
 
-  let dividerAt = $state(50);
-  let opened = "";
-  let lastStep = -1;
+  // ── 1 つの設定の値を並べる
+
+  /** 写真の一部を大きく見せるときの枠の横縦比 */
+  const CLOSE_UP_RATIO = 1.4;
+  const boxes = $derived.by(() => {
+    const { choices } = ui;
+    if (!choices || !photo || room.width === 0) {
+      return null;
+    }
+    const ratio = choices.closeUp ? CLOSE_UP_RATIO : photo.width / photo.height;
+    return arrange(choices.steps.length, ratio, room, choices.columns);
+  });
+  /** 閉じたあと、選んだ枠から写真を広げるために覚えておく */
+  let last: Choices | null = null;
+
   $effect(() => {
     const engine = stage;
-    const { strip, splits, pair } = ui;
-    const entry = photos.current;
+    const { choices } = ui;
+    if (!engine || !developer) {
+      return;
+    }
+    if (choices && boxes && photo) {
+      const entry = photos.current;
+      const cells = choices.steps.map(({ settings }) => cell(settings, entry));
+      const at = choices.closeUp ? developer.detail(photo, lookOf(DEFAULTS, entry.kelvin)) : null;
+      engine.tiles({ cells, boxes, at }, choices.current);
+      last = choices;
+    } else if (!choices && last) {
+      const { steps, current } = last;
+      const chosen = steps.findIndex(({ settings }) => sameSettings(settings, recipes.settings));
+      engine.endTiles(chosen === -1 ? current : chosen);
+      last = null;
+    }
+  });
+
+  /** 開いたとき、キーボードの操作を今の値へ移す */
+  const focusCurrent = (list: HTMLElement) => {
+    if (ui.byKeyboard) {
+      (list.querySelector<HTMLElement>("[aria-current=true]") ?? list.querySelector<HTMLElement>("button"))?.focus();
+    }
+  };
+  function keyTiles(event: KeyboardEvent & { currentTarget: HTMLElement }): void {
+    const list = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const top = boxes?.[0]?.y;
+    const across = boxes?.filter(({ y }) => y === top).length ?? 1;
+    const moves: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -across, ArrowDown: across };
+    const move = moves[event.key];
+    if (move === undefined) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    (at === -1 ? list[0] : list[at + move])?.focus();
+  }
+
+  // ── 2 つに分けて比べる
+
+  let dividerAt = $state(50);
+  let paired = false;
+  $effect(() => {
+    const engine = stage;
+    const { pair } = ui;
     if (!engine) {
       return;
     }
-    if (strip && splits) {
-      const cells = strip.steps.map((step) => cell(step.settings, entry));
-      engine.open({ id: strip.id, columns: strip.columns, rows: strip.rows, cells, current: strip.current });
-      if (opened !== strip.id) {
-        hovered = -1;
-      }
-      opened = strip.id;
-      lastStep = strip.current;
-    } else if (pair) {
-      engine.pair(cell(pair.left, entry), opened === "pair" ? engine.divider : 0.5);
+    if (pair) {
+      engine.pair(cell(pair.left, photos.current), paired ? engine.divider : 0.5);
       dividerAt = Math.round(engine.divider * 100);
-      opened = "pair";
-    } else if (opened) {
-      engine.close(chosen ?? lastStep);
-      opened = "";
-      chosen = null;
+      paired = true;
+    } else if (paired) {
+      engine.endPair();
+      paired = false;
     }
   });
-
-  let repeating = false;
-  let closeUp = false;
-  let detailOf = "";
-  $effect(() => {
-    const engine = stage;
-    const target = photo;
-    const { repeat, needsCloseUp, stripKey } = ui;
-    const tone = stripKey ? TONE_OF[stripKey as keyof Settings] : undefined;
-    const place = `${photoOf} ${tone ?? ""}`;
-    if (!engine || !target || !developer) {
-      return;
-    }
-    if (!repeat) {
-      if (repeating) {
-        engine.repeat(null);
-        if (closeUp) {
-          engine.fit();
-        }
-      }
-      repeating = false;
-      detailOf = "";
-      return;
-    }
-    // 開いたまま写真や設定を変えたら、違いの見える場所へ移る
-    if (repeating && detailOf === place) {
-      return;
-    }
-    if (engine.isFit || repeating) {
-      closeUp = needsCloseUp;
-      const at = developer.detail(target, lookOf(DEFAULTS, photos.current.kelvin), tone);
-      engine.repeat(at, needsCloseUp ? 2 : undefined);
-    } else {
-      closeUp = false;
-      engine.repeat(engine.center);
-    }
-    repeating = true;
-    detailOf = place;
-  });
-
-  $effect(() => stage?.hover(hovered));
-
-  $effect(() => {
-    if (stage) {
-      stage.low = !ui.onlyPhoto;
-      stage.wake();
-    }
-  });
-
-  let chosen: number | null = null;
-  export function choose(index: number): void {
-    chosen = index;
-    ui.pick(index);
-  }
 
   export const zoom = {
     in: () => stage?.zoomBy(1.5),
     out: () => stage?.zoomBy(1 / 1.5),
     fit: () => stage?.fit(),
     actual: () => stage?.actual(),
+    toggle: () => (zoomed ? stage?.fit() : stage?.actual()),
   };
 
   // ── ポインター
@@ -261,15 +259,10 @@
         return;
       }
       press = { ...press, x: event.clientX, y: event.clientY, moved: true };
-      const movable = zoomed || ui.repeat;
-      dragging = movable;
-      if (movable) {
+      dragging = zoomed;
+      if (zoomed) {
         engine.panBy(dx, dy);
       }
-      return;
-    }
-    if (event.pointerType !== "touch") {
-      hovered = engine.indexAt(...local(event));
     }
   }
 
@@ -281,12 +274,7 @@
       return;
     }
     const [x, y] = local(event);
-    if (ui.splits) {
-      const index = stage.indexAt(x, y);
-      if (index >= 0) {
-        choose(index);
-      }
-    } else if (zoomed) {
+    if (zoomed) {
       stage.fit();
     } else {
       // 押した場所を中心に、写真の 1 画素が見える大きさまで寄る
@@ -334,14 +322,15 @@
     event.stopPropagation();
     slide((dividerAt + step) / 100);
   }
-  const line = $derived(layout?.columns[1] ?? 0);
+  const percent = $derived(Math.round((layout?.scale ?? 1) * 100));
+  $effect(() => onview({ percent, zoomed }));
   const name = $derived(photos.nameOf(photos.current));
 </script>
 
 <div class="stage" bind:this={host}>
   <!-- svelte-ignore a11y_no_interactive_element_to_noninteractive_role -->
   <canvas
-    class={{ strip: ui.splits, zoomed, dragging }}
+    class={{ zoomed, dragging }}
     bind:this={canvas}
     role="img"
     aria-label={t.photo.alt(name, ui.recipeName)}
@@ -350,37 +339,55 @@
     onpointermove={move}
     onpointerup={up}
     onpointercancel={() => (press = null)}
-    onpointerleave={() => (hovered = -1)}
     onwheel={wheel}
   ></canvas>
-  {#if ui.strip && ui.splits && ui.strip.rows > 1 && layout}
-    {const { columns, rows, frame } = $derived(layout)}
-    {const at = $derived(ui.strip)}
-    {const column = $derived(at.current % at.columns)}
-    {const row = $derived(Math.floor(at.current / at.columns))}
-    <div class="grid" aria-hidden="true">
-      {#each columns.slice(1, -1) as x, i (i)}
-        <i style:left="{x}px" style:top="{frame.y}px" style:width="1px" style:height="{frame.height}px"></i>
+
+  {#if ui.choices && boxes}
+    {const { steps, current, title } = $derived(ui.choices)}
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div class="tiles" role="toolbar" aria-label={title} onkeydown={keyTiles} {@attach focusCurrent}>
+      {#each boxes as box, i (i)}
+        {const step = $derived(steps[i])}
+        {#if step}
+          <button
+            aria-current={i === current}
+            style:left="{box.x}px"
+            style:top="{box.y}px"
+            style:width="{box.width}px"
+            style:height="{box.height + CAPTION}px"
+            onclick={() => ui.pick(step)}
+          >
+            <span class="photo" style:height="{box.height}px"></span>
+            <span class="caption" title={step.label}>{step.label}</span>
+          </button>
+        {/if}
       {/each}
-      {#each rows.slice(1, -1) as y, i (i)}
-        <i style:left="{frame.x}px" style:top="{y}px" style:width="{frame.width}px" style:height="1px"></i>
-      {/each}
-      {#if at.current >= 0}
-        <b
-          style:left="{columns[column]}px"
-          style:top="{rows[row]}px"
-          style:width="{(columns[column + 1] ?? 0) - (columns[column] ?? 0)}px"
-          style:height="{(rows[row + 1] ?? 0) - (rows[row] ?? 0)}px"
-        ></b>
-      {/if}
     </div>
   {/if}
+
   {#if ui.pair && layout}
+    {const { frame, line } = $derived(layout)}
+    <p
+      class="side"
+      style:left="{frame.x + 10}px"
+      style:top="{frame.y + 10}px"
+      style:max-width="{line - frame.x - 24}px"
+    >
+      {ui.pair.leftLabel}
+    </p>
+    <p
+      class="side"
+      style:right="{room.width - frame.x - frame.width + 10}px"
+      style:top="{frame.y + 10}px"
+      style:max-width="{frame.x + frame.width - line - 24}px"
+    >
+      {ui.pair.rightLabel}
+    </p>
     <div
       class="divider"
       style:left="{line}px"
-      style:top="{layout.frame.y}px"
-      style:height="{layout.frame.height}px"
+      style:top="{frame.y}px"
+      style:height="{frame.height}px"
       role="slider"
       tabindex="0"
       aria-label={t.photo.divider}
@@ -393,28 +400,18 @@
       onkeydown={keyDivider}
     ></div>
   {/if}
+
   {#if phase === "failed"}
     <div class="failed" role="alert">
       <p>{t.photo.failed}</p>
-      <button class="line" onclick={() => attempt++}>{t.photo.retry}</button>
+      <button class="plain" onclick={() => attempt++}>{t.photo.retry}</button>
     </div>
   {/if}
 </div>
-<Scale
-  bind:this={scale}
-  {layout}
-  {hovered}
-  {zoomed}
-  loading={phase === "loading"}
-  onhover={(index) => (hovered = index)}
-  onchoose={choose}
-  {zoom}
-/>
 
 <style>
   .stage {
     position: relative;
-    grid-area: stage;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -429,73 +426,104 @@
     cursor: zoom-in;
   }
   canvas.zoomed {
-    cursor: zoom-out;
-  }
-  canvas.strip {
-    cursor: pointer;
+    cursor: grab;
   }
   canvas.dragging {
     cursor: grabbing;
   }
-  .grid {
+  .tiles button {
     position: absolute;
-    inset: 0;
+  }
+  .photo {
+    display: block;
+  }
+  .tiles button:hover .photo {
+    outline: 2px solid var(--track);
+    outline-offset: 2px;
+  }
+  .tiles [aria-current="true"] .photo,
+  .tiles button:focus-visible .photo {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  .tiles button:focus-visible {
+    outline: none;
+  }
+  .caption {
+    display: block;
+    padding-top: 5px;
+    overflow: hidden;
+    color: var(--quiet);
+    font-size: 12px;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    animation: appear 0.3s 0.12s both;
+  }
+  [aria-current="true"] .caption {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  .side {
+    position: absolute;
+    padding: 3px 9px;
+    overflow: hidden;
+    color: #fff;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     pointer-events: none;
-  }
-  .grid i,
-  .grid b {
-    position: absolute;
-  }
-  .grid i {
-    background: rgb(0 0 0 / 60%);
-  }
-  .grid b {
-    border: 2px solid #fff;
+    background: rgb(0 0 0 / 66%);
+    border-radius: 5px;
   }
   .divider {
     position: absolute;
-    width: 25px;
-    margin-left: -12px;
+    width: 28px;
+    margin-left: -14px;
     cursor: ew-resize;
     touch-action: none;
   }
   .divider::before {
     content: "";
     position: absolute;
-    inset: 0 11px;
+    inset: 0 13px;
     background: #fff;
-    box-shadow: 0 0 0 1px #000;
+    box-shadow: 0 0 3px rgb(0 0 0 / 60%);
   }
   .divider::after {
     content: "";
     position: absolute;
     top: 50%;
-    left: 5px;
-    width: 15px;
-    height: 32px;
-    margin-top: -16px;
+    left: 4px;
+    width: 20px;
+    height: 36px;
+    margin-top: -18px;
     background:
-      linear-gradient(#000, #000) 5px 50% / 1px 14px no-repeat,
-      linear-gradient(#000, #000) 9px 50% / 1px 14px no-repeat,
+      linear-gradient(var(--ink), var(--ink)) 7px 50% / 1.5px 12px no-repeat,
+      linear-gradient(var(--ink), var(--ink)) 11.5px 50% / 1.5px 12px no-repeat,
       #fff;
-    box-shadow: 0 0 0 1px #000;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
   }
   .divider:focus-visible {
     outline: none;
-    box-shadow: none;
   }
   .divider:focus-visible::after {
-    outline: 2px solid #fff;
-    outline-offset: 3px;
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
   .failed {
     position: absolute;
     inset: 0;
     display: grid;
+    gap: 12px;
     place-content: center;
     justify-items: center;
-    gap: 16px;
-    background: var(--gray);
-    font-size: 15px;
+    background: var(--back);
   }
 </style>

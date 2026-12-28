@@ -1,0 +1,33 @@
+import type { Rect } from "../engine/developer.ts";
+
+const GAP = 14;
+/** 枠の下に置く名前の高さ */
+export const CAPTION = 26;
+
+/** 同じ大きさの枠を、部屋に全部入るいちばん大きな寸法で並べる。columns を渡すと、列の数を変えない */
+export function arrange(
+  count: number,
+  ratio: number,
+  room: { width: number; height: number },
+  columns: number | null,
+): Array<Rect> {
+  const sized = (across: number) => {
+    const down = Math.ceil(count / across);
+    const width = Math.min(
+      (room.width - GAP * (across - 1)) / across,
+      ((room.height - GAP * (down - 1)) / down - CAPTION) * ratio,
+    );
+    return { across, down, width: Math.max(0, width) };
+  };
+  const candidates = columns === null ? Array.from({ length: count }, (_, i) => sized(i + 1)) : [sized(columns)];
+  const { across, down, width } = candidates.reduce((best, item) => (item.width > best.width ? item : best));
+  const height = width / ratio;
+  const left = (room.width - width * across - GAP * (across - 1)) / 2;
+  const top = (room.height - (height + CAPTION) * down - GAP * (down - 1)) / 2;
+  return Array.from({ length: count }, (_, i) => ({
+    x: left + (i % across) * (width + GAP),
+    y: top + Math.floor(i / across) * (height + CAPTION + GAP),
+    width,
+    height,
+  }));
+}

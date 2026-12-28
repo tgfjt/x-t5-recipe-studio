@@ -1,5 +1,5 @@
 {
-  "name": "test-strip",
+  "name": "x-t5-recipe-studio",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,7 @@
     "postinstall": "void prepare"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.0",
-    "@fontsource/biz-udpgothic": "^5.3.0",
+    "@fontsource/ibm-plex-sans-jp": "^6.0.0",
     "libraw-wasm-nothread": "1.6.0-nothread.1",
     "svelte": "^5.62.0"
   },

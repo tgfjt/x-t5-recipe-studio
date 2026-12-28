@@ -6,11 +6,9 @@
 
   interface Props {
     entry: PhotoEntry;
-    settings: ReadonlyArray<Settings>;
-    columns?: number;
-    fit?: "cover" | "contain";
+    settings: Settings;
   }
-  let { entry, settings, columns = 1, fit = "cover" }: Props = $props();
+  let { entry, settings }: Props = $props();
 
   let canvas: HTMLCanvasElement;
   let width = $state(0);
@@ -42,7 +40,7 @@
     if (canvas.height !== size[1]) {
       canvas.height = size[1];
     }
-    thumbs.request(canvas, { entry, columns, fit, cells: settings.map((item) => lookOf(item, entry.kelvin)) });
+    thumbs.request(canvas, { entry, look: lookOf(settings, entry.kelvin) });
   });
 </script>
 
@@ -53,7 +51,6 @@
     display: block;
     width: 100%;
     height: 100%;
-    /* 焼きあがるまでの紙の色 */
-    background: #5c5c5c;
+    background: var(--fill);
   }
 </style>

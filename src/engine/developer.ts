@@ -4,7 +4,7 @@ import { fromHalf, halfTable } from "../photo/pixels.ts";
 import type { Pixels, RawPixels } from "../photo/pixels.ts";
 import { GRID, filmTable } from "./film.ts";
 import type { Film, FilmTables } from "./film.ts";
-import type { Look, Tone } from "./look.ts";
+import type { Look } from "./look.ts";
 import { DEVELOP, UNDEVELOP, VERTEX } from "./shaders.ts";
 
 export interface Rect {
@@ -443,23 +443,21 @@ export class Developer {
     return result;
   }
 
-  /** 写真の中で、ピントが合っていて細部の多い場所。tone があれば、その明るさの場所。左上を (0, 0)、右下を (1, 1) とする */
-  detail(photo: Photo, look: Look, tone?: Tone): [number, number] {
+  /** 写真の中で、ピントが合っていて細部の多い場所。左上を (0, 0)、右下を (1, 1) とする */
+  detail(photo: Photo, look: Look): [number, number] {
     const width = Math.min(1500, photo.width);
     const { pixels, height } = this.#measure(photo, look, width);
     const across = 24;
     const down = Math.max(1, Math.round((across * height) / width));
     const energy = new Float64Array(across * down);
     const green = (x: number, y: number) => pixels[(y * width + x) * 4 + 1] ?? 0;
-    const middle = tone === "bright" ? 205 : 50;
-    const fits = (value: number) => Math.exp(-(((value - middle) / 32) ** 2));
     for (let y = 1; y < height - 1; y++) {
       for (let x = 1; x < width - 1; x++) {
         const edge = 4 * green(x, y) - green(x - 1, y) - green(x + 1, y) - green(x, y - 1) - green(x, y + 1);
         const tile = Math.floor((y * down) / height) * across + Math.floor((x * across) / width);
         // 白や黒につぶれた場所の強い縁 1 本より、細かい模様が続く場所を選ぶ
         const fine = Math.min(40, Math.abs(edge));
-        energy[tile] = (energy[tile] ?? 0) + (tone ? fits(green(x, y)) * (20 + fine) : fine);
+        energy[tile] = (energy[tile] ?? 0) + fine;
       }
     }
     let best = 0;

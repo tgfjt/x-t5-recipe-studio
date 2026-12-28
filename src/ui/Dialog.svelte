@@ -9,9 +9,7 @@
     ["views", ["1", "2", "3"]],
     ["photo", ["↑", "↓"]],
     ["recipe", ["←", "→"]],
-    ["strip", ["T"]],
-    ["recipes", ["R"]],
-    ["bands", ["← → ↑ ↓", "Enter", "Esc"]],
+    ["sims", ["T"]],
     ["compare", ["C"]],
     ["hold", ["Space"]],
     ["zoom", ["+", "−", "0", "9"]],
@@ -42,7 +40,7 @@
   <div class="sheet">
     <header>
       <h2 id="dialog-title">{ui.dialog === "about" ? t.about.title : t.keys.title}</h2>
-      <button aria-label={t.common.close} onclick={() => dialog.close()}><Icon name="close" /></button>
+      <button class="icon" aria-label={t.common.close} onclick={() => dialog.close()}><Icon name="close" /></button>
     </header>
     {#if ui.dialog === "about"}
       <dl class="about">
@@ -54,6 +52,7 @@
         {/each}
       </dl>
       <p>{t.about.privacy}</p>
+      <p>{t.about.credit}</p>
       <p>{t.about.trademark}</p>
     {:else}
       <dl class="keys">
@@ -72,60 +71,48 @@
 
 <style>
   dialog {
-    width: min(620px, 92vw);
+    width: min(640px, 92vw);
     max-height: 88vh;
     padding: 0;
-    color: #000;
-    background: #fff;
+    color: var(--ink);
+    background: var(--paper);
     border: 0;
+    border-radius: 14px;
+    box-shadow: 0 20px 70px rgb(0 0 0 / 30%);
   }
   dialog::backdrop {
-    background: rgb(0 0 0 / 45%);
+    background: rgb(0 0 0 / 30%);
   }
   .sheet {
-    padding: 26px 32px 30px;
+    padding: 24px 30px 28px;
   }
   header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 14px;
+    margin-bottom: 10px;
   }
   h2 {
-    font-size: 20px;
+    font-size: 18px;
   }
   header button {
-    display: grid;
-    place-content: center;
-    width: 32px;
-    height: 32px;
     margin-right: -8px;
-  }
-  header button:hover {
-    color: #fff;
-    background: #000;
-  }
-  :focus-visible {
-    outline-color: #000;
-    box-shadow: none;
-  }
-  dl {
-    border-bottom: 1px solid #000;
   }
   dl div {
     display: grid;
     gap: 4px 20px;
-    padding: 9px 0;
-    border-top: 1px solid #000;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
   }
   .about div {
-    grid-template-columns: 168px 1fr;
+    grid-template-columns: 176px 1fr;
   }
   dt {
-    font-weight: 700;
+    font-weight: 600;
   }
   .keys div {
     grid-template-columns: 1fr auto;
+    align-items: center;
     padding: 6px 0;
   }
   .keys dt {
@@ -136,15 +123,17 @@
     gap: 5px;
   }
   kbd {
-    min-width: 24px;
-    padding: 1px 6px;
+    min-width: 26px;
+    padding: 2px 7px;
     font: inherit;
     font-size: 12px;
     text-align: center;
-    border: 1px solid #000;
+    background: var(--fill);
+    border-radius: 5px;
   }
   p {
-    margin-top: 12px;
+    margin-top: 10px;
+    color: var(--quiet);
     font-size: 12px;
   }
 </style>

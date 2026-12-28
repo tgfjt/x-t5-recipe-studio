@@ -21,16 +21,8 @@ export interface Look {
 /** 写真では確かめられない設定。値はカメラへ送るが、プレビューは変わらない */
 export const NOT_PREVIEWED: ReadonlySet<keyof Settings> = new Set(["noise", "skin"]);
 
-/** 画素の細かさでしか見えない設定。試し焼きは拡大して同じ場所をくりかえす */
+/** 画素の細かさでしか見えない設定。並べて比べるときは、写真の一部を拡大する */
 export const NEEDS_CLOSE_UP: ReadonlySet<keyof Settings> = new Set(["grain", "sharpness"]);
-
-/** 効きめが出る明るさ。同じ場所で比べるとき、この明るさのある場所を選ぶ */
-export type Tone = "bright" | "dark";
-export const TONE_OF: Partial<Record<keyof Settings, Tone>> = {
-  dr: "bright",
-  highlight: "bright",
-  shadow: "dark",
-};
 
 /** X-T5 の XYZ → カメラRGB（LibRaw、D65） */
 const XYZ_TO_CAMERA = [

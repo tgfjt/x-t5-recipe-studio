@@ -3,10 +3,10 @@ import { fromHash, toHash } from "../src/recipe/link.ts";
 import { PRESETS } from "../src/recipe/presets.ts";
 import { RecipeFileError, matches, parseRecipeFile, writeRecipeFile } from "../src/recipe/recipe.ts";
 import type { Recipe } from "../src/recipe/recipe.ts";
-import { DEFAULTS, RANGES, SETTING_KEYS } from "../src/recipe/settings.ts";
+import { DEFAULTS, SETTING_KEYS } from "../src/recipe/settings.ts";
 import type { Settings } from "../src/recipe/settings.ts";
-import { SIM_ORDER, makeStrip, nudge } from "../src/recipe/strip.ts";
-import type { StripKey } from "../src/recipe/strip.ts";
+import { SIM_ORDER, valuesOf } from "../src/recipe/values.ts";
+import type { RowKey } from "../src/recipe/values.ts";
 import { en } from "../src/text/en.ts";
 import { ja } from "../src/text/ja.ts";
 import { filmOf } from "../src/photo/makernote.ts";
@@ -87,7 +87,7 @@ describe("検索", () => {
 });
 
 describe("帯", () => {
-  const keys: Array<StripKey> = [
+  const keys: Array<RowKey> = [
     "sim",
     "wb",
     "kelvin",
@@ -105,14 +105,14 @@ describe("帯", () => {
     "skin",
     "shift",
   ];
-  it("どの設定でも、今の値の帯が 1 つあり、ほかの設定は変わらない", () => {
+  it("どの設定でも、今の値が 1 つあり、ほかの設定は変わらない", () => {
     for (const { settings } of PRESETS) {
       for (const key of keys) {
-        const strip = makeStrip(key, settings, ja);
-        expect(strip.steps).toHaveLength(strip.columns * strip.rows);
-        expect(strip.steps[strip.current]?.settings).toEqual(settings);
+        const values = valuesOf(key, settings, ja);
+        expect(values.steps).toHaveLength(values.columns * values.rows);
+        expect(values.steps[values.current]?.settings).toEqual(settings);
         const touched = key === "shift" ? ["shiftR", "shiftB"] : [key];
-        for (const step of strip.steps) {
+        for (const step of values.steps) {
           const changed = SETTING_KEYS.filter((name) => step.settings[name] !== settings[name]);
           expect(changed.every((name) => touched.includes(name))).toBe(true);
         }
@@ -122,23 +122,13 @@ describe("帯", () => {
 
   it("WB シフトの格子は、端の値でも範囲を出ない", () => {
     for (const shiftR of [-9, -4, 0, 7, 9]) {
-      for (const step of [1, 2, 3]) {
-        const { steps, current } = makeStrip("shift", { ...DEFAULTS, shiftR, shiftB: -shiftR }, ja, step);
-        expect(steps[current]?.settings).toMatchObject({ shiftR, shiftB: -shiftR });
-        const values = steps.flatMap(({ settings }) => [settings.shiftR, settings.shiftB]);
-        expect(Math.max(...values)).toBeLessThanOrEqual(9);
-        expect(Math.min(...values)).toBeGreaterThanOrEqual(-9);
-        expect(new Set(steps.map(({ label }) => label)).size).toBe(25);
-      }
+      const { steps, current } = valuesOf("shift", { ...DEFAULTS, shiftR, shiftB: -shiftR }, ja);
+      expect(steps[current]?.settings).toMatchObject({ shiftR, shiftB: -shiftR });
+      const values = steps.flatMap(({ settings }) => [settings.shiftR, settings.shiftB]);
+      expect(Math.max(...values)).toBeLessThanOrEqual(9);
+      expect(Math.min(...values)).toBeGreaterThanOrEqual(-9);
+      expect(new Set(steps.map(({ label }) => label)).size).toBe(25);
     }
-  });
-
-  it("1 段の増減は端で止まり、モノクロのフィルターを保つ", () => {
-    const top = { ...DEFAULTS, highlight: RANGES.highlight.max };
-    expect(nudge("highlight", top, 1, ja)).toEqual(top);
-    expect(nudge("highlight", DEFAULTS, -1, ja).highlight).toBe(-0.5);
-    expect(nudge("kelvin", { ...DEFAULTS, kelvin: 5600 }, 1, ja).kelvin).toBe(5700);
-    expect(nudge("sim", { ...DEFAULTS, sim: "acros-r" }, 1, ja).sim).toBe("monochrome-r");
   });
 
   it("フィルターなしのフィルムシミュレーションをすべて並べる", () => {

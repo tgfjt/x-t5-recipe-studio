@@ -17,7 +17,9 @@ export const NAME_MAX = 40;
 export const TAG_MAX = 20;
 export const TAGS_MAX = 8;
 
-const FORMAT = "test-strip/recipes";
+const FORMAT = "x-t5-recipe-studio/recipes";
+/** アプリの名前を変える前に書き出したファイル */
+const OLD_FORMAT = "test-strip/recipes";
 const VERSION = 1;
 
 export interface RecipeFile {
@@ -101,7 +103,7 @@ export function parseRecipeFile(text: string): RecipeFile["recipes"] {
   } catch {
     throw new RecipeFileError({ kind: "not-json" });
   }
-  if (!isRecord(data) || data.format !== FORMAT || !Array.isArray(data.recipes)) {
+  if (!isRecord(data) || (data.format !== FORMAT && data.format !== OLD_FORMAT) || !Array.isArray(data.recipes)) {
     throw new RecipeFileError({ kind: "not-recipes" });
   }
   if (typeof data.version !== "number") {

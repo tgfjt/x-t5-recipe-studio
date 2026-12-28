@@ -10,6 +10,7 @@ interface Sample {
 
 /** Google の HDR+ データセット（CC BY-SA 4.0）の RAW から作った。作り方は scripts/、出典は public/samples/CREDITS.md */
 export const SAMPLES: ReadonlyArray<Sample> = [
+  { id: "backlit", kelvin: 5300 },
   { id: "coneflower", kelvin: 5600 },
   { id: "houses", kelvin: 5500 },
   { id: "oak", kelvin: 6500 },
@@ -17,7 +18,6 @@ export const SAMPLES: ReadonlyArray<Sample> = [
   { id: "face", kelvin: 5800 },
   { id: "blossom", kelvin: 5300 },
   { id: "goose", kelvin: 5400 },
-  { id: "backlit", kelvin: 5300 },
   { id: "snow", kelvin: 5700 },
   { id: "neon", kelvin: 3100 },
   { id: "square", kelvin: 6200 },

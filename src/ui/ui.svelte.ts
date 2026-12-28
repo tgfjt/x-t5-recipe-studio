@@ -1,29 +1,31 @@
 import { tick } from "svelte";
+import { NEEDS_CLOSE_UP } from "../engine/look.ts";
 import { matches } from "../recipe/recipe.ts";
 import type { Recipe } from "../recipe/recipe.ts";
-import { gridSteps, isGrid, makeStrip, nudge } from "../recipe/strip.ts";
-import type { GridKey, Step, StripKey } from "../recipe/strip.ts";
 import { DEFAULTS } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
-import { NEEDS_CLOSE_UP, NOT_PREVIEWED } from "../engine/look.ts";
+import { isGrid, valuesOf } from "../recipe/values.ts";
+import type { RowKey, Step } from "../recipe/values.ts";
 import { camera } from "../store/camera.svelte.ts";
 import { photos } from "../store/photos.svelte.ts";
 import { recipes } from "../store/recipes.svelte.ts";
 import { i18n, remember, remembered } from "../text/i18n.svelte.ts";
 
-export type View = "photo" | "recipes" | "photos";
+const VISITED = "test-strip.visited";
+
+export type View = "recipes" | "edit" | "photos";
 export type LibraryFilter = "all" | "favorites" | "mine" | "builtIn";
 
-export interface OpenStrip {
-  id: string;
-  key: StripKey | "recipes";
+/** 1 つの設定の値を並べた比較 */
+export interface Choices {
+  key: RowKey;
   title: string;
-  columns: number;
-  rows: number;
   steps: Array<Step>;
   current: number;
-  /** 写真には出ない設定。帯に分けず、目盛りだけを出す */
-  hidden: boolean;
+  /** 縦と横に値をとる設定の列の数 */
+  columns: number | null;
+  /** 写真の一部を大きくしないと差が見えない設定 */
+  closeUp: boolean;
 }
 
 export interface Pair {
@@ -32,29 +34,23 @@ export interface Pair {
   rightLabel: string;
 }
 
-const BANDS = 10;
-const VISITED = "test-strip.visited";
-
 class Ui {
-  view: View = $state("photo");
+  view: View = $state("recipes");
+  /** 初めて開いたときだけ、最初の画面に使い方を 1 行出す。レシピを 1 つ開いたら終わり */
+  welcome: boolean = $state(remembered(VISITED) === null);
   panel: "recipe" | "camera" = $state("recipe");
   onlyPhoto: boolean = $state(false);
   dialog: "keys" | "about" | null = $state(null);
-  stripKey: StripKey | "recipes" | null = $state(null);
-  /** 格子の間隔。gridSteps の何番目か */
-  readonly gridStep: Record<GridKey, number> = $state({ shift: 2, tint: 1 });
+  choosing: RowKey | null = $state(null);
   compare: boolean = $state(false);
-  /** 押している間だけ元を見せる */
+  /** 押している間だけ元の写真を見せる */
   peek: boolean = $state(false);
-  #repeat: boolean | null = $state(null);
-  /** はじめて開いたときの一言を出しているか */
-  welcome: boolean = $state(false);
   /** 最後の操作がキーボードだったか。マウスで選んだあとに、フォーカスの枠を出さないために見る */
   byKeyboard = false;
 
   words: string = $state("");
   filter: LibraryFilter = $state("all");
-  tag: string | null = $state(null);
+  tag: string = $state("");
 
   readonly shown: Array<Recipe> = $derived(
     recipes.all.filter(
@@ -63,49 +59,28 @@ class Ui {
           (this.filter === "favorites" && recipe.favorite) ||
           (this.filter === "mine" && !recipe.builtIn) ||
           (this.filter === "builtIn" && recipe.builtIn)) &&
-        (this.tag === null || recipe.tags.includes(this.tag)) &&
+        (this.tag === "" || recipe.tags.includes(this.tag)) &&
         matches(recipe, this.words, i18n.t.sims[recipe.settings.sim]),
     ),
   );
   readonly allTags: Array<string> = $derived([...new Set(recipes.all.flatMap(({ tags }) => tags))]);
 
-  /** 帯に並べるレシピ。いまのレシピが入るように切り出す */
-  readonly #bench: Array<Recipe> = $derived.by(() => {
-    const at = this.shown.findIndex(({ id }) => id === recipes.draft.source);
-    const from = Math.max(0, Math.min(at - BANDS + 1, this.shown.length - BANDS));
-    return this.shown.slice(from, from + BANDS);
-  });
-
-  readonly strip: OpenStrip | null = $derived.by(() => {
-    const { t } = i18n;
-    const key = this.stripKey;
+  readonly choices: Choices | null = $derived.by(() => {
+    const key = this.choosing;
     if (key === null) {
       return null;
     }
-    if (key === "recipes") {
-      const steps = this.#bench.map(({ name, settings }) => ({ settings, short: name, label: name }));
-      const current = this.#bench.findIndex(({ id }) => id === recipes.draft.source);
-      return {
-        id: `recipes ${this.#bench[0]?.id}`,
-        key,
-        title: t.recipe.shelf,
-        columns: Math.max(1, steps.length),
-        rows: 1,
-        steps,
-        current,
-        hidden: false,
-      };
-    }
-    const strip = makeStrip(key, recipes.settings, t, this.#gridStep(key));
-    const id = `${key} ${this.#gridStep(key) ?? ""}`;
-    return { ...strip, id, title: t.settings[key], hidden: NOT_PREVIEWED.has(key as keyof Settings) };
+    const { t } = i18n;
+    const { steps, current, columns } = valuesOf(key, recipes.settings, t);
+    return {
+      key,
+      title: t.settings[key],
+      steps,
+      current,
+      columns: isGrid(key) ? columns : null,
+      closeUp: NEEDS_CLOSE_UP.has(key as keyof Settings),
+    };
   });
-  readonly splits: boolean = $derived(this.strip !== null && !this.strip.hidden && this.strip.steps.length > 0);
-
-  readonly needsCloseUp: boolean = $derived(
-    this.stripKey !== null && NEEDS_CLOSE_UP.has(this.stripKey as keyof Settings),
-  );
-  readonly repeat: boolean = $derived(this.splits && (this.#repeat ?? this.needsCloseUp));
 
   /** 保存していない変更があるときは、もとのレシピと見分けられる名前にする */
   readonly recipeName: string = $derived(
@@ -113,7 +88,7 @@ class Ui {
   );
 
   readonly pair: Pair | null = $derived.by(() => {
-    if (this.splits) {
+    if (this.choosing !== null) {
       return null;
     }
     const { t } = i18n;
@@ -137,114 +112,71 @@ class Ui {
     return { left: "original", leftLabel, rightLabel: this.recipeName };
   });
 
-  #gridStep(key: StripKey): number | undefined {
-    return isGrid(key) ? gridSteps(key)[this.gridStep[key]] : undefined;
+  show(view: View): void {
+    this.view = view;
+    this.onlyPhoto = false;
+    this.choosing = null;
   }
 
-  start(): void {
-    if (remembered(VISITED) === null && photos.current.kind === "sample") {
-      this.welcome = true;
-      this.stripKey = "sim";
-    }
-  }
-
-  leaveWelcome(): void {
-    if (!this.welcome) {
-      return;
-    }
+  edit(recipe: Recipe): void {
     this.welcome = false;
     remember(VISITED, "1");
+    recipes.select(recipe);
+    this.show("edit");
   }
 
-  toggleRepeat(): void {
-    this.#repeat = !this.repeat;
-  }
-
-  /** 帯を閉じると、押していたボタンごと消える。キーボードの操作を、帯を開いたボタンへ戻す */
-  #returnFocus(): void {
-    const key = this.stripKey;
+  /** 並べた比較を閉じると、押したボタンが消える。キーボードの操作を、開いたボタンへ戻す */
+  #returnFocus(key: RowKey): void {
     void tick().then(() => {
-      if (key !== null && this.byKeyboard && document.activeElement === document.body) {
-        document.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus({ preventScroll: true });
+      if (this.byKeyboard && document.activeElement === document.body) {
+        document.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
       }
     });
   }
 
-  openStrip(key: StripKey | "recipes"): void {
-    if (this.stripKey === key) {
-      this.cancelStrip();
+  choose(key: RowKey): void {
+    if (this.choosing === key) {
+      this.endChoosing();
       return;
     }
-    if (this.view === "recipes") {
-      this.view = "photo";
-    }
+    this.view = "edit";
+    this.panel = "recipe";
     this.compare = false;
-    this.#repeat = null;
-    this.stripKey = key;
+    this.choosing = key;
   }
 
-  cancelStrip(): void {
-    this.#returnFocus();
-    this.stripKey = null;
-    this.leaveWelcome();
+  endChoosing(): void {
+    const key = this.choosing;
+    this.choosing = null;
+    if (key !== null) {
+      this.#returnFocus(key);
+    }
   }
 
-  pick(index: number): void {
-    const { strip } = this;
-    const step = strip?.steps[index];
-    if (!strip || !step) {
-      return;
-    }
-    if (strip.key === "recipes") {
-      const recipe = this.#bench[index];
-      if (recipe) {
-        recipes.select(recipe);
-      }
-    } else {
-      recipes.set(step.settings);
-    }
-    this.#returnFocus();
-    this.stripKey = null;
-    this.leaveWelcome();
-  }
-
-  nudge(key: Exclude<StripKey, GridKey>, direction: 1 | -1): void {
-    recipes.set(nudge(key, recipes.settings, direction, i18n.t), `nudge ${key}`);
-  }
-
-  show(view: View): void {
-    this.view = view;
-    if (view === "recipes") {
-      this.stripKey = null;
-    }
-    if (view !== "photo") {
-      this.compare = false;
-    }
-    this.leaveWelcome();
+  pick({ settings }: Step): void {
+    recipes.set(settings);
+    this.endChoosing();
   }
 
   stepRecipe(direction: 1 | -1): void {
-    const at = this.shown.findIndex(({ id }) => id === recipes.draft.source);
-    const next = at === -1 ? this.shown[0] : this.shown[at + direction];
+    const at = recipes.all.findIndex(({ id }) => id === recipes.draft.source);
+    const next = at === -1 ? recipes.all[0] : recipes.all[at + direction];
     if (next) {
       recipes.select(next);
     }
   }
 
-  toggleCamera(): void {
-    this.panel = this.panel === "camera" ? "recipe" : "camera";
-    if (this.panel === "camera" && this.view === "recipes") {
-      this.view = "photo";
-    }
-    this.stripKey = null;
+  openCamera(): void {
+    const isOpen = this.view === "edit" && this.panel === "camera";
+    this.show("edit");
+    this.panel = isOpen ? "recipe" : "camera";
     this.compare = false;
-    this.leaveWelcome();
   }
 
   clearFilters(): void {
     this.words = "";
     this.filter = "all";
-    this.tag = null;
+    this.tag = "";
   }
 }
 

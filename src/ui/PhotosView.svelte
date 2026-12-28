@@ -1,0 +1,121 @@
+<script lang="ts">
+  import { photos } from "../store/photos.svelte.ts";
+  import { recipes } from "../store/recipes.svelte.ts";
+  import { i18n } from "../text/i18n.svelte.ts";
+  import { PHOTO_TYPES, chooseFiles } from "./files.ts";
+  import Filmstrip from "./Filmstrip.svelte";
+  import Icon from "./Icon.svelte";
+  import { ratioOf } from "./ratios.ts";
+  import Thumb from "./Thumb.svelte";
+  import { ui } from "./ui.svelte.ts";
+
+  const t = $derived(i18n.t);
+</script>
+
+<section class="photos" aria-label={t.views.photos}>
+  <div class="tools">
+    <h2>{t.photo.applied(ui.recipeName)}</h2>
+    <span class="quiet">{t.photo.types}</span>
+    <button
+      class="primary"
+      disabled={photos.adding !== null}
+      onclick={async () => photos.open(await chooseFiles(PHOTO_TYPES, true))}
+    >
+      {t.photo.add}
+    </button>
+  </div>
+  <div class="scroll">
+    <ul>
+      {#each photos.all as entry (entry.id)}
+        {const name = $derived(photos.nameOf(entry))}
+        <li style:--ratio={ratioOf(entry)}>
+          <button
+            class="photo"
+            aria-current={entry.id === photos.current.id}
+            aria-label={name}
+            title={name}
+            onclick={() => {
+              photos.select(entry.id);
+              ui.show("edit");
+            }}
+          >
+            <Thumb {entry} settings={recipes.settings} />
+          </button>
+          {#if entry.kind !== "sample"}
+            <button
+              class="icon remove"
+              aria-label="{t.photo.remove}: {name}"
+              title={t.photo.remove}
+              onclick={() => photos.remove(entry)}
+            >
+              <Icon name="close" />
+            </button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </div>
+  <Filmstrip />
+</section>
+
+<style>
+  .photos {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+    min-height: 0;
+  }
+  .tools {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    min-height: 34px;
+    padding: 4px 28px 14px;
+  }
+  h2 {
+    flex: 1;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .quiet {
+    font-size: 12px;
+  }
+  .scroll {
+    padding: 4px 28px 24px;
+    overflow-y: auto;
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  ul::after {
+    flex: 1e6;
+    content: "";
+  }
+  li {
+    position: relative;
+    flex: var(--ratio) 1 calc(var(--ratio) * 200px);
+    max-width: calc(var(--ratio) * 290px);
+    aspect-ratio: var(--ratio);
+  }
+  .photo {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .photo:hover {
+    outline: 2px solid var(--track);
+    outline-offset: 3px;
+  }
+  .photo[aria-current="true"],
+  .photo:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  .remove {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    background: var(--paper);
+  }
+</style>

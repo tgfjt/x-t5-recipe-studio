@@ -2,7 +2,9 @@ import type { Backup } from "./camera.ts";
 import { OPTIONAL_PROPS, SETTING_PROPS, SLOT_COUNT } from "./properties.ts";
 import type { Slot, SlotValues } from "./properties.ts";
 
-const FORMAT = "test-strip/camera-backup";
+const FORMAT = "x-t5-recipe-studio/camera-backup";
+/** アプリの名前を変える前に書き出したファイル */
+const OLD_FORMAT = "test-strip/camera-backup";
 
 /** Date で表せる最後の時刻 */
 const LATEST = 8.64e15;
@@ -50,7 +52,7 @@ export function parseBackupFile(text: string): Backup {
   } catch {
     throw new BackupFileError();
   }
-  if (!isRecord(data) || data.format !== FORMAT || data.version !== 1) {
+  if (!isRecord(data) || (data.format !== FORMAT && data.format !== OLD_FORMAT) || data.version !== 1) {
     throw new BackupFileError();
   }
   const { model, firmware, takenAt, slots } = data;
