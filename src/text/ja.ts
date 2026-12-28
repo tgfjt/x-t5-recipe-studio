@@ -160,6 +160,7 @@ export const ja = {
     drop: "ここにドロップして読み込む",
     remove: "この写真を一覧から外す",
     removed: (name: string) => `「${name}」を一覧から外しました`,
+    removeFailed: "写真を一覧から外せませんでした。ページを開き直して、もう一度試してください。",
     loading: "写真を読み込み中",
     loadingRaf: "写真を読み込み中（RAFは数秒かかります）",
     damaged: (name: string) =>
@@ -393,7 +394,7 @@ export const ja = {
     },
     restored: (slot: string) => `${slot}をバックアップの設定に戻しました`,
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
-    undoRestore: (slot: string) => `${slot}を戻す前の設定にする`,
+    undoRestore: (slot: string) => `${slot}を戻した操作を取り消す`,
     decideFirst: (slot: string) =>
       `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
     decideFirstOther: (slot: string) =>
@@ -407,8 +408,9 @@ export const ja = {
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
-    mismatchRestored: (slot: string) => `${slot}に、変更前に戻らなかった設定があります`,
+    mismatchRestored: (slot: string) => `${slot}の一部の設定が、変更前の値に戻っていません`,
     mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}も変わりました`,
+    mismatchOnlyOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}が変わりました。`,
     matched: (slot: string) => `${slot}の設定は、書き込んだ内容と一致しています。`,
     checkFailed: (slot: string) => `${slot}の登録テストに失敗しました`,
     mismatchBody: {
@@ -477,6 +479,7 @@ export const ja = {
     noBackups: "カメラに書き込む前に、C1〜C7の設定が自動でバックアップされます。",
     downloadBackup: "ファイルに書き出す",
     removeBackup: "削除",
+    backupRemoveFailed: "バックアップを削除できませんでした。ページを開き直して、もう一度試してください。",
     backupRemoved: "バックアップを1つ削除しました",
     loadBackup: "ファイルから読み込む",
     badBackup: (file: string) =>
@@ -548,7 +551,7 @@ export const ja = {
       },
       {
         name: "プレビューに反映されない設定",
-        body: "高感度ノイズ低減とスムーススキン・エフェクトです。ホワイトバランスのカスタム1〜3はAUTO、ダイナミックレンジのAUTOは100%、Dレンジ優先のAUTOは弱と同じ色で表示されます。カメラには、プレビューの色ではなく、レシピの設定が登録されます。ただし、ダイナミックレンジがAUTOのレシピは登録できず、モノクロームカラーは登録されません。",
+        body: "高感度ノイズ低減とスムーススキン・エフェクトです。また、次の値は、別の値と同じ色で表示されます。ホワイトバランスの「カスタム1〜3」は「AUTO」と、ダイナミックレンジの「AUTO」は「100%」と、Dレンジ優先の「AUTO」は「弱」と同じです。カメラには、プレビューの色ではなく、レシピの設定が登録されます。ただし、ダイナミックレンジがAUTOのレシピは登録できず、モノクロームカラーは登録されません。",
       },
       {
         name: "RAF",

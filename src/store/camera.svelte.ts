@@ -127,6 +127,8 @@ class CameraStore {
   hasStrayed: boolean = $state(false);
   /** 登録テストに失敗し、まだ元に戻していない登録先 */
   #failed: Array<number> = $state([]);
+  /** 接続してから、書き込んでも画質モードなどが変わらないと確かめた登録先 */
+  #proven: Array<number> = $state([]);
   /** 書きはじめる前に接続が切れた登録先 */
   untouched: number | null = $state(null);
   readonly busy: boolean = $derived(!["idle", "ready"].includes(this.phase));
@@ -211,6 +213,7 @@ class CameraStore {
     this.#drop(null);
     this.hasStrayed = false;
     this.#failed = [];
+    this.#proven = [];
     this.result = null;
     this.untouched = null;
     this.simulated = simulated;
@@ -375,6 +378,7 @@ class CameraStore {
       this.#slots = outcome.slots;
       this.phase = "ready";
       if (outcome.ok) {
+        this.#proven = [...this.#proven, slot];
         const done = { slot, backupId };
         if (purpose === "written") {
           this.result = { kind: purpose, ...done, recipe, tint };
@@ -418,6 +422,8 @@ class CameraStore {
             before: Object.fromEntries(own.map(({ prop, expected }) => [prop, expected])),
           };
         });
+        const strayed = new Set(slotsOf(differences));
+        this.#proven = this.#proven.filter((number) => !strayed.has(number));
         this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others, stuck };
         if (others.length > 0) {
           this.hasStrayed = true;
@@ -500,6 +506,10 @@ class CameraStore {
     if (!this.simulated) {
       await db.remove("checked", id).catch(() => undefined);
     }
+  }
+
+  isProven(slot: number): boolean {
+    return this.#proven.includes(slot);
   }
 
   /** 登録テストに失敗したまま、元に戻していない */
@@ -717,7 +727,7 @@ class CameraStore {
         this.#kept = drop(this.#kept);
       }
     } catch {
-      notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
+      notices.show(() => i18n.t.camera.backupRemoveFailed, { kind: "problem" });
       return;
     }
     if (this.result && "backupId" in this.result && this.result.backupId === backup.id) {

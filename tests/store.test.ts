@@ -389,6 +389,21 @@ describe("カメラへの転送", () => {
     expect(await db.discardBackup("busy")).toBe(true);
   });
 
+  it("バックアップを削除できなかったら、一覧に残して知らせる", async () => {
+    const backup = { id: "stay", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    await db.put("backups", backup);
+    await camera.refresh();
+    const failing = vi
+      .spyOn(db, "discardBackup")
+      .mockRejectedValueOnce(new DOMException("closed", "InvalidStateError"));
+    await camera.removeBackup(backup);
+    failing.mockRestore();
+    expect(camera.backups.map(({ id }) => id)).toContain("stay");
+    expect(notices.current?.text()).toBe(i18n.t.camera.backupRemoveFailed);
+    await camera.removeBackup(backup);
+    expect(camera.backups.map(({ id }) => id)).not.toContain("stay");
+  });
+
   it("一覧を読んだあとに必要になったバックアップも、消さない", async () => {
     const backup = { id: "late", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
     await db.put("backups", backup);

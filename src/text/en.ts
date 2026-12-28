@@ -96,6 +96,7 @@ export const en: Text = {
     drop: "Drop to open",
     remove: "Remove this photo from the list",
     removed: (name) => `Removed “${name}” from the list`,
+    removeFailed: "The photo could not be removed from the list. Reload the page and try again.",
     loading: "Opening the photo",
     loadingRaf: "Opening the photo (RAF files take a few seconds)",
     damaged: (name) => `Parts of “${name}” differ greatly from its camera JPEG. The file may be damaged.`,
@@ -336,17 +337,18 @@ export const en: Text = {
     decideFirst: (slot) =>
       `The last change to ${slot} did not finish correctly. First choose “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
     decideFirstOther: (slot) =>
-      `Writing to another slot changed the settings of ${slot}. First choose “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
+      `Writing to another custom setting changed ${slot}. First choose “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
     settingsOf: (slot, names) => `${names} in ${slot}`,
     strayed:
-      "Settings changed in a slot that was not being written, so you cannot write to this camera now. Restore the changed settings, reconnect, then run the write test again.",
+      "A custom setting that was not being written has changed, so you cannot write to this camera now. Restore the changed settings, reconnect, then run the write test again.",
     testFailed: (slot) =>
-      `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another slot.`,
+      `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another custom setting.`,
     untouched: (slot) => `Writing to ${slot} had not started. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
     mismatchRestored: (slot) => `Some settings of ${slot} were not restored`,
     mismatchOthers: (slot, others) => `Writing to ${slot} also changed ${others}`,
+    mismatchOnlyOthers: (slot, others) => `Writing to ${slot} changed ${others}.`,
     matched: (slot) => `${slot} matches what was written.`,
     checkFailed: (slot) => `The write test on ${slot} failed`,
     mismatchBody: {
@@ -394,7 +396,7 @@ export const en: Text = {
     pendingEarlier: (when, slot) =>
       `If this is the same X-\u2060T5 that was connected on ${when}, you can restore the backup from that time. If it is a different X-\u2060T5, choose “Keep ${slot}’s current settings”.`,
     otherCamera:
-      "The custom settings on this camera are very different from the saved ones. It may not be the same camera.",
+      "The custom settings on this camera are very different from those in the backup. It may not be the same camera.",
     ignore: (slot) => `Keep ${slot}’s current settings`,
     ignored: (slot) => `${slot} keeps its current settings`,
     reconnect: "Reconnect",
@@ -415,6 +417,7 @@ export const en: Text = {
     noBackups: "The settings of C1–C7 are backed up automatically before every write to the camera.",
     downloadBackup: "Export to file",
     removeBackup: "Delete",
+    backupRemoveFailed: "The backup could not be deleted. Reload the page and try again.",
     backupRemoved: "Deleted one backup",
     loadBackup: "Open a file",
     badBackup: (file) => `“${file}” could not be opened. Choose a backup saved from X-\u2060T5 Recipe Studio.`,
@@ -520,7 +523,7 @@ export const en: Text = {
       },
       {
         name: "Settings not shown",
-        body: "High ISO NR and Smooth Skin Effect. White Balance Custom 1–3 look the same as AUTO, Dynamic Range AUTO the same as 100%, and D Range Priority AUTO the same as Weak. The camera receives the recipe’s settings, not the preview colors. However, a recipe with Dynamic Range AUTO cannot be written, and Monochromatic Color is not written.",
+        body: "High ISO NR and Smooth Skin Effect. Some values also look the same as another value: White Balance Custom 1–3 look like AUTO, Dynamic Range AUTO looks like 100%, and D Range Priority AUTO looks like Weak. The camera receives the recipe’s settings, not the preview colors. However, a recipe with Dynamic Range AUTO cannot be written, and Monochromatic Color is not written.",
       },
       {
         name: "RAF files",

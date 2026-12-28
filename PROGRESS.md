@@ -20,7 +20,7 @@ pnpm install
 pnpm run dev --port 5199 --host 127.0.0.1
 pnpm run check
 pnpm test
-node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、RAFの読み込みも確かめる
+node tests/walk.mjs [項目名]        # RAF=ファイル名 を付けると、実際のRAFでも確かめる
 ```
 
 `tests/walk.mjs` は、開発サーバーを先に起動して使います。`pnpm run walk` なら、サーバーの起動も含めてすべて実行します。GitHubでは、PRを作ったときと公開する前に実行されます。`node tests/walk.mjs カメラ` のように、項目名の一部で絞れます。

@@ -168,6 +168,12 @@
   }
 </script>
 
+{#snippet caution(slot: number)}
+  {#if !camera.isProven(slot)}
+    <p class="caution"><Icon name="warning" />{text.putCaution(c(slot))}</p>
+  {/if}
+{/snippet}
+
 {#snippet meter(done: number, total: number, label: string)}
   <div class="meter" role="progressbar" aria-label={label} aria-valuemin="0" aria-valuemax={total} aria-valuenow={done}>
     {#each { length: total } as _, i (i)}<i class={{ done: i < done }}></i>{/each}
@@ -273,9 +279,7 @@
             {#if auto}<p>{text.drWasAuto}</p>{/if}
             {#if result.props.length === 0}
               <p>
-                {result.during === "checked"
-                  ? text.mismatchOthers(at, strays(result.others)) + period
-                  : text.matched(at)}
+                {result.during === "checked" ? text.mismatchOnlyOthers(at, strays(result.others)) : text.matched(at)}
               </p>
             {:else if result.others.length > 0}
               <p>{text.mismatchElsewhere(strays(result.others))}</p>
@@ -521,8 +525,8 @@
                     <p class="hint">{text.hiddenDr(c(item.number))}</p>
                   {/if}
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
-                  {#if sendable && lost.length === 0 && !camera.isUnfinished(item.number)}
-                    <p class="hint">{text.putCaution(c(item.number))}</p>
+                  {#if sendable && !tooOld && lost.length === 0 && !camera.isUnfinished(item.number)}
+                    {@render caution(item.number)}
                   {/if}
                   <button
                     class={strength}
@@ -568,7 +572,7 @@
                     <p class={["hint", { bad: !isValid }]} id="rename-hint">
                       {isValid ? text.nameHint : bad ? text.nameBad(bad) : text.nameEmpty}
                     </p>
-                    <p class="hint">{text.putCaution(c(item.number))}</p>
+                    {@render caution(item.number)}
                     <button class="primary" disabled={!isValid || next === item.name}>{text.renameDo}</button>
                     <button class="plain" type="button" onclick={() => stopRenaming()}>{text.renameCancel}</button>
                   </form>
@@ -670,6 +674,9 @@
                     <span class="small"><Thumb entry={photos.current} {settings} /></span>
                     <span>{t.sims[settings.sim]}</span>
                   </div>
+                  {#if canRestore && camera.isChecked && unwritable.length === 0 && !camera.isUnfinished(at)}
+                    {@render caution(at)}
+                  {/if}
                   <button
                     class="plain"
                     aria-describedby="taken-{backup.id}"
@@ -686,9 +693,6 @@
                         : text.unwritableDr(c(at))}
                     </p>
                     <button class="plain" onclick={() => camera.takeFrom(backup.id, at)}>{text.take(c(at))}</button>
-                  {/if}
-                  {#if canRestore && camera.isChecked && unwritable.length === 0 && !camera.isUnfinished(at)}
-                    <p>{text.putCaution(c(at))}</p>
                   {/if}
                   {#if canRestore && camera.losesDr(backup, at)}<p>{text.losesDr(c(at))}</p>{/if}
                 </div>

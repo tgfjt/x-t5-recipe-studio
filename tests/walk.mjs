@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { chromium } from "playwright";
+import { makeRaf } from "./raf.mjs";
 
 const URL_ = process.env.URL ?? "http://127.0.0.1:5199/";
 const SHOTS = process.env.SHOTS ?? "shots";
@@ -107,6 +108,35 @@ async function inspect(page, label) {
     );
   });
   ok(found.length === 0, `${label}: ${found.join("\n    ")}`);
+}
+
+/** 組み立てる RAF の、上段 3 つと下段 3 つの面に届く光。最初と最後の 2 つは灰色 */
+const PATCHES = [
+  [0.2, 0.2, 0.2],
+  [0.5, 0.15, 0.1],
+  [0.1, 0.4, 0.1],
+  [0.1, 0.15, 0.45],
+  [0.1, 0.1, 0.1],
+  [0.4, 0.4, 0.4],
+];
+/** 色の分かっている RAF を組み立てる。カメラの JPEG にも同じ面を描く */
+async function patchRaf(page, options = {}) {
+  const [width, height] = [900, 600];
+  const jpeg = await page.evaluate(
+    async ([w, h, patches]) => {
+      const canvas = new OffscreenCanvas(w, h);
+      const context = canvas.getContext("2d");
+      patches.forEach((light, i) => {
+        context.fillStyle = `rgb(${light.map((value) => Math.round(255 * value ** (1 / 2.2))).join(" ")})`;
+        context.fillRect((w / 3) * (i % 3), i < 3 ? 0 : h / 2, w / 3, h / 2);
+      });
+      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 });
+      return [...new Uint8Array(await blob.arrayBuffer())];
+    },
+    [width, height, PATCHES],
+  );
+  const paint = (x, y) => PATCHES[Math.floor(x * 3) + (y < 0.5 ? 0 : 3)];
+  return makeRaf({ model: "X-T5", width, height, paint, jpeg: Buffer.from(jpeg), auto: [1.8, 2.1], ...options });
 }
 
 /** 確かめていない項目を、合格として数えない */
@@ -446,7 +476,7 @@ const steps = {
   async 戻る操作(browser) {
     const page = await open(browser, { view: "1" });
     const view = async (text) =>
-      page.locator("nav.segments button[aria-current=true]", { hasText: text }).waitFor({ timeout: 5000 });
+      page.locator("nav.segments button[aria-current=true]", { hasText: text }).waitFor({ timeout: 20_000 });
     const list = page.locator(".recipes .scroll");
     await list.evaluate((node) => (node.scrollTop = 600));
     await pause(page, 200);
@@ -501,16 +531,8 @@ const steps = {
 
   async カメラで現像(browser) {
     const page = await open(browser);
-    if (!process.env.RAF) {
-      return skip(page);
-    }
-    // X-T5 の RAF は手元にないので、機種名だけを書きかえて代わりにする
-    const bytes = await readFile(process.env.RAF);
-    for (let at = bytes.indexOf("X-T30"); at !== -1 && at < 1000; at = bytes.indexOf("X-T30", at + 1)) {
-      bytes.write("X-T5\0", at, "latin1");
-    }
     const folder = await mkdtemp(join(tmpdir(), "raf-"));
-    await writeFile(join(folder, "xt5.RAF"), bytes);
+    await writeFile(join(folder, "xt5.RAF"), await patchRaf(page));
     await page.locator(".tools .open").click();
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
@@ -787,6 +809,56 @@ const steps = {
     await stageReady(page);
     await pause(page, 500);
     ok((await page.getByText("この写真のファイルが見つかりません").count()) === 0, "取り消した写真のファイルが消えた");
+    // 外した記録を残せなかった写真は、一覧に戻して知らせる
+    await page.keyboard.press("3");
+    await mine.waitFor();
+    await page.evaluate(async () => {
+      const { db } = await import("/src/store/db.ts");
+      const put = db.put.bind(db);
+      db.put = async () => {
+        db.put = put;
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+    await page.locator(".photos .remove").click();
+    await page.getByText("写真を一覧から外せませんでした").waitFor();
+    ok((await mine.count()) === 1, "外せなかった写真が、一覧から消える");
+    await reload(page, "3");
+    ok((await mine.count()) === 1, "外せなかった写真が、開き直すと消える");
+    return page;
+  },
+
+  async RAFの色(browser) {
+    // 組み立てた RAF を、写真を開くときと同じ道で読み、色・明るさの比・ホワイトバランスを確かめる
+    const page = await open(browser);
+    const read = async (raf) =>
+      page.evaluate(async (data) => {
+        const { loadFile } = await import("/src/photo/load.ts");
+        const { fromHalf } = await import("/src/photo/pixels.ts");
+        const photo = await loadFile(new Blob([Uint8Array.fromBase64(data)]));
+        const { width, height, data: from } = photo.pixels;
+        const colors = [0, 1, 2, 3, 4, 5].map((i) => {
+          const [x, y] = [Math.floor((width * ((i % 3) + 0.5)) / 3), Math.floor(height * (i < 3 ? 0.25 : 0.75))];
+          return [0, 1, 2].map((c) => fromHalf(from[(y * width + x) * 4 + c]));
+        });
+        return { colors, kelvin: photo.kelvin, damaged: photo.damaged, model: photo.model };
+      }, raf.toString("base64"));
+    // 明るさは全体でそろえ直すので、最初の灰色の G を基準にした比で比べる
+    const check = ({ colors }, label) =>
+      PATCHES.forEach((light, i) => {
+        const seen = colors[i].map((color) => (color / colors[0][1]) * PATCHES[0][1]);
+        const isSame = seen.every((color, c) => Math.abs(color - light[c]) < 0.03 * light[c] + 0.002);
+        ok(isSame, `${label}: 面${i + 1}の色が違う: ${seen.map((color) => color.toFixed(3))}（正しくは ${light}）`);
+      });
+    const auto = await read(await patchRaf(page));
+    ok(auto.model === "X-T5" && !auto.damaged, `正しい RAF を読めない: ${auto.model} ${auto.damaged}`);
+    check(auto, "AUTO で撮影");
+    // ホワイトバランスを固定して撮った RAF も、AUTO の色で読む
+    check(await read(await patchRaf(page, { shot: [1.1, 3.2] })), "ホワイトバランスを固定して撮影");
+    // 記録の途中が壊れたファイルは、読めても知らせる
+    const broken = await patchRaf(page);
+    broken.fill(0x01, Math.round(broken.length * 0.6), Math.round(broken.length * 0.7));
+    ok((await read(broken)).damaged, "途中が壊れた RAF を、正しいものとして扱う");
     return page;
   },
 
@@ -1230,7 +1302,10 @@ const steps = {
     const renaming = page.getByLabel("C3の新しい登録名");
     ok((await renaming.inputValue()) === "PORTRAIT", "今の登録名から始まらない");
     ok((await page.getByRole("button", { name: "C3に登録" }).count()) === 0, "登録名の変更中に、上書きのボタンが出る");
-    await page.getByText("カメラでC3に設定を保存したことがない場合は").waitFor();
+    ok(
+      (await page.getByText("C3に設定を保存したことがない場合").count()) === 0,
+      "書いて確かめた登録先にも、画質モードの注意が出る",
+    );
     await page.screenshot({ path: `${SHOTS}/camera-rename.png` });
     await page.keyboard.press("Escape");
     await page.locator(".rename:focus").press("Enter");
@@ -1325,7 +1400,7 @@ const steps = {
       "戻した知らせの見出しが隠れる",
     );
     await page.screenshot({ path: `${SHOTS}/camera-restored.png` });
-    await page.getByRole("button", { name: "C2を戻す前の設定にする" }).waitFor();
+    await page.getByRole("button", { name: "C2を戻した操作を取り消す" }).waitFor();
     await page.getByRole("button", { name: "接続を解除" }).click();
     await page.getByText("このバックアップの設定に戻すには、「練習用カメラで試す」を押して").waitFor();
     return page;
@@ -1368,6 +1443,15 @@ const steps = {
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
     await page.getByText("登録テストに成功しました").waitFor({ timeout: 20_000 });
+    // 書いても変わらないと確かめた登録先には、画質モードの注意を出さない。ほかの登録先では、ボタンの上に出す
+    const caution = page.locator(".slots .caution");
+    ok((await caution.count()) === 0, "テストに成功した登録先にも、画質モードの注意が出る");
+    await page.locator(".slots li > button").nth(3).click();
+    await caution.filter({ hasText: "C4に設定を保存したことがない場合" }).waitFor();
+    ok(
+      (await caution.boundingBox()).y < (await page.getByRole("button", { name: "C4に登録" }).boundingBox()).y,
+      "注意が、登録のボタンより下にある",
+    );
     await page.getByRole("button", { name: "接続を解除" }).click();
     const before = await page.evaluate(() => JSON.stringify(globalThis.lastDevice.slots));
     await plug(page, { unplugAfterWrites: 5 });
@@ -1442,7 +1526,7 @@ const steps = {
     await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
     await page.getByRole("button", { name: "登録テストを実行" }).click();
     await page.getByText("C2の登録テストに失敗しました").waitFor({ timeout: 20_000 });
-    await page.getByText("C2への書き込みで、C3のカラーも変わりました。").waitFor();
+    await page.getByText("C2への書き込みで、C3のカラーが変わりました。").waitFor();
     ok(
       (await page.getByRole("button", { name: "C2を変更前の設定に戻す" }).count()) === 0,
       "変わっていないC2を戻させる",

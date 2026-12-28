@@ -239,8 +239,19 @@ class Photos {
       }
     };
     const failed = () => notices.show(() => i18n.t.library.storageFailed, { kind: "problem" });
-    void record({ removedAt: Date.now() }).catch(failed);
+    const putBack = () => {
+      // 外したあとに読みこんだ写真は残し、もとの位置に入れる
+      const place = this.#mine.findIndex(({ id }) => id === next?.id);
+      this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
+      if (wasCurrent && this.current.id === instead) {
+        this.select(entry.id);
+      }
+    };
+    let isKept = false;
     const forget = async () => {
+      if (isKept) {
+        return;
+      }
       await saving;
       this.#small.delete(entry.id);
       this.#full.delete(entry.id);
@@ -254,17 +265,20 @@ class Photos {
       action: {
         label: () => i18n.t.recipe.undone,
         run: () => {
-          // 外したあとに読みこんだ写真は残し、もとの位置に入れる
-          const place = this.#mine.findIndex(({ id }) => id === next?.id);
-          this.#mine = this.#mine.toSpliced(place === -1 ? this.#mine.length : place, 0, entry);
+          putBack();
           void record({}).catch(failed);
-          if (wasCurrent && this.current.id === instead) {
-            this.select(entry.id);
-          }
         },
       },
       // 取り消せる間は、ファイルを消さない
       settled: () => void forget(),
+    });
+    void record({ removedAt: Date.now() }).catch(() => {
+      // 開き直すと一覧に戻ってしまうので、外さなかったことにする
+      isKept = true;
+      if (!this.#mine.some(({ id }) => id === entry.id)) {
+        putBack();
+      }
+      notices.show(() => i18n.t.photo.removeFailed, { kind: "problem" });
     });
   }
 
