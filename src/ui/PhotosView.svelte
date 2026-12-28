@@ -14,6 +14,15 @@
 
   const t = $derived(i18n.t);
   let list: HTMLUListElement;
+  /** 一覧の下のほうを見ていても、読み込んだ写真が見えるようにする */
+  async function add(): Promise<void> {
+    const before = photos.current.id;
+    await openFiles(await chooseFiles(PHOTO_TYPES, true));
+    await tick();
+    if (photos.current.id !== before) {
+      list?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    }
+  }
   /** 押したボタンが消えるので、キーボードの位置を、同じ場所に来た写真へ移す */
   async function remove(entry: PhotoEntry): Promise<void> {
     const at = photos.all.indexOf(entry);
@@ -30,11 +39,7 @@
   <div class="tools">
     <h2>{t.photo.applied(ui.recipeName)}</h2>
     <p class="quiet">{t.photo.local}<br />{t.photo.types}</p>
-    <button
-      class="primary"
-      disabled={photos.adding !== null}
-      onclick={async () => openFiles(await chooseFiles(PHOTO_TYPES, true))}
-    >
+    <button class="primary" disabled={photos.adding !== null} onclick={add}>
       {t.photo.add}
     </button>
   </div>

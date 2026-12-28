@@ -171,7 +171,7 @@ export const ja = {
     retry: "もう一度読み込む",
     fit: "全体を表示",
     actual: "100%で表示",
-    reduced: "長辺4096pxに縮小した写真を拡大しています",
+    reduced: "長辺4096pxの縮小版のため、細部は元の写真と異なります",
     zoomIn: "拡大",
     zoomOut: "縮小",
     compare: "元の写真と比較",
@@ -201,7 +201,7 @@ export const ja = {
     },
     sameAs: (value: string, other: string) => `「${value}」は、プレビューでは「${other}」と同じ色で表示されます。`,
     drAuto: "カメラに登録するには、100%、200%、400%のどれかに変更してください。",
-    closeUp: "写真の一部を拡大しています",
+    closeUp: "写真の一部を拡大した表示です",
   },
   recipe: {
     list: "レシピの一覧",
@@ -353,13 +353,15 @@ export const ja = {
       `テストを実行すると、${slot}の今の設定が、そのまま${slot}に書き込まれます。書き込みの前後で設定が変わらなければ成功です。`,
     firstCaution: (slot: string) =>
       `カメラで${slot}に設定を保存したことがない場合は、別の登録先でテストしてください。テストで画質モードが変わる可能性があります。`,
+    firstElsewhere: (slot: string, names: string) =>
+      `${slot}には、このアプリでは登録できない値があります（${names}）。別の登録先でテストしてください。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました",
     writing: {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
       renamed: (slot: string) => `${slot}の登録名を変更中です。`,
-      restored: (slot: string) => `${slot}の設定を戻しています。`,
+      restored: (slot: string) => `${slot}の設定を復元中です。`,
     },
     keepCable: "USBケーブルを抜かないでください。",
     backingUp: "C1〜C7をバックアップ中",

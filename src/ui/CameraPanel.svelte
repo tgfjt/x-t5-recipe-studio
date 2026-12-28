@@ -90,10 +90,11 @@
       });
       return;
     }
-    const next = !result ? ".slots button, .body > .primary" : result.kind === "checked" ? ".put .primary" : ".message";
+    const isChecked = result?.kind === "checked";
+    const next = !result ? ".slots button, .body > .primary" : isChecked ? ".put .primary:not(:disabled)" : ".message";
     void tick().then(() => {
       if (document.activeElement === document.body) {
-        panel.querySelector<HTMLElement>(next)?.focus();
+        (panel.querySelector<HTMLElement>(next) ?? panel.querySelector<HTMLElement>(".put input"))?.focus();
       }
     });
   });
@@ -366,21 +367,22 @@
             </button>
             {#if on && phase === "ready"}
               {const lost = $derived(camera.lostBy(item, recipes.settings))}
-              {const held = $derived(camera.lostBy(item))}
+              {const held = $derived(camera.untestable(item))}
               <div class="put">
                 {#if item.unknown.length > 0}<p class="hint">{text.unknownValues(props(item.unknown))}</p>{/if}
                 {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
                 {#if !camera.isChecked}
                   <h3>{text.firstTitle}</h3>
-                  <p>{text.firstBody(c(item.number))}</p>
-                  <p>{text.firstCaution(c(item.number))}</p>
-                  {#if !camera.simulated}
-                    <p class="caution"><Icon name="warning" />{text.unverified}</p>
+                  {#if held.length > 0}
+                    <p>{text.firstElsewhere(c(item.number), props(held))}</p>
+                  {:else}
+                    <p>{text.firstBody(c(item.number))}</p>
+                    <p>{text.firstCaution(c(item.number))}</p>
+                    {#if !camera.simulated}
+                      <p class="caution"><Icon name="warning" />{text.unverified}</p>
+                    {/if}
+                    <button class={strength} onclick={() => camera.check(item.number)}>{text.firstDo}</button>
                   {/if}
-                  {#if held.length > 0}<p class="hint bad">{lockedText(item.number, held)}</p>{/if}
-                  <button class={strength} disabled={held.length > 0} onclick={() => camera.check(item.number)}>
-                    {text.firstDo}
-                  </button>
                 {:else}
                   <label>
                     <span>{text.nameLabel}</span>

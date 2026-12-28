@@ -595,7 +595,7 @@ const steps = {
     ok(!(await page.locator(".reduced").isVisible()), "拡大していないのに、縮小した写真だと出る");
     await page.keyboard.press("9");
     await page.locator(".zoom .percent", { hasText: "100%" }).waitFor();
-    await page.getByText("長辺4096pxに縮小した写真を拡大しています").waitFor();
+    await page.getByText("長辺4096pxの縮小版のため、細部は元の写真と異なります").waitFor();
     return page;
   },
 
@@ -636,6 +636,18 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/portrait-compare.png` });
     await reload(page);
     ok((await page.locator(".tools .open").innerText()).includes("縦の写真"), "開き直すと写真が消える");
+    // 一覧の下のほうで読み込んでも、読み込んだ写真が見える
+    await show(page, "3");
+    await page.locator(".photos .scroll").evaluate((list) => (list.scrollTop = list.scrollHeight));
+    await load({ name: "次の写真.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png) });
+    await page.waitForFunction(() => {
+      const [photo, list] = ['.photos [aria-label="次の写真"]', ".photos .scroll"].map((item) =>
+        document.querySelector(item)?.getBoundingClientRect(),
+      );
+      return photo && photo.bottom > list.top && photo.top < list.bottom;
+    });
+    await page.locator(".photos .remove").first().click();
+    await show(page, "2");
     await load({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
     await page.locator(".notice.problem", { hasText: "「notes.txt」は、対応していない形式です" }).waitFor();
     await load({ name: "切れた.jpg", mimeType: "image/jpeg", buffer: Buffer.from(png.slice(0, 300)) });
@@ -1065,6 +1077,11 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/camera-idle.png` });
     await page.getByRole("button", { name: "練習用カメラで試す" }).click();
     await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
+    // 元に戻せない登録では、テストも始められない
+    await page.locator(".slots li > button").nth(6).click();
+    await page.getByText("C7には、このアプリでは登録できない値があります").waitFor();
+    ok((await page.getByRole("button", { name: "登録テストを実行" }).count()) === 0, "元に戻せない登録でテストできる");
+    await page.screenshot({ path: `${SHOTS}/camera-untestable.png` });
     await page.locator(".slots li > button").nth(2).click();
     ok(await page.locator(".side", { hasText: "今のC3" }).isVisible(), "今の登録と比較できない");
     await page.getByRole("button", { name: "登録テストを実行" }).click();
@@ -1153,7 +1170,7 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/camera-backup-pair.png` });
     await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
     // 一覧の下のほうで押しても、書き込み中の案内が見える
-    await page.locator(".panel .status:focus", { hasText: "C2の設定を戻しています" }).waitFor();
+    await page.locator(".panel .status:focus", { hasText: "C2の設定を復元中です" }).waitFor();
     ok(
       await page.locator(".panel .status h3").evaluate((item) => {
         const { left, top, height } = item.getBoundingClientRect();
@@ -1431,6 +1448,13 @@ const steps = {
         .catch(async () =>
           ok(false, `${what}: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200))}`),
         );
+    // 選んでいるレシピの上では、スペースで元の写真が出る
+    await page.locator('.edit nav [aria-current="true"]').focus();
+    await page.keyboard.press("ArrowRight");
+    await page.locator('.edit nav [aria-current="true"]').focus();
+    await page.keyboard.down("Space");
+    await page.locator(".side", { hasText: "元の写真" }).waitFor();
+    await page.keyboard.up("Space");
     // 保存や取り消しで押したボタンが使えなくなっても、キーボードの位置は残る
     await range(page, "color").focus();
     await page.keyboard.press("ArrowRight");

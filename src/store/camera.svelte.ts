@@ -466,7 +466,10 @@ class CameraStore {
 
   /** カメラに今入っている内容を同じ値のまま書きもどし、変わらないことを確かめる */
   async check(slot: number): Promise<void> {
-    await this.#write(slot, "checked");
+    const now = this.#slots.find(({ number }) => number === slot);
+    if (now && this.untestable(now).length === 0) {
+      await this.#write(slot, "checked");
+    }
   }
 
   /** recipe は、画面に出すレシピの名前 */
@@ -512,9 +515,14 @@ class CameraStore {
     }
   }
 
-  /** 書くと元に戻せなくなる、今の登録の内容。設定を渡さなければ、登録テストで同じ内容を書く場合 */
-  lostBy(slot: Slot, settings?: Settings): Array<SlotProp> {
-    return lostBy(settings ? encodeSettings(settings) : slot.values, slot);
+  /** 書くと元に戻せなくなる、今の登録の内容 */
+  lostBy(slot: Slot, settings: Settings): Array<SlotProp> {
+    return lostBy(encodeSettings(settings), slot);
+  }
+
+  /** このアプリで書けない値。あれば、同じ内容を書くだけの登録テストにも使わない */
+  untestable(slot: Slot): Array<SlotProp> {
+    return [...(isCameraName(slot.name) ? [] : ["name" as const]), ...unrestorable(slot.values)];
   }
 
   /** レシピのモノクロームカラーが、登録に入っている値と違う */

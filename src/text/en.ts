@@ -106,7 +106,7 @@ export const en: Text = {
     retry: "Try again",
     fit: "Fit to window",
     actual: "Show at 100%",
-    reduced: "Enlarged from a copy reduced to 4096 px",
+    reduced: "Shown from a 4096 px copy, so fine detail differs from the original",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     compare: "Compare with original",
@@ -293,6 +293,8 @@ export const en: Text = {
       `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
     firstCaution: (slot) =>
       `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}.`,
+    firstElsewhere: (slot, names) =>
+      `${slot} holds values this app cannot write (${names}). Run the test on another custom setting.`,
     firstDo: "Run write test",
     firstDone: "The write test succeeded",
     writing: {

@@ -430,6 +430,18 @@
     <p class="side reduced">{t.photo.reduced}</p>
   {/if}
 
+  {#if phase === "loading" && !ui.choices && layout}
+    {const { frame } = $derived(layout)}
+    <p
+      class="side waiting"
+      role="status"
+      style:left="{frame.x + 10}px"
+      style:bottom="{room.height - frame.y - frame.height + 10}px"
+    >
+      {photos.current.kind === "raf" ? t.photo.loadingRaf : t.photo.loading}
+    </p>
+  {/if}
+
   {#if phase === "failed"}
     <div class="failed" role="alert">
       {#if photos.current.kind === "sample"}
@@ -520,6 +532,15 @@
     pointer-events: none;
     background: rgb(0 0 0 / 66%);
     border-radius: 5px;
+  }
+  /* すぐに出る写真では、文をちらつかせない */
+  .waiting {
+    animation: appear 0.01s 0.4s both;
+  }
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
   }
   .reduced {
     bottom: 10px;

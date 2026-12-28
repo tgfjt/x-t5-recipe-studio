@@ -187,8 +187,9 @@
         return;
       }
     }
-    // キーボードで選んだボタンの上では、スペースはそのボタンを押す
-    const pressing = target instanceof HTMLButtonElement && ui.byKeyboard;
+    // キーボードで選んだボタンの上では、スペースはそのボタンを押す。編集中のレシピは、もう一度選んでも変わらないので除く
+    const pressing =
+      target instanceof HTMLButtonElement && ui.byKeyboard && !target.matches('.edit nav [aria-current="true"]');
     if (event.key === " " && ui.view === "edit" && !ui.choices && !pressing) {
       event.preventDefault();
       ui.peek = true;
