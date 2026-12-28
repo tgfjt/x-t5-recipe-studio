@@ -65,7 +65,7 @@ export function valueText(key: RowKey, s: Settings, t: Text): string {
     case "shift":
       return `R ${signedText(s.shiftR)}  B ${signedText(s.shiftB)}`;
     case "tint":
-      return `WC ${signedText(s.monoWarm)}  MG ${signedText(s.monoMagenta)}`;
+      return `WC\u00a0${signedText(s.monoWarm)}  MG\u00a0${signedText(s.monoMagenta)}`;
     case "dr":
       return t.ranges[s.dr];
     case "priority":

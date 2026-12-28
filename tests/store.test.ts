@@ -849,9 +849,10 @@ describe("カメラへの転送", () => {
     await camera.connect(false);
     expect(camera.pending).toMatchObject([{ slot: 3, backupId: "theirs" }]);
     expect(camera.looksDifferent("theirs", 3)).toBe(false);
-    const half = camera.slots[2];
-    if (!half) throw new Error("読めていない");
-    await camera.check(half.number);
+    // 途中で止まった枠は、元に戻すまでテストに使えない
+    await camera.check(3);
+    expect(camera.result).toBeNull();
+    await camera.check(4);
     expect(camera.result?.kind).toBe("checked");
     expect(await db.all("pending")).toMatchObject([{ slot: 3, backupId: "theirs" }]);
     await camera.restore(3, "theirs");

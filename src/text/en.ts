@@ -136,12 +136,12 @@ const failures: Text["failures"] = {
   noSettings: (file, recipe) => ({
     title: `“${file}” cannot be imported`,
     state: `“${recipe}” has no recipe settings. ${NOT_ADDED}`,
-    next: "Export the recipe from this app again, then choose that file.",
+    next: "Export the recipe from this app again, then choose that file. If someone sent you the file, ask them to export it again.",
   }),
   badValue: (file, recipe, key) => ({
     title: `“${file}” cannot be imported`,
     state: `${key} in “${recipe}” has a value that cannot be set on the X-\u2060T5. ${NOT_ADDED}`,
-    next: "Export the recipe from this app again, then choose that file.",
+    next: "Export the recipe from this app again, then choose that file. If someone sent you the file, ask them to export it again.",
   }),
   badBackup: (file) => ({
     title: `“${file}” cannot be imported`,
@@ -297,7 +297,7 @@ export const en: Text = {
     broken: (file) => ({
       title: `“${file}” cannot be imported`,
       state: "The file is damaged or uses unsupported compression, so the photo was not added to the list.",
-      next: "Copy the file again from the camera or memory card, then import it again.",
+      next: "Copy the file again from the camera or memory card, then import it again. If that does not work, import a JPEG of the same photo.",
     }),
     "too-large": (file) => ({
       title: `“${file}” cannot be imported`,
@@ -311,10 +311,12 @@ export const en: Text = {
     close: "Close comparison",
     notPreviewed: "Settings not in the preview",
     notes: {
-      shift: "R increases to the right, B upward. These are the 25 values closest to the current one.",
-      tint: "WC increases to the right, MG upward. These are the 25 values closest to the current one.",
+      shift: "R increases to the right, B upward. These are 25 combinations around the current value, in steps of 2.",
+      tint: "WC increases to the right, MG upward. These are 25 combinations around the current value, in steps of 4.",
       wb: "Custom 1–3 are left out because they look the same as AUTO in the preview.",
       kelvin: "These are 10 typical values from 2500 K to 10000 K.",
+      dr: "In the preview, AUTO has the same colors as 100%.",
+      priority: "In the preview, AUTO has the same colors as Weak.",
     },
     sameAs: (value, other) => `In the preview, “${value}” has the same colors as “${other}”.`,
     drAuto: "To write this recipe to the camera, choose 100%, 200% or 400%.",
@@ -426,7 +428,8 @@ export const en: Text = {
     saved: (slot) => `${slot} in the backup`,
     nameLabel: "Name on the camera",
     nameHint: "Up to 25 unaccented letters, digits and symbols",
-    nameBad: (characters) => `These characters cannot be used: ${characters}`,
+    nameBad: (characters) =>
+      `These characters cannot be used: ${characters}  Use unaccented letters, digits and symbols.`,
     nameEmpty: "Enter a name",
     put: (slot) => `Write to ${slot}`,
     rename: (slot) => `Rename ${slot}`,
@@ -467,9 +470,9 @@ export const en: Text = {
       `Monochromatic Color is not written to the camera, because it has not been confirmed to work on the X-\u2060T5. After writing, set it to ${value} on the camera.`,
     tintLeft: (slot, value) => `Monochromatic Color was not written. Set it to ${value} in ${slot} on the camera.`,
     customWb: "White Balance Custom 1–3 use the values saved on the X-\u2060T5.",
-    firstTitle: "A write test is required the first time",
+    firstTitle: "Run a write test first",
     firstBody: (slot) =>
-      `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
+      `It checks that this app can write to this camera correctly. The current settings of ${slot} are written back to ${slot} unchanged, and the test succeeds if they are the same before and after.`,
     firstElsewhere: (slot, names) =>
       `${slot} has values this app cannot write (${names}). Run the test on another custom setting.`,
     firstDo: "Run write test",
@@ -506,8 +509,8 @@ export const en: Text = {
     decideFirstOther: (slot) =>
       `Writing to another custom setting changed settings in ${slot}. First click “Restore ${slot}’s previous settings” or “Keep ${slot}’s current settings”.`,
     settingsOf: (slot, names) => `${names} in ${slot}`,
-    strayed:
-      "A custom setting that was not written to has changed, so you cannot write recipes now. Restore the changed settings, reconnect, then run the write test again.",
+    strayed: (slots) =>
+      `A custom setting that was not written to has changed, so you cannot write recipes now. ${slots ? `Restore ${slots}, reconnect` : "Reconnect"}, then run the write test again.`,
     testFailed: (slot) =>
       `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another custom setting.`,
     unchanged: "The camera’s settings have not changed.",
@@ -543,15 +546,23 @@ export const en: Text = {
     interruptedBody: (slot) => `Some settings in ${slot} may have changed. The previous settings are in the backup.`,
     refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
     refusedAdvice:
-      "If the camera’s drive mode is not single frame, change it to single frame first. After restoring the previous settings, try again.",
-    refusedSim: "If the camera still does not accept it, choose another film simulation.",
-    refusedTest: "If the camera still does not accept it, run the test on another custom setting.",
+      "Set the camera’s drive mode to single frame. In other modes, the camera may not accept the setting.",
+    refusedRetry: {
+      written: (name) =>
+        `Write the recipe again. If the camera still does not accept it, change ${name ? `${name} to another value` : "the recipe’s settings"}.`,
+      renamed: () => "Rename it again. If the camera still does not accept it, use another name.",
+      checked: () =>
+        "Run the test again. If the camera still does not accept it, run the test on another custom setting.",
+    },
     refusedAgain: (slot) =>
       `If the camera’s drive mode is not single frame, change it to single frame, then click “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
     unknownReplaced: (names) => `Values this app does not support were replaced with the standard values: ${names}`,
     takePrevious: "Save the previous settings as a recipe",
-    restoreNow: "Click the button below to restore the previous settings.",
-    restoreLater: "Connect the X-\u2060T5 to restore the previous settings.",
+    restoreNow: (slot) => `Click “Restore ${slot}’s previous settings”.`,
+    restoreEach: (slots) => `Use the buttons below to restore the previous settings of ${slots}.`,
+    restoreAgain: (slot) =>
+      `Click “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
+    restoreLater: "After connecting, restore the previous settings.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the settings in the backup from ${when}.`,
     pendingLost: (slot) =>
       `Some settings in ${slot} may have changed. The backup made before the change cannot be found, so this app cannot restore them. Check the settings in ${slot} on the camera.`,
@@ -568,12 +579,14 @@ export const en: Text = {
     otherCamera:
       "The settings on the connected camera are very different from the backup. It may not be the camera that was written to.",
     ignore: (slot) => `Keep ${slot}’s current settings`,
+    ignoreHint: "Nothing is written to the camera. The previous settings stay in the backup.",
     ignored: (slot) => `Kept ${slot}’s current settings`,
     reconnect: "Reconnect",
     chooseAgain: "Choose again",
     look: "Show details",
     pick: "Choose a custom setting",
-    pickHint: "Choose one you have saved settings to on the camera before.",
+    pickHint:
+      "Writing to one you have never saved settings to on the camera may change its image quality mode. Save settings to it on the camera first.",
     sameName: "Same as the current name",
     backups: "Backups",
     backupsHint: "The settings in C1–C7 before writing to the camera. They are saved in this browser.",
@@ -688,7 +701,11 @@ export const en: Text = {
       },
       {
         name: "Settings not in the preview",
-        body: "High ISO NR and Smooth Skin Effect. Some values also have the same colors as another value: White Balance Custom 1–3 the same as AUTO, Dynamic Range AUTO the same as 100%, and D Range Priority AUTO the same as Weak. The recipe’s settings are written to the camera, not the preview colors. However, a recipe with Dynamic Range AUTO cannot be written, and Monochromatic Color is not written.",
+        body: "High ISO NR and Smooth Skin Effect. Some values also have the same colors as another value: White Balance Custom 1–3 the same as AUTO, Dynamic Range AUTO the same as 100%, and D Range Priority AUTO the same as Weak. The recipe’s settings are written to the camera, not the preview’s colors.",
+      },
+      {
+        name: "Settings not written to the camera",
+        body: "Monochromatic Color is not written. A recipe with Dynamic Range AUTO cannot be written while D Range Priority is OFF.",
       },
       {
         name: "RAF files",

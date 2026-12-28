@@ -528,7 +528,13 @@ class CameraStore {
   /** カメラに今入っている内容を同じ値のまま書きもどし、変わらないことを確かめる */
   async check(slot: number): Promise<void> {
     const now = this.#slots.find(({ number }) => number === slot);
-    if (now && this.untestable(now).length === 0 && !this.hasStrayed && !this.hasFailed(slot)) {
+    if (
+      now &&
+      this.untestable(now).length === 0 &&
+      !this.hasStrayed &&
+      !this.hasFailed(slot) &&
+      !this.isUnfinished(slot)
+    ) {
       await this.#write(slot, "checked");
     }
   }

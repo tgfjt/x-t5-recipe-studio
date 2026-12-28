@@ -57,7 +57,9 @@ describe.each(langs)("失敗の知らせ（%s）", (_, t) => {
         for (const wasAuto of [true, false]) {
           // 戻せるものがないのは、このアプリで書けない設定だけが変わったとき
           const canRestore = !(result.kind === "mismatch" && result.props.join() === "imageQuality");
-          const now = { isConnected, wasAuto, hidesDr: wasAuto, canRestore };
+          const others = result.kind === "mismatch" ? result.others.map((item) => item.slot) : [];
+          const restorable = canRestore ? [result.slot, ...others] : others;
+          const now = { isConnected, wasAuto, hidesDr: wasAuto, restorable };
           const { title, state, next, isDone } = outcomeOf(result, now, t);
           const label = JSON.stringify(result);
           expect(isWritten(title), label).toBe(true);

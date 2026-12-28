@@ -16,7 +16,7 @@
   import Icon from "./Icon.svelte";
   import Thumb from "./Thumb.svelte";
   import { isSave } from "./keys.ts";
-  import { lockedText, outcomeOf, problemOf, propNames } from "./outcome.ts";
+  import { joined, lockedText, outcomeOf, problemOf, propNames } from "./outcome.ts";
   import type { Outcome } from "./outcome.ts";
   import { ui } from "./ui.svelte.ts";
 
@@ -29,6 +29,19 @@
   const c = (number: number) => `C${number}`;
   const decideFirst = (number: number) =>
     (camera.isAffected(number) ? text.decideFirstOther : text.decideFirst)(c(number));
+  const strayed = $derived(
+    text.strayed(
+      joined(
+        camera.pending.filter((item) => camera.isAffected(item.slot)).map((item) => c(item.slot)),
+        t,
+      ),
+    ),
+  );
+  /** 元に戻す操作が、うまくいかなかった */
+  const cannotRestore = $derived(
+    (result?.kind === "interrupted" && result.problem === "refused" && result.during === "restored") ||
+      (result?.kind === "mismatch" && result.during === "restored" && result.props.length > 0),
+  );
   const props = (names: ReadonlyArray<SlotProp>) => propNames(names, t);
 
   let typed: string | null = $state(null);
@@ -62,7 +75,7 @@
     renaming = null;
     void tick().then(() => panel.querySelector<HTMLButtonElement>(".rename")?.focus());
   }
-  /** このアプリで戻せる変化がある登録先。書き込んだ登録先を先に出す */
+  /** このアプリで戻せる変化がある登録先 */
   const restorable = $derived.by(() => {
     if (!result || !("backupId" in result)) {
       return [];
@@ -75,10 +88,10 @@
       (result.during === "checked" || result.during === "restored") &&
       result.props.every((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop));
     const isOwn = kind !== "checked" && kind !== "unwritable" && !isStuck && !(kind === "restored" && result.undone);
-    return [
-      ...(isOwn ? [{ slot: own, backupId }] : []),
-      ...camera.pending.filter((item) => others.includes(item.slot)),
-    ];
+    const mine = isOwn ? [{ slot: own, backupId }] : [];
+    const theirs = camera.pending.filter((item) => others.includes(item.slot));
+    // 書き込んだ登録先が合っているときは、変わってしまったほかの登録先を先に戻してもらう
+    return kind === "mismatch" && result.props.length === 0 ? [...theirs, ...mine] : [...mine, ...theirs];
   });
   const outcome: Outcome | null = $derived.by(() => {
     if (problem) {
@@ -96,7 +109,7 @@
         result.props.includes("dr") &&
         source !== undefined &&
         camera.unwritableIn(source, result.slot).includes("dr"),
-      canRestore: canRestore && restorable.length > 0,
+      restorable: restorable.map((item) => item.slot),
     };
     return outcomeOf(result, now, t);
   });
@@ -147,8 +160,9 @@
   async function readBackups(): Promise<void> {
     const files = await chooseFiles(".json,application/json");
     if (files.length > 0) {
-      await openFiles(files, true);
-      openBackup(camera.backups.find(({ reason }) => !reason) ?? null);
+      const before = new Set(camera.backups.map(({ id }) => id));
+      await openFiles(files, "backup");
+      openBackup(camera.backups.find(({ id }) => !before.has(id)) ?? null);
     }
   }
   async function removeBackup(backup: StoredBackup): Promise<void> {
@@ -213,7 +227,13 @@
 {#snippet lines({ title, state, next }: Outcome)}
   <h3><Icon name={outcome?.isDone ? "check" : "warning"} />{title}</h3>
   {#each state as line (line)}<p>{line}</p>{/each}
-  {#each next as line (line)}<p>{line}</p>{/each}
+  {#if next.length > 1}
+    <ol class="steps">
+      {#each next as line (line)}<li>{line}</li>{/each}
+    </ol>
+  {:else}
+    {#each next as line (line)}<p>{line}</p>{/each}
+  {/if}
 {/snippet}
 
 {#snippet meter(done: number, total: number, label: string)}
@@ -276,7 +296,7 @@
               >
                 {restoreText(item.slot)}
               </button>
-              {#if result?.kind === "interrupted" && result.problem === "refused" && result.during === "restored"}
+              {#if cannotRestore && item.slot === result?.slot}
                 <button class="plain" onclick={() => camera.takeFrom(item.backupId, item.slot)}>
                   {text.takePrevious}
                 </button>
@@ -285,6 +305,7 @@
                 <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(item.slot)}>
                   {text.ignore(c(item.slot))}
                 </button>
+                <p class="hint">{text.ignoreHint}</p>
               {/if}
             {/each}
           {/if}
@@ -351,6 +372,7 @@
         <button class="plain" disabled={camera.busy} onclick={() => camera.ignorePending(number)}>
           {text.ignore(c(number))}
         </button>
+        <p class="hint">{text.ignoreHint}</p>
       </div>
     {/each}
   </div>
@@ -404,7 +426,9 @@
                   </div>
                 {/if}
                 {#if camera.hasStrayed}
-                  <p class="hint bad">{text.strayed}</p>
+                  <p class="hint bad">{strayed}</p>
+                {:else if !camera.isChecked && camera.isUnfinished(item.number)}
+                  <p class="hint bad">{decideFirst(item.number)}</p>
                 {:else if !camera.isChecked && camera.hasFailed(item.number)}
                   <p class="hint bad">{text.testFailed(c(item.number))}</p>
                 {:else if !camera.isChecked}
@@ -591,7 +615,7 @@
                     {:else if camera.isUnfinished(at)}
                       <p>{decideFirst(at)}</p>
                     {:else if !camera.isChecked}
-                      <p>{camera.hasStrayed ? text.strayed : text.restoreNeedsTest}</p>
+                      <p>{camera.hasStrayed ? strayed : text.restoreNeedsTest}</p>
                     {/if}
                   {/if}
                   {#if unwritable.length > 0}
@@ -711,6 +735,12 @@
     position: relative;
     padding: 8px 0 8px 26px;
     counter-increment: step;
+  }
+  .message .steps {
+    margin: 0;
+  }
+  .message .steps li {
+    padding: 2px 0 2px 18px;
   }
   .steps li::before {
     content: counter(step);

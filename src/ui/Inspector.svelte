@@ -554,13 +554,13 @@
     font-variant-numeric: tabular-nums;
   }
   .number {
-    width: 64px;
+    width: 68px;
     font-weight: 500;
     text-align: right;
     white-space: nowrap;
   }
   .number input {
-    width: 48px;
+    width: 54px;
     height: 26px;
     padding: 0 5px;
     margin-right: 4px;

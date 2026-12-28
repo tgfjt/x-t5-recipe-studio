@@ -22,8 +22,8 @@ export interface Situation {
   hidesDr: boolean;
   /** 変更前のダイナミックレンジが AUTO だった */
   wasAuto: boolean;
-  /** このアプリで元に戻せる変化がある */
-  canRestore: boolean;
+  /** このアプリで元に戻せる変化がある登録先 */
+  restorable: ReadonlyArray<number>;
 }
 
 const c = (slot: number) => `C${slot}`;
@@ -110,7 +110,7 @@ export function titleOf(result: Result, t: Text): string {
 export const lockedText = (slot: number, names: ReadonlyArray<SlotProp>, t: Text): string =>
   names.length === 1 && names[0] === "dr" ? t.camera.drLocked(c(slot)) : t.camera.locked(c(slot), propNames(names, t));
 
-function mismatched(result: Mismatch, { wasAuto, canRestore }: Situation, t: Text): Pick<Outcome, "state" | "next"> {
+function mismatched(result: Mismatch, now: Situation, t: Text): Pick<Outcome, "state" | "next"> {
   const text = t.camera;
   const at = c(result.slot);
   const state: Array<string> = [];
@@ -132,11 +132,27 @@ function mismatched(result: Mismatch, { wasAuto, canRestore }: Situation, t: Tex
     const how = values ? text.originalValues(values) : text.originalUnknown;
     return text.mismatchOnCamera(c(slot), propNames(props, t)) + (t.lang === "ja" ? "" : " ") + how;
   });
-  if (wasAuto) {
+  if (now.wasAuto) {
     next.push(text.drWasAuto);
   }
-  if (canRestore) {
-    next.push(text.restoreNow);
+  // 書き込んだ登録先が合っていれば、戻すのはほかの登録先だけ
+  const wrong = now.restorable.filter((slot) => result.props.length > 0 || slot !== result.slot);
+  const [only] = wrong;
+  if (only !== undefined) {
+    if (!now.isConnected) {
+      next.push(text.problems.disconnected.next, text.restoreLater);
+    } else if (wrong.length > 1) {
+      next.push(
+        text.restoreEach(
+          joined(
+            wrong.map((slot) => c(slot)),
+            t,
+          ),
+        ),
+      );
+    } else {
+      next.push((result.during === "restored" && only === result.slot ? text.restoreAgain : text.restoreNow)(c(only)));
+    }
   }
   return { state, next };
 }
@@ -152,7 +168,7 @@ function interrupted(
   if (result.problem !== "refused") {
     return {
       state: [reason.title + (t.lang === "ja" ? "。" : "."), text.interruptedBody(at)],
-      next: isConnected ? [text.restoreNow] : [reason.next, text.restoreLater],
+      next: isConnected ? [text.restoreNow(at)] : [reason.next, text.restoreLater],
     };
   }
   const state = [
@@ -160,13 +176,13 @@ function interrupted(
     text.interruptedBody(at),
   ];
   if (!isConnected) {
-    return { state, next: [text.restoreLater] };
+    return { state, next: [text.problems.disconnected.next, text.restoreLater] };
   }
   if (result.during === "restored") {
     return { state, next: [text.refusedAgain(at)] };
   }
-  const instead = result.during === "checked" ? [text.refusedTest] : result.prop === "sim" ? [text.refusedSim] : [];
-  return { state, next: [text.restoreNow, text.refusedAdvice, ...instead] };
+  const again = text.refusedRetry[result.during](result.prop ? text.props[result.prop] : null);
+  return { state, next: [text.refusedAdvice, text.restoreNow(at), again] };
 }
 
 export function outcomeOf(result: Result, now: Situation, t: Text): Outcome {

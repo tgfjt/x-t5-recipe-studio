@@ -13,6 +13,8 @@ Licenses for the software and materials included in this app
 
 加えた変更: 合成済みのDNGを現像前のリニアの画素に変換し、縮小して、10ビットのAVIFにしました。変更後の画像も、CC BY-SA 4.0で提供します。
 
+Changes: The merged DNGs were converted to undeveloped linear pixels, scaled down and saved as 10-bit AVIF. The modified images are also provided under CC BY-SA 4.0.
+
 | ファイル | 元の撮影番号 |
 | --- | --- |
 | peak | 1125_20151220_205849_121 |
@@ -73,6 +75,7 @@ SOFTWARE.
 IBM Plex Sans JP
 
 行の中央に文字がそろうように、CSSで上下の余白を変えています。書体のファイルは変更していません。
+The space above and below the text is adjusted in CSS to center it in each line. The font files are not modified.
 
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 

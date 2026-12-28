@@ -36,7 +36,7 @@ interface Read {
 }
 
 /** レシピとバックアップのファイルを読み込み、結果の文と、取り消す操作を返す */
-async function readJson(files: ReadonlyArray<File>): Promise<Read> {
+async function readJson(files: ReadonlyArray<File>, onlyBackups: boolean): Promise<Read> {
   const read: Read = { done: [], failed: [], undo: [] };
   let added = 0;
   let same = 0;
@@ -46,7 +46,7 @@ async function readJson(files: ReadonlyArray<File>): Promise<Read> {
       read.failed.push(() => i18n.t.failures.fileUnreadable(file.name));
       continue;
     }
-    if (isBackupFile(text)) {
+    if (onlyBackups || isBackupFile(text)) {
       const line = await camera.loadBackup(file);
       (typeof line() === "string" ? read.done : read.failed).push(line);
       continue;
@@ -84,15 +84,15 @@ async function readJson(files: ReadonlyArray<File>): Promise<Read> {
   return read;
 }
 
-/** レシピ、バックアップ、写真のファイルを読み込む。いくつあっても、結果は 1 つの知らせにまとめる */
-export async function openFiles(files: ReadonlyArray<File>, onlyJson = false): Promise<void> {
+/** レシピ、バックアップ、写真のファイルを読み込む。from は、どのボタンから選んだか。いくつあっても、結果は 1 つの知らせにまとめる */
+export async function openFiles(files: ReadonlyArray<File>, from: "any" | "recipe" | "backup" = "any"): Promise<void> {
   if (files.length === 0) {
     return;
   }
   notices.close();
-  const json = files.filter((file) => onlyJson || /\.json$/i.test(file.name));
+  const json = files.filter((file) => from !== "any" || /\.json$/i.test(file.name));
   const pictures = files.filter((file) => !json.includes(file));
-  const { done, failed, undo } = await readJson(json);
+  const { done, failed, undo } = await readJson(json, from === "backup");
   if (pictures.length > 0) {
     failed.push(...(await photos.open(pictures)));
   }
@@ -112,7 +112,7 @@ export async function openFiles(files: ReadonlyArray<File>, onlyJson = false): P
 }
 
 export async function importRecipes(): Promise<void> {
-  await openFiles(await chooseFiles(".json,application/json", true), true);
+  await openFiles(await chooseFiles(".json,application/json", true), "recipe");
 }
 
 export function exportRecipes(list: ReadonlyArray<Recipe>): void {
