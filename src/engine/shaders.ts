@@ -132,7 +132,7 @@ void main() {
   color = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
-/** JPEG などの出来上がった画像を、PROVIA/スタンダードで撮ったものとみなしてカメラRGBへ戻す */
+/** JPEG などの出来上がった画像を、付いているフィルムシミュレーションの色を取り除いて、カメラRGBへ戻す */
 export const UNDEVELOP = /* glsl */ `#version 300 es
 precision highp float;
 precision highp sampler3D;

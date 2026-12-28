@@ -92,9 +92,12 @@ class Photos {
   }
 
   #remember(stored: StoredPhoto): void {
-    const { id, small } = stored;
+    const { id, small, shot } = stored;
     this.#stored.set(id, stored);
-    this.#small.set(id, small instanceof Blob ? loadFile(small).then(({ pixels }) => pixels) : Promise.resolve(small));
+    this.#small.set(
+      id,
+      small instanceof Blob ? loadFile(small, shot).then(({ pixels }) => pixels) : Promise.resolve(small),
+    );
   }
 
   nameOf({ id, name }: PhotoEntry): string {

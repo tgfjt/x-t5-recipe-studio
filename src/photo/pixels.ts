@@ -1,3 +1,5 @@
+import type { Sim } from "../recipe/settings.ts";
+
 /** 現像前の写真。ホワイトバランス済みのカメラRGB（リニア）を半精度で持つ */
 export interface RawPixels {
   kind: "camera";
@@ -17,6 +19,8 @@ export interface FinishedPixels {
   /** 縮める前の、元の写真の幅 */
   sourceWidth?: number;
   image: ImageBitmap;
+  /** この画像の色を付けたフィルムシミュレーションと、その逆引きの表。なければ PROVIA/スタンダードとみなす */
+  film?: { sim: Sim; inverse: Uint16Array };
 }
 
 export type Pixels = RawPixels | FinishedPixels;

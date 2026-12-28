@@ -10,6 +10,7 @@ import type { Settings } from "../recipe/settings.ts";
 import { isGrid, valuesOf } from "../recipe/values.ts";
 import type { RowKey, Step } from "../recipe/values.ts";
 import { camera } from "../store/camera.svelte.ts";
+import type { Result } from "../store/camera.svelte.ts";
 import type { PendingWrite } from "../store/db.ts";
 import { photos } from "../store/photos.svelte.ts";
 import { presetOf, recipes } from "../store/recipes.svelte.ts";
@@ -318,6 +319,24 @@ class Ui {
       return i18n.t.camera.mismatchRestored(`C${slot}`);
     }
     return (cause ? pendingTitles[cause] : interrupted[kind ?? reason?.kind ?? "written"])(`C${slot}`);
+  }
+
+  /** 登録などが終わったときの見出し。終わっていなければ null */
+  doneTitle(result: Result): string | null {
+    const { written, renamed, undone, restored, firstDone } = i18n.t.camera;
+    const at = `C${result.slot}`;
+    switch (result.kind) {
+      case "written":
+        return written(at, result.recipe);
+      case "renamed":
+        return renamed(at);
+      case "restored":
+        return result.undone ? undone[result.undone](at) : restored(at);
+      case "checked":
+        return firstDone;
+      default:
+        return null;
+    }
   }
 
   /** 閉じたときにフォーカスを戻す、カメラの画面を開いたボタン */

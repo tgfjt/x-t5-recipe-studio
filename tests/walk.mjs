@@ -476,6 +476,17 @@ const steps = {
     await reload(page, "1");
     await page.getByRole("combobox", { name: "タグ" }).selectOption("旅行");
     ok((await cards.count()) === 1, "付属レシピに付けたタグで絞れない");
+    // タグは × だけで消え、取り消せる
+    await cards.first().click();
+    const tag = page.locator(".tag", { hasText: "旅行" });
+    await tag.click({ position: { x: 8, y: 10 } });
+    ok((await tag.count()) === 1, "タグの文字を押しただけで消える");
+    await page.getByRole("button", { name: "タグ「旅行」を削除" }).click();
+    await page.getByText("タグ「旅行」を削除しました").waitFor();
+    ok((await tag.count()) === 0, "タグが消えない");
+    await page.keyboard.press("Control+z");
+    await tag.waitFor();
+    await page.keyboard.press("1");
     await page.getByRole("combobox", { name: "タグ" }).selectOption("");
     ok((await cards.count()) === 15, "タグを付けると、レシピが増える");
     await pause(page, 900);
@@ -869,6 +880,67 @@ const steps = {
     const broken = await patchRaf(page);
     broken.fill(0x01, Math.round(broken.length * 0.6), Math.round(broken.length * 0.7));
     ok((await read(broken)).damaged, "途中が壊れた RAF を、正しいものとして扱う");
+    return page;
+  },
+
+  async JPEGの色(browser) {
+    // 色の分かっている写真を、あるフィルムシミュレーションで JPEG に仕上げてから読み、PROVIA で描いたときの差を測る
+    const page = await open(browser);
+    const seen = await page.evaluate(async () => {
+      const { Developer } = await import("/src/engine/developer.ts");
+      const { loadFilm } = await import("/src/engine/film.ts");
+      const { lookOf } = await import("/src/engine/look.ts");
+      const { loadFile } = await import("/src/photo/load.ts");
+      const { toHalf } = await import("/src/photo/pixels.ts");
+      const { DEFAULTS } = await import("/src/recipe/settings.ts");
+      const [width, height] = [320, 240];
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [width, height];
+      const developer = new Developer(canvas, await loadFilm());
+      const whole = { x: 0, y: 0, width, height };
+      const draw = (photo, sim) => {
+        developer.draw(photo, [{ clip: whole, photo: whole, look: lookOf({ ...DEFAULTS, sim }, 5300) }]);
+        const copy = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
+        copy.drawImage(canvas, 0, 0);
+        return copy;
+      };
+      const data = new Uint16Array(width * height * 4);
+      for (let i = 0; i < width * height; i++) {
+        const [x, y] = [(i % width) / width, Math.floor(i / width) / height];
+        const light = 0.03 + 0.6 * y ** 2;
+        const angle = x * 2 * Math.PI;
+        const color = [0, 2, 4].map((turn) => toHalf(light * (1 + 0.45 * Math.cos(angle - (turn * Math.PI) / 3))));
+        data.set([...color, toHalf(1)], i * 4);
+      }
+      const photo = developer.add({ kind: "camera", width, height, data });
+      const goal = draw(photo, "provia").getImageData(0, 0, width, height).data;
+      const result = [];
+      for (const [sim, mode] of [
+        ["classic-chrome", 0x6_00],
+        ["velvia", 0x2_00],
+        ["classic-neg", 0x8_00],
+        ["eterna", 0x7_00],
+      ]) {
+        const blob = await draw(photo, sim).canvas.convertToBlob({ type: "image/jpeg", quality: 0.98 });
+        const jpeg = new Uint8Array(await blob.arrayBuffer());
+        // カメラと同じ形の記録（MakerNote）を、JPEG の先頭に足す
+        const note = Array.from("FUJIFILM", (letter) => letter.charCodeAt(0));
+        note.push(12, 0, 0, 0, 1, 0, 0x01, 0x14, 3, 0, 1, 0, 0, 0, mode & 255, mode >> 8, 0, 0);
+        const marked = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, note.length + 2, ...note, ...jpeg.subarray(2)]);
+        const gapOf = async (file) => {
+          const loaded = await loadFile(new Blob([file], { type: "image/jpeg" }));
+          const again = developer.add(loaded.pixels);
+          const drawn = draw(again, "provia").getImageData(0, 0, width, height).data;
+          developer.remove(again);
+          return drawn.reduce((sum, value, i) => sum + Math.abs(value - goal[i]), 0) / (width * height * 3);
+        };
+        result.push({ sim, known: await gapOf(marked), unknown: await gapOf(jpeg) });
+      }
+      return result;
+    });
+    if (process.env.VERBOSE) console.log(seen);
+    const wrong = seen.filter(({ known, unknown }) => known > 3 || known > unknown / 2);
+    ok(wrong.length === 0, `JPEG に付いた色を取り除けない: ${JSON.stringify(wrong)}`);
     return page;
   },
 
@@ -1390,7 +1462,7 @@ const steps = {
     await page.screenshot({ path: `${SHOTS}/camera-backup-pair.png` });
     await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
     // 一覧の下のほうで押しても、書き込み中の案内が見える
-    await page.locator(".panel .status:focus", { hasText: "C2の設定を戻しています" }).waitFor();
+    await page.locator(".panel .status:focus", { hasText: "C2の設定を復元中です" }).waitFor();
     ok(
       await page.locator(".panel .status h3").evaluate((item) => {
         const { left, top, height } = item.getBoundingClientRect();
@@ -1410,7 +1482,15 @@ const steps = {
       "戻した知らせの見出しが隠れる",
     );
     await page.screenshot({ path: `${SHOTS}/camera-restored.png` });
-    await page.getByRole("button", { name: "C2を戻した操作を取り消す" }).waitFor();
+    // 画面を閉じている間に終わっても、結果が分かる
+    await page.getByRole("button", { name: "C2の復元を取り消す" }).click();
+    await page.locator(".panel header .icon").click();
+    await page.locator(".banner", { hasText: "C2の設定を復元中です" }).waitFor();
+    await page.locator(".notice", { hasText: "C2の復元を取り消しました" }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: `${SHOTS}/status-done.png` });
+    await page.locator(".notice").getByRole("button", { name: "詳細を表示" }).click();
+    await page.locator(".message h3", { hasText: "C2の復元を取り消しました" }).waitFor();
+    await page.locator(".backups h3 button").click();
     await page.getByRole("button", { name: "接続を解除" }).click();
     await page.getByText("このバックアップの設定に戻すには、「練習用カメラで試す」を押して").waitFor();
     return page;
@@ -1702,14 +1782,25 @@ const steps = {
   },
 
   async 動きを減らす(browser) {
-    const page = await open(browser, { reducedMotion: "reduce" });
-    const shot = async () => (await page.locator(".stage canvas").screenshot()).toString("base64");
-    await compareAll(page, "sim");
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    const first = await shot();
-    await pause(page, 700);
-    ok(first === (await shot()), "動きを減らす設定でも、並ぶときに動く");
-    return page;
+    // 100% に拡大する間に出た倍率を数える。動かない設定では、途中の倍率が出ない
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      const page = await open(browser, { reducedMotion });
+      await page.evaluate(() => {
+        const percent = document.querySelector(".zoom .percent");
+        globalThis.seen = [];
+        new MutationObserver(() => globalThis.seen.push(percent.textContent.trim())).observe(percent, {
+          characterData: true,
+          childList: true,
+          subtree: true,
+        });
+      });
+      await page.keyboard.press("9");
+      await page.locator(".zoom .percent", { hasText: "100%" }).waitFor();
+      const steps = new Set(await page.evaluate(() => globalThis.seen)).size;
+      ok(reducedMotion === "reduce" ? steps === 1 : steps > 1, `${reducedMotion}: 拡大の途中が ${steps} 段ある`);
+      if (reducedMotion === "no-preference") return page;
+      await page.context().close();
+    }
   },
 
   async 幅と高さ(browser) {

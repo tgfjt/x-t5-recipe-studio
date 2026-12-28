@@ -689,6 +689,31 @@ class Recipes {
     await this.#tag(source, tags);
   }
 
+  /** 付けたばかりのタグと違い、消したタグは打ち直しになるので、取り消せるようにする */
+  untag(tag: string): void {
+    const before = [...this.tags];
+    const { source, draft } = this;
+    void this.tag(before.filter((item) => item !== tag));
+    // 保存していない編集のタグは、編集の取り消しで戻る
+    const isEdit = this.draft !== draft && this.draft.tags !== null;
+    notices.show(() => i18n.t.recipe.tagRemoved(tag), {
+      untilEdit: isEdit,
+      removed: !isEdit,
+      action: {
+        label: () => i18n.t.recipe.undone,
+        run: () => {
+          const now = this.all.find(({ id }) => id === source?.id);
+          if (isEdit) {
+            this.undo();
+          } else if (now) {
+            const kept = before.filter((item) => item === tag || now.tags.includes(item));
+            void this.#tag(now, [...new Set([...kept, ...now.tags])]);
+          }
+        },
+      },
+    });
+  }
+
   async #tag(recipe: Recipe, tags: Array<string>): Promise<void> {
     if (recipe.builtIn) {
       const id = TAGGED + recipe.id;

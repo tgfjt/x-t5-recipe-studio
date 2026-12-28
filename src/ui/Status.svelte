@@ -1,12 +1,24 @@
 <script lang="ts">
   import { SLOT_COUNT } from "../camera/properties.ts";
   import { camera } from "../store/camera.svelte.ts";
+  import { notices } from "../store/notice.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
   const isCameraOpen = $derived(ui.view === "edit" && ui.panel === "camera" && !ui.onlyPhoto);
+  // 画面を閉じて待っている間に終わったら、結果を知らせる。失敗は、直るまで下の帯に出る
+  let isWriting = false;
+  $effect(() => {
+    const { phase, result } = camera;
+    if (phase === "ready" && isWriting && result && !isCameraOpen && ui.doneTitle(result)) {
+      notices.show(() => ui.doneTitle(result) ?? "", {
+        action: { label: () => i18n.t.camera.look, run: () => ui.showCamera() },
+      });
+    }
+    isWriting = phase === "writing";
+  });
   const c = (number: number) => `C${number}`;
 </script>
 

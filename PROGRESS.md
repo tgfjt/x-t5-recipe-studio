@@ -10,7 +10,7 @@
 
 ## 次にすること
 
-- 審査の続き。結果は [REVIEWS.md](REVIEWS.md) にあります。
+- 審査の進め方の見直し。23回目まで不合格で、結果は [REVIEWS.md](REVIEWS.md) にあります。
 - X-T5の実機での確認（NEEDS_HUMAN.md）。
 
 ## 動かし方

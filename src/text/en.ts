@@ -117,6 +117,7 @@ export const en: Text = {
     originalSample: "Original (PROVIA)",
     approximate: "Approximate preview",
     fromJpeg: "Approximate, from an image file",
+    fromMono: "Black-and-white image: no color is added",
     byCamera: (recipe) => `Developed in camera (${recipe})`,
     about: "About the preview",
     onlyPhoto: "Photo only",
@@ -174,6 +175,7 @@ export const en: Text = {
     addTag: "Add tag",
     tagName: "Tag name",
     removeTag: (tag) => `Remove tag “${tag}”`,
+    tagRemoved: (tag) => `Deleted the tag “${tag}”`,
     menu: "Recipe actions",
     undo: "Undo",
     redo: "Redo",
@@ -304,7 +306,7 @@ export const en: Text = {
     firstBody: (slot) =>
       `The test writes the current settings of ${slot} back to ${slot} unchanged. It succeeds if the settings are the same before and after.`,
     firstCaution: (slot) =>
-      `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}, and this app cannot restore it.`,
+      `If you have never saved settings to ${slot} on the camera, run the test on another custom setting. The test may change the Image Quality of ${slot}, and this app may not be able to restore it.`,
     firstElsewhere: (slot, names) =>
       `${slot} holds values this app cannot write (${names}). Run the test on another custom setting.`,
     firstDo: "Run write test",
@@ -330,6 +332,7 @@ export const en: Text = {
     undone: {
       all: (slot) => `Restored ${slot}’s previous settings`,
       name: (slot) => `Restored ${slot}’s previous name`,
+      restore: (slot) => `Undid restoring ${slot}`,
     },
     restored: (slot) => `Restored ${slot} from the backup`,
     restoreName: (slot) => `Restore ${slot}’s previous name`,
@@ -532,7 +535,7 @@ export const en: Text = {
       },
       {
         name: "JPEG and other image files",
-        body: "Treated as if shot with PROVIA/STANDARD in daylight (5300 K). If a photo used another film simulation, the recipe is added on top of that look. For a photo shot under other light, such as incandescent, White Balance changes differ from the camera’s.",
+        body: "For a JPEG from a FUJIFILM camera, the look of its recorded film simulation is removed before the recipe is applied. An image with no such record is treated as PROVIA/STANDARD. The result is an estimate, and other settings used for the shot, such as Highlight or Color, are not removed. Black-and-white images stay without color. Every image is treated as shot in daylight (5300 K). For a photo shot under other light, such as incandescent, White Balance changes differ from the camera’s.",
       },
       {
         name: "Large photos",

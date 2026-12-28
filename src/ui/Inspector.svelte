@@ -185,16 +185,18 @@
     <ul class="tags" aria-label={t.recipe.tags} bind:this={tagList}>
       {#each recipes.tags as tag (tag)}
         <li>
-          <button
-            aria-label={t.recipe.removeTag(tag)}
-            title={t.recipe.removeTag(tag)}
-            onclick={() => {
-              recipes.tag(recipes.tags.filter((item) => item !== tag));
-              focusTags();
-            }}
-          >
-            {tag}<Icon name="close" />
-          </button>
+          <span class="tag">
+            {tag}<button
+              aria-label={t.recipe.removeTag(tag)}
+              title={t.recipe.removeTag(tag)}
+              onclick={() => {
+                recipes.untag(tag);
+                focusTags();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </span>
         </li>
       {/each}
       <li>
@@ -418,6 +420,7 @@
     margin-top: 5px;
     font-size: 12px;
   }
+  .tag,
   .tags button,
   .tags input {
     display: flex;
@@ -432,7 +435,15 @@
   .tags input {
     width: 96px;
   }
-  .tags button:hover {
+  .tag {
+    padding-right: 0;
+  }
+  .tag button {
+    justify-content: center;
+    width: 24px;
+    padding: 0;
+  }
+  .tag button:hover {
     background: #dcdcdc;
   }
   .tags .add {

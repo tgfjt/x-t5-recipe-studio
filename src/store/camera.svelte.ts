@@ -32,12 +32,14 @@ import { recipes } from "./recipes.svelte.ts";
 
 export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "writing" | "developing";
 
+type Undone = "all" | "name" | "restore";
+
 export type Result =
   | { kind: "checked" | "renamed"; slot: number; backupId: string }
   /** tint は、レシピにあってカメラの登録と違うモノクロームカラー。書かないので、カメラで設定してもらう */
   | { kind: "written"; slot: number; backupId: string; recipe: string; tint: Settings | null }
-  /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけを戻した。null は、選んだバックアップの内容に変えた */
-  | { kind: "restored"; slot: number; backupId: string; undone: "all" | "name" | null }
+  /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけ、restore はバックアップから戻した操作を取り消した。null は、選んだバックアップの内容に変えた */
+  | { kind: "restored"; slot: number; backupId: string; undone: Undone | null }
   /** others は、書いていないのに変わっていた登録 */
   | {
       kind: "mismatch";
@@ -337,7 +339,7 @@ class CameraStore {
     }: {
       recipe?: string;
       tint?: Settings | null;
-      undone?: "all" | "name" | null;
+      undone?: Undone | null;
       goal?: StoredBackup | undefined;
     } = {},
   ): Promise<void> {
@@ -563,9 +565,10 @@ class CameraStore {
         return;
       }
       const isRename = this.result?.kind === "renamed" && own;
+      const isUndoingRestore = this.result?.kind === "restored" && own;
       const target = isRename ? { number, name: saved.name, values: {} } : saved;
       await this.#write(target, "restored", {
-        undone: isRename ? "name" : own ? "all" : null,
+        undone: isRename ? "name" : isUndoingRestore ? "restore" : own ? "all" : null,
         goal: own ? backup : undefined,
       });
     }

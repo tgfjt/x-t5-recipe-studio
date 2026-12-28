@@ -182,6 +182,7 @@ export const ja = {
     originalSample: "元の写真（PROVIA）",
     approximate: "近似プレビュー",
     fromJpeg: "画像ファイルからの近似プレビュー",
+    fromMono: "モノクロの画像のため、色は付きません",
     byCamera: (recipe: string) => `カメラで現像（${recipe}）`,
     about: "プレビューについて",
     onlyPhoto: "写真だけを表示",
@@ -235,6 +236,7 @@ export const ja = {
     addTag: "タグを追加",
     tagName: "タグ名",
     removeTag: (tag: string) => `タグ「${tag}」を削除`,
+    tagRemoved: (tag: string) => `タグ「${tag}」を削除しました`,
     menu: "レシピの操作",
     undo: "取り消す",
     redo: "やり直す",
@@ -374,7 +376,7 @@ export const ja = {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
       renamed: (slot: string) => `${slot}の登録名を変更中です。`,
-      restored: (slot: string) => `${slot}の設定を戻しています。`,
+      restored: (slot: string) => `${slot}の設定を復元中です。`,
     },
     keepCable: "USBケーブルを抜かないでください。",
     backingUp: "C1〜C7をバックアップ中",
@@ -391,10 +393,11 @@ export const ja = {
     undone: {
       all: (slot: string) => `${slot}を変更前の設定に戻しました`,
       name: (slot: string) => `${slot}の登録名を元に戻しました`,
+      restore: (slot: string) => `${slot}の復元を取り消しました`,
     },
     restored: (slot: string) => `${slot}をバックアップの設定に戻しました`,
     restoreName: (slot: string) => `${slot}の登録名を元に戻す`,
-    undoRestore: (slot: string) => `${slot}を戻した操作を取り消す`,
+    undoRestore: (slot: string) => `${slot}の復元を取り消す`,
     decideFirst: (slot: string) =>
       `${slot}の前回の変更が、正しく終わっていません。先に「${slot}を変更前の設定に戻す」か「${slot}を今の設定のままにする」を選択してください。`,
     decideFirstOther: (slot: string) =>
@@ -445,7 +448,7 @@ export const ja = {
     takePrevious: "変更前の設定をレシピとして保存",
     restoreNow: (button: string) => `「${button}」を押すと、元に戻せます。`,
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
-    pendingLater: (when: string, _slot: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
+    pendingLater: (when: string, _slot: string) => `X-\u2060T5を接続すると、${when}のバックアップの設定に戻せます。`,
     pendingLost: (slot: string) =>
       `${slot}の設定は、一部だけが変わっている可能性があります。変更前のバックアップが見つからないため、このアプリでは元に戻せません。カメラで${slot}の設定を確認してください。`,
     pendingTitles: {
@@ -455,9 +458,9 @@ export const ja = {
           ? `${target}への書き込みで変わった${slot}の設定が、まだ元に戻っていません`
           : `${slot}の設定が変わったまま、まだ元に戻っていません`,
     },
-    pendingBody: (when: string, _slot: string) => `${when}のバックアップに戻せます。`,
+    pendingBody: (when: string, _slot: string) => `${when}のバックアップの設定に戻せます。`,
     pendingEarlier: (when: string, slot: string) =>
-      `今接続しているX-\u2060T5が、${when}に接続していたものと同じなら、そのときのバックアップに戻せます。別のX-\u2060T5の場合は、「${slot}を今の設定のままにする」を選択してください。`,
+      `今接続しているX-\u2060T5が、${when}に接続していたものと同じなら、そのときのバックアップの設定に戻せます。別のX-\u2060T5の場合は、「${slot}を今の設定のままにする」を選択してください。`,
     otherCamera:
       "接続しているカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
     ignore: (slot: string) => `${slot}を今の設定のままにする`,
@@ -560,7 +563,7 @@ export const ja = {
       },
       {
         name: "JPEGなどの画像ファイル",
-        body: "PROVIA/スタンダードを使い、昼の光（5300 K）の下で撮影した写真として扱われます。ほかのフィルムシミュレーションで撮影した写真では、その色にレシピの色が重なります。電球などの下で撮影した写真では、ホワイトバランスの効果がカメラと違います。",
+        body: "FUJIFILMのカメラで撮影したJPEGは、記録されているフィルムシミュレーションの色を取り除いてから、レシピが適用されます。フィルムシミュレーションの記録がない画像は、PROVIA/スタンダードで撮影した写真として扱われます。色は推定で、ハイライトやカラーなど、撮影時のほかの設定は取り除かれません。モノクロの画像に、色は付きません。どの画像も、昼の光（5300 K）の下で撮影した写真として扱われます。電球などの下で撮影した写真では、ホワイトバランスの効果がカメラと違います。",
       },
       {
         name: "大きな写真",

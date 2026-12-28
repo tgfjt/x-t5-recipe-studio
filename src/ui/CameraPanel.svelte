@@ -217,14 +217,8 @@
         <div class={["message", { done: isDone(result.kind) }]} role="alert" tabindex="-1" {@attach show}>
           <h3>
             <Icon name={isDone(result.kind) ? "check" : "warning"} />
-            {#if result.kind === "written"}
-              {text.written(at, result.recipe)}
-            {:else if result.kind === "renamed"}
-              {text.renamed(at)}
-            {:else if result.kind === "restored"}
-              {result.undone ? text.undone[result.undone](at) : text.restored(at)}
-            {:else if result.kind === "checked"}
-              {text.firstDone}
+            {#if ui.doneTitle(result)}
+              {ui.doneTitle(result)}
             {:else if result.kind === "mismatch"}
               {onlyStuck(result)
                 ? text.changedOnCamera(at, props(result.props))
@@ -443,12 +437,12 @@
       {@render meter(progress.done, progress.total, text.slots)}
     {:else if info?.supported}
       {#if phase === "writing"}
-        <div class="status" role="status" tabindex="-1" {@attach show}>
+        <div class="status now" role="status" tabindex="-1" {@attach show}>
           {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
           {#if !camera.simulated}<p>{text.keepCable}</p>{/if}
           <p class="quiet">{stepText}</p>
+          {@render meter(progress.done, progress.total, stepText)}
         </div>
-        {@render meter(progress.done, progress.total, stepText)}
       {/if}
       <h3 class="pick">{phase === "ready" && !slot && !result ? text.pick : text.slots}</h3>
       <ol class="slots" aria-label={text.slots}>
@@ -807,6 +801,17 @@
     scroll-margin-top: 72px;
     margin: 4px 0 8px;
   }
+  /* 一覧のどこを見ていても、進み具合と、ケーブルを抜かないようにという注意が見えるようにする */
+  .now {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    padding: 8px 18px 1px;
+    margin: 0 -18px 8px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 -3px 0 var(--paper);
+  }
   p.status {
     font-weight: 500;
   }
@@ -850,6 +855,8 @@
     font-weight: 600;
     background: var(--paper);
     border-bottom: 1px solid var(--line);
+    /* 表示倍率によって上に出る、1px 未満のすき間を埋める */
+    box-shadow: 0 -3px 0 var(--paper);
   }
   .recipe .quiet {
     display: block;

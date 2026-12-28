@@ -72,6 +72,25 @@ describe("レシピの管理", () => {
     expect((await db.all("marks")).map(({ id }) => id)).toEqual(["built-in:standard"]);
   });
 
+  it("消したタグは、そのあとに付けたタグを残したまま、もとの位置に戻せる", async () => {
+    const plain = [...recipes.tags];
+    const [first = "", ...rest] = plain;
+    recipes.untag(first);
+    await vi.waitFor(async () => expect((await db.all("marks")).map(({ tags }) => tags)).toEqual([rest]));
+    expect(notices.current?.text()).toBe(i18n.t.recipe.tagRemoved(first));
+    await recipes.tag([...rest, "旅行"]);
+    expect(notices.restore()).toBe(true);
+    await vi.waitFor(() => expect(recipes.tags).toEqual([...plain, "旅行"]));
+    expect(mine()).toHaveLength(0);
+    // 保存していない編集のタグは、編集の取り消しで戻る
+    recipes.set({ ...DEFAULTS, color: 2 });
+    recipes.untag(first);
+    expect(recipes.tags).not.toContain(first);
+    notices.act();
+    expect(recipes.tags).toContain(first);
+    expect(recipes.settings.color).toBe(2);
+  });
+
   it("編集中の付属レシピに付けたタグは、保存する新しいレシピだけに付く", async () => {
     recipes.set({ ...DEFAULTS, color: 2 });
     await recipes.tag(["旅行"]);

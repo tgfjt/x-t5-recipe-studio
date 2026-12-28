@@ -1,7 +1,7 @@
 import { SIMS } from "../recipe/settings.ts";
 import type { Sim } from "../recipe/settings.ts";
 import { fromHalf, halfTable } from "../photo/pixels.ts";
-import type { Pixels, RawPixels } from "../photo/pixels.ts";
+import type { FinishedPixels, Pixels, RawPixels } from "../photo/pixels.ts";
 import { GRID, filmTable } from "./film.ts";
 import type { Film, FilmTables } from "./film.ts";
 import type { Look } from "./look.ts";
@@ -62,7 +62,7 @@ export class Developer {
   readonly #films = new Map<Sim, WebGLTexture>();
   readonly #grain: WebGLTexture;
   readonly #empty: WebGLVertexArrayObject;
-  #inverse: WebGLTexture | null = null;
+  readonly #inverses = new Map<Sim, WebGLTexture>();
 
   constructor(canvas: HTMLCanvasElement, { tables, inverse }: Film) {
     this.canvas = canvas;
@@ -207,7 +207,7 @@ export class Developer {
       small = pixels;
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      small = this.#undevelop(pixels.image, texture, width, height);
+      small = this.#undevelop(pixels, texture);
     }
     const first = original ?? (pixels.kind === "finished" ? pixels.image : null);
     return {
@@ -235,9 +235,14 @@ export class Developer {
   }
 
   /** 出来上がった画像をカメラRGBへ戻して texture に入れ、縮めた写しを返す */
-  #undevelop(image: ImageBitmap, texture: WebGLTexture, width: number, height: number): RawPixels {
+  #undevelop({ image, width, height, film }: FinishedPixels, texture: WebGLTexture): RawPixels {
     const gl = this.#gl;
-    this.#inverse ??= this.#cube(this.#inverseTable);
+    const { sim, inverse: table } = film ?? { sim: "provia" as const, inverse: this.#inverseTable };
+    let inverse = this.#inverses.get(sim);
+    if (!inverse) {
+      inverse = this.#cube(table);
+      this.#inverses.set(sim, inverse);
+    }
     const program = this.#program(UNDEVELOP);
     const picture = this.#picture(image);
     const target = gl.createFramebuffer();
@@ -248,10 +253,10 @@ export class Developer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, picture);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_3D, this.#inverse);
-    const provia = this.#film(0);
+    gl.bindTexture(gl.TEXTURE_3D, inverse);
+    const forward = this.#film(SIMS.indexOf(sim));
     gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_3D, provia);
+    gl.bindTexture(gl.TEXTURE_3D, forward);
     gl.uniform1i(gl.getUniformLocation(program, "u_photo"), 0);
     gl.uniform1i(gl.getUniformLocation(program, "u_inverse"), 1);
     gl.uniform1i(gl.getUniformLocation(program, "u_film"), 3);

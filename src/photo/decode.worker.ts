@@ -1,4 +1,4 @@
-import { filmTable, loadTables, sample } from "../engine/film.ts";
+import { filmTable, invert, loadTables, sample } from "../engine/film.ts";
 import { SIMS } from "../recipe/settings.ts";
 import type { Sim } from "../recipe/settings.ts";
 import { neutral } from "../engine/look.ts";
@@ -9,6 +9,8 @@ import { asShot, brighten, decodeRaf, isDamaged, matchBrightness } from "./raf.t
 
 export type Request =
   | { id: number; kind: "sample"; bytes: ArrayBuffer }
+  /** フィルムシミュレーションの逆引きの表を計算する */
+  | { id: number; kind: "inverse"; sim: Sim }
   | {
       id: number;
       kind: "raf";
@@ -19,9 +21,16 @@ export type Request =
       small: number;
     };
 
-export type Reply =
-  | { id: number; ok: true; pixels: RawPixels; small?: RawPixels; kelvin?: number; damaged?: boolean }
-  | { id: number; ok: false; message: string };
+export type Developed = {
+  id: number;
+  ok: true;
+  pixels: RawPixels;
+  small?: RawPixels;
+  kelvin?: number;
+  damaged?: boolean;
+};
+export type Inverted = { id: number; ok: true; inverse: Uint16Array };
+export type Reply = Developed | Inverted | { id: number; ok: false; message: string };
 
 /** カメラが記録したホワイトバランスの倍率から、撮影時の光の色温度を逆算する */
 export function sceneKelvin([r, b]: [number, number]): number {
@@ -57,8 +66,11 @@ function greyScale(tables: Uint16Array, sim: Sim): (value: number) => number {
   };
 }
 
-async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
+async function answer(request: Request): Promise<Developed | Inverted> {
   const { id } = request;
+  if (request.kind === "inverse") {
+    return { id, ok: true, inverse: invert(filmTable(await loadTables(), SIMS.indexOf(request.sim))) };
+  }
   if (request.kind === "sample") {
     return { id, ok: true, pixels: await decodeSample(request.bytes) };
   }
@@ -75,8 +87,11 @@ async function answer(request: Request): Promise<Extract<Reply, { ok: true }>> {
 globalThis.addEventListener("message", ({ data }: MessageEvent<Request>) => {
   void answer(data).then(
     (reply) => {
-      const buffers = new Set([reply.pixels, reply.small].flatMap((item) => (item ? [item.data.buffer] : [])));
-      globalThis.postMessage(reply, { transfer: [...buffers] });
+      const buffers =
+        "inverse" in reply
+          ? [reply.inverse.buffer]
+          : [reply.pixels, reply.small].flatMap((item) => (item ? [item.data.buffer] : []));
+      globalThis.postMessage(reply, { transfer: [...new Set(buffers)] });
     },
     (error: unknown) => {
       const reply: Reply = { id: data.id, ok: false, message: error instanceof Error ? error.message : String(error) };
