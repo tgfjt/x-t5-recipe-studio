@@ -9,6 +9,7 @@ import type { Mark } from "./db.ts";
 import { download, fileName } from "./download.ts";
 import { SharedEdits, editKeyOf } from "./edits.ts";
 import { notices, undoAction } from "./notice.svelte.ts";
+import { noteUnwritten, takeUnwritten } from "./unwritten.ts";
 import type { Failure } from "../text/ja.ts";
 
 /** いま写真に当てているレシピ。保存するまで、もとのレシピは変わらない */
@@ -201,6 +202,29 @@ class Recipes {
     this.reloadEdits();
     this.#started = true;
     this.#share();
+    await this.#finishMarks();
+  }
+
+  /** 前に開いたとき、保存が終わる前にページが閉じられたお気に入りとタグを、保存する */
+  async #finishMarks(): Promise<void> {
+    if (this.blocked) {
+      return;
+    }
+    const isDone: Array<boolean> = [];
+    for (const { recipe: id, favorite, tags } of takeUnwritten()) {
+      const find = () => this.all.find((item) => item.id === id);
+      const recipe = find();
+      if (recipe && favorite !== undefined) {
+        isDone.push(await this.#favorite(recipe, favorite));
+      }
+      const latest = find();
+      if (latest && tags) {
+        isDone.push(await this.#tag(latest, cleanTags(tags)));
+      }
+    }
+    if (isDone.includes(false)) {
+      notices.fail(() => i18n.t.failures.favoriteNotSaved);
+    }
   }
 
   /**
@@ -324,8 +348,16 @@ class Recipes {
       this.#orphan(recipe);
     }
     const now = mine.find(({ id }) => id === source?.id);
-    if (now && !changed && now.updatedAt !== this.draft.base) {
+    if (!now || now.updatedAt === this.draft.base) {
+      return;
+    }
+    if (!changed) {
       // 手を加えていなければ、ほかのタブで保存した内容に合わせる
+      this.#replace(open(now));
+    } else if (!this.changed) {
+      // ほかのタブで保存されたのは、このタブにも反映していた編集。続きは、同じレシピに上書きできる
+      const { base } = this.draft;
+      this.#eachFrom(now.id, (draft) => (draft.base === base ? { ...draft, base: now.updatedAt } : draft));
       this.#replace(open(now));
     }
   }
@@ -783,9 +815,12 @@ class Recipes {
 
   /** 保存できなければ、画面も変えずに false を返す */
   async #favorite(recipe: Recipe, on: boolean): Promise<boolean> {
-    return recipe.builtIn
+    const written = noteUnwritten({ recipe: recipe.id, favorite: on });
+    const isSaved = await (recipe.builtIn
       ? this.#mark(recipe.id, on ? { id: recipe.id } : null)
-      : this.#amend(recipe, (stored) => ({ ...stored, favorite: on }));
+      : this.#amend(recipe, (stored) => ({ ...stored, favorite: on })));
+    written();
+    return isSaved;
   }
 
   /** 自分のレシピのお気に入りとタグを、保存していない編集に触れずに変える */
@@ -861,16 +896,26 @@ class Recipes {
     }
     notices.removed(text, async () => {
       const now = this.all.find(({ id }) => id === source?.id);
-      if (now) {
-        const kept = before.filter((item) => item === tag || now.tags.includes(item));
-        if (!(await this.#tag(now, [...new Set([...kept, ...now.tags])]))) {
-          notices.fail(() => i18n.t.failures.tagsNotSaved);
-        }
+      if (!now) {
+        return false;
       }
+      const kept = before.filter((item) => item === tag || now.tags.includes(item));
+      const isSaved = await this.#tag(now, [...new Set([...kept, ...now.tags])]);
+      if (!isSaved) {
+        notices.fail(() => i18n.t.failures.tagsNotSaved);
+      }
+      return isSaved;
     });
   }
 
   async #tag(recipe: Recipe, tags: Array<string>): Promise<boolean> {
+    const written = noteUnwritten({ recipe: recipe.id, tags });
+    const isSaved = await this.#storeTags(recipe, tags);
+    written();
+    return isSaved;
+  }
+
+  async #storeTags(recipe: Recipe, tags: Array<string>): Promise<boolean> {
     if (!recipe.builtIn) {
       return this.#amend(recipe, (stored) => ({ ...stored, tags }));
     }

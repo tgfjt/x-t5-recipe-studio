@@ -6,8 +6,8 @@ export type NoticePart = string | Failure;
 
 export interface Action {
   label: () => string;
-  /** 終わるまで待てるように、非同期の処理は Promise を返す */
-  run: () => void | Promise<void>;
+  /** 終わるまで待てるように、非同期の処理は Promise を返す。何も変えなかったときは false */
+  run: () => void | boolean | Promise<void | boolean>;
   /** ⌘Z でも同じことができる */
   hasKey?: boolean;
   /** うまくいったときに伝える文 */
@@ -67,10 +67,14 @@ class Notices {
     this.show(text, { ...options, kind: "problem" });
   }
 
-  /** 何かを消した知らせ */
-  removed(text: () => string, putBack: Action["run"], settled?: () => void): void {
+  /** 消したことや読み込んだことの知らせ。ボタンでも ⌘Z でも取り消せる */
+  removed(
+    text: Notice["text"],
+    putBack: Action["run"],
+    { settled, kind = "done" }: { settled?: () => void; kind?: Notice["kind"] } = {},
+  ): void {
     const action = undoAction(putBack, true);
-    this.show(text, { action });
+    this.show(text, { action, kind });
     this.#removals.push({ notice: this.#id, action, settled, isPast: false });
   }
 
@@ -87,8 +91,8 @@ class Notices {
 
   /** 失敗などの別の知らせが出ていなければ、終わったことを伝える */
   async #run({ run, after }: Action): Promise<void> {
-    await run();
-    if (after && !this.current) {
+    const isDone = await run();
+    if (after && isDone !== false && !this.current) {
       this.show(after);
     }
   }
@@ -125,6 +129,9 @@ class Notices {
     this.#settle(({ notice }) => notice !== shown);
     if (this.current?.untilEdit || this.current?.kind === "problem") {
       this.close();
+    } else if (this.current?.action?.hasKey) {
+      const { action } = this.current;
+      this.current = { ...this.current, action: { ...action, hasKey: false } };
     }
   }
 

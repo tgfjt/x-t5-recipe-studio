@@ -25,7 +25,7 @@ import { TEXTS, i18n } from "../text/i18n.svelte.ts";
 import { db } from "./db.ts";
 import type { BackupReason, PendingWrite, StoredBackup } from "./db.ts";
 import { download } from "./download.ts";
-import { notices, undoAction } from "./notice.svelte.ts";
+import { notices } from "./notice.svelte.ts";
 import type { NoticePart } from "./notice.svelte.ts";
 import { photos } from "./photos.svelte.ts";
 import type { PhotoEntry } from "./photos.svelte.ts";
@@ -675,21 +675,26 @@ class CameraStore {
     if (!mark) {
       return;
     }
-    const undo = async () => {
-      // 取り消すまでに、同じ登録へ書いていたら戻さない
-      if (this.isUnfinished(slot) || this.simulated !== simulated) {
-        return;
+    const undo = async (): Promise<boolean> => {
+      // 取り消すまでに、同じ登録へ書いていたら戻さない。今つないでいるのが練習用カメラでも、実機の記録は実機の記録へ戻す
+      const list = simulated ? this.#rehearsedUnfinished : this.#unfinished;
+      if (list.some((item) => item.slot === slot)) {
+        return false;
       }
       if (simulated) {
-        this.#rehearsedUnfinished = [...this.#rehearsedUnfinished, mark];
-        return;
+        this.#rehearsedUnfinished = [...list, mark];
+        return true;
       }
-      await db.put("pending", mark);
+      try {
+        await db.put("pending", mark);
+      } catch {
+        notices.fail(() => i18n.t.failures.recordNotSaved);
+        return false;
+      }
       this.#unfinished = [...this.#unfinished, mark];
+      return true;
     };
-    notices.show(() => i18n.t.camera.ignored(`C${slot}`), {
-      action: undoAction(() => recording(undo())),
-    });
+    notices.removed(() => i18n.t.camera.ignored(`C${slot}`), undo);
   }
 
   /** 書いていない 6 つの登録が半分以上違えば、別の X-T5 をつないだ見こみが高い。製造番号は保存していないので、中身で見る */

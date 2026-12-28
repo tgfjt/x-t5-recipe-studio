@@ -2144,6 +2144,13 @@ const steps = {
     // 保存も反映され、変更ありのまま残らない
     await page.locator('footer .plain[aria-disabled="true"]').waitFor();
     ok((await value(page, "shadow")) === "+0.5" && (await value(page, "highlight")) === "+0.5", "保存した値と違う");
+    // 片方で保存したあとの続きも、同じレシピに保存される
+    await nudge(page, "color");
+    await other.waitForFunction(() => document.querySelector(".row:has(#label-color) input").value === "1");
+    await page.keyboard.press("Control+s");
+    await page.getByText("を保存しました").waitFor();
+    await other.locator('footer .plain[aria-disabled="true"]').waitFor();
+    ok((await value(other, "color")) === "+1", "別のタブで保存したら、値が戻った");
     const saved = await page.evaluate(
       () =>
         new Promise((resolve) => {
@@ -2185,6 +2192,11 @@ const steps = {
     await third.locator(".panel input.name").fill("書きかけの名前");
     await reload(third);
     ok((await name(third)) === "書きかけの名前", "入力の途中だった名前が消えた");
+    await third.getByTitle("標準", { exact: true }).click();
+    await third.getByRole("button", { name: "タグを追加" }).click();
+    await third.keyboard.type("書きかけのタグ");
+    await reload(third);
+    await third.locator(".tag", { hasText: "書きかけのタグ" }).waitFor({ timeout: 5000 });
     await third.close();
     await page.goto(URL_);
     await other.goto(URL_);

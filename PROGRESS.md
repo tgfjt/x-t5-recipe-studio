@@ -10,7 +10,7 @@
 
 ## 次にすること
 
-- 24回目の審査。確かめる範囲は [docs/scope.md](docs/scope.md)、進め方とこれまでの結果は [REVIEWS.md](REVIEWS.md) にあります。
+- 審査は合格していません。最後の確認で3点が付いた4項目は、原因を直しましたが、直したあとの採点はしていません。確かめる範囲は [docs/scope.md](docs/scope.md)、結果は [REVIEWS.md](REVIEWS.md) にあります。
 - X-T5の実機での確認（NEEDS_HUMAN.md）。
 
 ## 動かし方

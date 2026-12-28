@@ -4,7 +4,7 @@ import type { Recipe } from "../recipe/recipe.ts";
 import { toHash } from "../recipe/link.ts";
 import { download, fileName } from "../store/download.ts";
 import { camera } from "../store/camera.svelte.ts";
-import { notices, undoAction } from "../store/notice.svelte.ts";
+import { notices } from "../store/notice.svelte.ts";
 import type { NoticePart } from "../store/notice.svelte.ts";
 import type { Failure } from "../text/ja.ts";
 import { photos } from "../store/photos.svelte.ts";
@@ -107,10 +107,13 @@ export async function openFiles(files: ReadonlyArray<File>, from: "any" | "recip
       await run();
     }
   };
-  notices.show(() => lines.map((line) => line()), {
-    kind: failed.length > 0 ? "problem" : "done",
-    action: undo.length > 0 ? undoAction(undoAll) : undefined,
-  });
+  const text = () => lines.map((line) => line());
+  const kind = failed.length > 0 ? "problem" : "done";
+  if (undo.length > 0) {
+    notices.removed(text, undoAll, { kind });
+  } else {
+    notices.show(text, { kind });
+  }
 }
 
 export async function importRecipes(): Promise<void> {

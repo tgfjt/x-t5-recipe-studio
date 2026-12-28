@@ -451,6 +451,31 @@ describe("カメラへの転送", () => {
     expect(await db.discardBackup("busy")).toBe(true);
   });
 
+  it("実機の中断の記録は、練習用カメラにつないでから取り消しても戻る", { timeout: 20_000 }, async () => {
+    const backup = { id: "real", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    await db.begin(backup, 2);
+    await camera.refresh();
+    await camera.ignorePending(2);
+    expect(await db.all("pending")).toEqual([]);
+    await camera.connect(true);
+    expect(notices.restore()).toBe(true);
+    await vi.waitFor(() => expect(notices.current?.text()).toBe(i18n.t.recipe.takenBack));
+    expect(await db.all("pending")).toMatchObject([{ slot: 2, backupId: "real" }]);
+    await camera.disconnect();
+    camera.simulated = false;
+    expect(camera.pending).toMatchObject([{ slot: 2, backupId: "real" }]);
+    await camera.ignorePending(2);
+    // 同じ登録に別の記録が付いていれば戻さず、取り消したとも伝えない
+    await db.begin({ ...backup, id: "newer" }, 2);
+    await camera.refresh();
+    notices.act();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(notices.current).toBeNull();
+    expect(camera.pending).toMatchObject([{ backupId: "newer" }]);
+    await camera.ignorePending(2);
+    notices.close();
+  });
+
   it("バックアップを削除できなかったら、一覧に残して知らせる", async () => {
     const backup = { id: "stay", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
     await db.put("backups", backup);

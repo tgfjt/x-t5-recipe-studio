@@ -32,7 +32,7 @@ export function arrange(
   const top = (room.height - (height + caption) * down - GAP * (down - 1)) / 2;
   return Array.from({ length: count }, (_, i) => ({
     x: left + (i % across) * (width + GAP),
-    y: top + Math.floor(i / across) * (height + CAPTION + GAP),
+    y: top + Math.floor(i / across) * (height + caption + GAP),
     width,
     height,
   }));

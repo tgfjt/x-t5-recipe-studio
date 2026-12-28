@@ -277,7 +277,7 @@ class Photos {
         return record({}).catch(() => notices.fail(() => i18n.t.failures.photoNotPutBack));
       },
       // 取り消せる間は、ファイルを消さない
-      () => void forget(),
+      { settled: () => void forget() },
     );
     void record({ removedAt: Date.now() }).catch(() => {
       // 開き直すと一覧に戻ってしまうので、外さなかったことにする

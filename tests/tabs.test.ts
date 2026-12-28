@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULTS } from "../src/recipe/settings.ts";
+import { db } from "../src/store/db.ts";
 import { notices } from "../src/store/notice.svelte.ts";
 import { recipes } from "../src/store/recipes.svelte.ts";
+import { noteUnwritten } from "../src/store/unwritten.ts";
 import { i18n } from "../src/text/i18n.svelte.ts";
 
 /** 別のタブが、保存していない編集をブラウザに書いたとき。知らせはあとから届く */
@@ -120,5 +122,72 @@ describe("2 つのタブで同じレシピを編集する", () => {
     expect(recipes.settings.color).toBe(3);
     recipes.set({ ...recipes.settings, shadow: 1 });
     expect(stored(STANDARD)).toMatchObject({ color: 3, shadow: 1 });
+  });
+
+  it("開き直したとき、このタブの編集と残っていた編集が違えば、どちらも残す", async () => {
+    const draft = { source: STANDARD, base: null, name: null, tags: null, settings: { ...DEFAULTS, color: 3 } };
+    vi.stubGlobal("sessionStorage", new MemoryStorage());
+    sessionStorage.setItem("test-strip.draft", JSON.stringify(draft));
+    // 別のページへ移っている間に、別のタブが書いた
+    elsewhere(STANDARD, { highlight: 1 });
+    vi.resetModules();
+    const { recipes: reopened } = await import("../src/store/recipes.svelte.ts");
+    const { notices: shown } = await import("../src/store/notice.svelte.ts");
+    await reopened.start();
+    expect(stored(STANDARD)).toMatchObject({ color: 0, highlight: 1 });
+    expect(reopened.settings).toMatchObject({ color: 3, highlight: 0 });
+    expect(stored(reopened.draft.source)).toMatchObject({ color: 3 });
+    expect(shown.current?.kind).toBe("problem");
+  });
+
+  it("ブラウザに残せなかった編集は、別のタブの変更が届いても消えない", () => {
+    const { setItem } = MemoryStorage.prototype;
+    const full = vi.spyOn(MemoryStorage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("空き容量がない");
+    });
+    recipes.set({ ...DEFAULTS, color: 3 });
+    const other = recipes.all.find(({ id }) => id !== STANDARD);
+    if (!other) throw new Error("レシピがない");
+    recipes.select(other);
+    recipes.set({ ...recipes.settings, shadow: 2 });
+    full.mockImplementation(setItem);
+    recipes.reloadEdits(elsewhere(other.id, { highlight: 1 }));
+    // 開いていた編集は分けて残し、開いていない編集も残す
+    expect(recipes.settings).toMatchObject({ shadow: 2 });
+    expect(recipes.source).toBeNull();
+    expect(recipes.editsOf(other)?.settings.highlight).toBe(1);
+    const standard = recipes.all.find(({ id }) => id === STANDARD);
+    expect(standard && recipes.editsOf(standard)?.settings.color).toBe(3);
+    full.mockRestore();
+  });
+
+  it("別のタブで保存した編集の続きは、同じレシピに上書きする", async () => {
+    await recipes.duplicate();
+    const own = recipes.source;
+    if (!own) throw new Error("レシピがない");
+    const before = recipes.all.length;
+    const next = { ...own, settings: { ...own.settings, clarity: 2 }, updatedAt: own.updatedAt + 5 };
+    // 別のタブの編集が届き、続けて保存される
+    recipes.reloadEdits(elsewhere(own.id, { clarity: 2 }));
+    await db.put("recipes", next);
+    recipes.reloadEdits(elsewhere(own.id, null));
+    await vi.waitFor(() => expect(recipes.draft.base).toBe(next.updatedAt));
+    recipes.set({ ...recipes.settings, color: 2 });
+    await recipes.save();
+    expect(recipes.all).toHaveLength(before);
+    expect(recipes.source?.id).toBe(own.id);
+    expect(recipes.source?.settings).toMatchObject({ clarity: 2, color: 2 });
+    await db.remove("recipes", own.id);
+  });
+
+  it("保存が終わる前に閉じたお気に入りとタグを、次に開いたときに保存する", async () => {
+    noteUnwritten({ recipe: STANDARD, tags: ["旅"] });
+    noteUnwritten({ recipe: STANDARD, favorite: true });
+    await recipes.start();
+    const standard = recipes.all.find(({ id }) => id === STANDARD);
+    expect(standard).toMatchObject({ favorite: true, tags: ["旅"] });
+    expect(await db.all("marks")).toHaveLength(2);
+    expect(Object.keys(localStorage).filter((key) => key.includes("unwritten"))).toEqual([]);
+    for (const { id } of await db.all("marks")) await db.remove("marks", id);
   });
 });
