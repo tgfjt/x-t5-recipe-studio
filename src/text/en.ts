@@ -113,7 +113,7 @@ export const en: Text = {
     originalSample: "Original (PROVIA)",
     approximate: "Approximate preview",
     fromJpeg: "Approximate, from an image file",
-    byCamera: "Developed by the camera",
+    byCamera: (recipe) => `Developed in camera (${recipe})`,
     about: "About the preview",
     onlyPhoto: "Photo only",
     leaveOnlyPhoto: "Exit photo-only view",
@@ -160,6 +160,7 @@ export const en: Text = {
     share: "Copy link",
     shared: "Copied a link to this recipe",
     shareFailed: "The link could not be copied",
+    badLink: "The recipe in the link could not be opened. Check that the link is complete.",
     received: (name) => `Opened “${name}” from the link`,
     favorite: "Favorite",
     tags: "Tags",
@@ -208,6 +209,7 @@ export const en: Text = {
       "not-recipes": "It is not an X-\u2060T5 Recipe Studio recipe file.",
       "newer-version": "It was exported by a newer version of X-\u2060T5 Recipe Studio.",
       empty: "It contains no recipes.",
+      "no-settings": (recipe) => `“${recipe}” has no recipe settings.`,
       "bad-value": (recipe, key) => `${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
     },
     storageFailed: "The browser could not save this. Check your free disk space.",
@@ -236,6 +238,7 @@ export const en: Text = {
     reading: (done, total) => `Reading C1–C7  ${done}/${total}`,
     unverified:
       "This app has not yet been tested with a real X-\u2060T5. Save settings you care about first, for example with FUJIFILM X\u00A0Acquire.",
+    onWindows: "On Windows, the camera driver can prevent the connection.",
     disconnect: "Disconnect",
     firmware: (version) => `Firmware ${version}`,
     unsupported: (model) => `The ${model} is not supported`,
@@ -256,9 +259,11 @@ export const en: Text = {
     drAuto:
       "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Choose 100%, 200% or 400% in the recipe.",
     drLocked: (slot) =>
-      `Dynamic Range in ${slot} is AUTO. Overwriting it cannot be undone. Set it to 100%, 200% or 400% on the camera first.`,
+      `Dynamic Range in ${slot} is AUTO. Overwriting it cannot be undone. Set it to 100%, 200% or 400% on the camera, then reconnect.`,
     locked: (slot, names) =>
-      `${slot} holds values this app cannot write back (${names}). Overwriting them cannot be undone. Save ${slot} again on the camera first.`,
+      `${slot} holds values this app cannot write back (${names}). Overwriting them cannot be undone. Save ${slot} again on the camera, then reconnect.`,
+    cannotPut: (slot) => `Cannot write to ${slot}`,
+    unwritableValues: (names) => `This app cannot write the ${names} value in the backup. Set it on the camera.`,
     notRestored: (slot) => `${slot} was not restored`,
     unwritableName: (name) =>
       `The name “${name}” in this backup has characters that cannot be sent to the camera. Use unaccented letters, digits and symbols. The camera’s settings have not changed.`,
@@ -330,7 +335,7 @@ export const en: Text = {
     ignore: "Continue without restoring",
     reconnect: "Reconnect",
     chooseAgain: "Choose again",
-    look: "Show camera",
+    look: "Show details",
     pick: "Choose where to write",
     backups: "Backups",
     backupsHint: "The settings of C1–C7 from before each write, stored in this browser.",
@@ -350,7 +355,7 @@ export const en: Text = {
     loadBackup: "Open a file",
     badBackup: "This file is not an X-\u2060T5 Recipe Studio backup.",
     otherModel: (model) => `This backup belongs to another model (${model}), so it cannot go to the X-\u2060T5.`,
-    restoreSlot: "Slot to restore",
+    restoreSlot: "Custom setting to restore",
     restoreNeedsCamera: "To restore settings to the camera, connect the X-\u2060T5.",
     restoreNeedsTest:
       "To restore settings to the camera, a write test is required. Choose one of C1–C7 in the list above and run it.",
@@ -401,8 +406,8 @@ export const en: Text = {
         body: "If the X-\u2060T5 is missing from the list, check that the camera is on and the USB cable is connected, then set the connection mode to USB RAW CONV./BACKUP RESTORE.",
       },
       "in-use": {
-        title: "Another app is using the camera",
-        body: "Quit apps that talk to cameras, such as Photos on macOS or FUJIFILM X RAW STUDIO, then reconnect.",
+        title: "Cannot connect to the camera",
+        body: "Quit apps that use the camera, such as Photos on macOS or FUJIFILM X RAW STUDIO, and close other tabs with this app, then reconnect. On Windows, the camera driver can prevent the connection.",
       },
       "wrong-mode": {
         title: "The camera is in a different connection mode",

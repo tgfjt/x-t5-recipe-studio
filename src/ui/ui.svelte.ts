@@ -1,8 +1,9 @@
 import { tick } from "svelte";
+import type { Finished } from "../engine/developer.ts";
 import { NEEDS_CLOSE_UP } from "../engine/look.ts";
 import { matches } from "../recipe/recipe.ts";
 import type { Recipe } from "../recipe/recipe.ts";
-import { DEFAULTS } from "../recipe/settings.ts";
+import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
 import { isGrid, valuesOf } from "../recipe/values.ts";
 import type { RowKey, Step } from "../recipe/values.ts";
@@ -30,7 +31,7 @@ export interface Choices {
 }
 
 export interface Pair {
-  left: Settings | "original";
+  left: Settings | Finished;
   leftLabel: string;
   rightLabel: string;
 }
@@ -110,8 +111,13 @@ class Ui {
     const { t } = i18n;
     if (this.panel === "camera") {
       const { developed, slot } = camera;
-      if (developed?.photo === photos.current.id) {
-        return { left: "original", leftLabel: t.photo.byCamera, rightLabel: t.photo.approximate };
+      // 別のレシピに変えたら、違うレシピどうしを並べないように、この比較は終える
+      if (developed?.photo === photos.current.id && sameSettings(developed.settings, recipes.settings)) {
+        return {
+          left: "byCamera",
+          leftLabel: t.photo.byCamera(developed.recipe),
+          rightLabel: t.photo.approximate,
+        };
       }
       if (slot) {
         return { left: slot.settings, leftLabel: t.camera.now(`C${slot.number}`), rightLabel: this.recipeName };
@@ -193,6 +199,14 @@ class Ui {
       ? { name: t.recipe.edited(edits.name ?? recipe.name), settings: edits.settings }
       : { name: recipe.name, settings: recipe.settings };
   }
+
+  /** 一覧に出しているレシピ。保存していない編集があれば、その内容にする */
+  readonly shownNow: Array<Recipe> = $derived(
+    this.shown.map((recipe) => {
+      const { name, tags, settings } = recipes.editsOf(recipe) ?? recipe;
+      return { ...recipe, name: name ?? recipe.name, tags: tags ?? recipe.tags, settings };
+    }),
+  );
 
   stepRecipe(direction: 1 | -1): void {
     const at = this.all.findIndex(({ id }) => id === recipes.draft.source);

@@ -1,5 +1,5 @@
 import { BackupFileError, backupFileName, parseBackupFile, writeBackupFile } from "../camera/backup.ts";
-import { Camera, CannotRestore, InterruptedWrite } from "../camera/camera.ts";
+import { Camera, CannotRestore, InterruptedWrite, lostBy } from "../camera/camera.ts";
 import type { Backup, CameraInfo } from "../camera/camera.ts";
 import {
   compareSlot,
@@ -8,6 +8,7 @@ import {
   canBeCameraName,
   isCameraName,
   toCameraName,
+  unrestorable,
 } from "../camera/properties.ts";
 import type { SettingProp, Slot, SlotProp } from "../camera/properties.ts";
 import { developInCamera } from "../camera/raw.ts";
@@ -56,6 +57,9 @@ export interface SlotView extends Slot {
   unknown: Array<SettingProp>;
 }
 
+/** 実際のカメラに書いている間だけ持つ鍵。ほかのタブに、途中で止まったのではなく進行中だと伝える */
+const WRITING = "test-strip.writing";
+
 type Purpose = BackupReason["kind"];
 
 class CameraStore {
@@ -75,7 +79,13 @@ class CameraStore {
   job: { kind: Purpose; slot: number; recipe: string } | null = $state(null);
   #connectedAt = 0;
   stage: RawStage | null = $state(null);
-  developed: { photo: string; image: ImageBitmap; skipped: Array<SettingProp> } | null = $state.raw(null);
+  developed: {
+    photo: string;
+    recipe: string;
+    settings: Settings;
+    image: ImageBitmap;
+    skipped: Array<SettingProp>;
+  } | null = $state.raw(null);
   #kept: Array<StoredBackup> = $state.raw([]);
   #rehearsed: Array<StoredBackup> = $state.raw([]);
   /** 模擬カメラのバックアップは、実機のものと混ぜない */
@@ -114,7 +124,14 @@ class CameraStore {
   async #recall(): Promise<void> {
     const [backups, pending, checked] = await Promise.all([db.all("backups"), db.all("pending"), db.all("checked")]);
     this.#kept = backups.toSorted((a, b) => b.takenAt - a.takenAt);
-    this.#unfinished = pending;
+    const held = (await navigator.locks?.query())?.held ?? [];
+    if (held.some(({ name }) => name === WRITING)) {
+      // ほかのタブが書いている最中。終わるのを待って、読みなおす
+      this.#unfinished = [];
+      void navigator.locks.request(WRITING, { mode: "shared" }, () => undefined).then(async () => this.refresh());
+    } else {
+      this.#unfinished = pending;
+    }
     this.#checked = checked.map(({ id }) => id);
   }
 
@@ -252,6 +269,10 @@ class CameraStore {
       return;
     }
     this.phase = "writing";
+    const { promise: written, resolve: release } = Promise.withResolvers<void>();
+    if (!this.simulated) {
+      void navigator.locks?.request(WRITING, async () => written);
+    }
     const slot = typeof target === "number" ? target : target.number;
     const name = recipe || (typeof target === "number" ? "" : target.name);
     this.job = { kind: purpose, slot, recipe };
@@ -326,6 +347,7 @@ class CameraStore {
         this.problem = error instanceof CameraError ? error.problem : null;
       }
     } finally {
+      release();
       this.job = null;
     }
   }
@@ -384,7 +406,11 @@ class CameraStore {
     const own =
       this.pending.some((item) => item.slot === number && item.backupId === backupId) ||
       (this.result?.slot === number && "backupId" in this.result && backupId === this.result.backupId);
-    if (saved && backup?.model === this.info?.model && (this.isChecked || own)) {
+    if (
+      saved &&
+      backup?.model === this.info?.model &&
+      (own || (this.isChecked && unrestorable(saved.values).length === 0))
+    ) {
       if (!isCameraName(saved.name)) {
         this.result = { kind: "unwritable", slot: number, name: saved.name };
         return;
@@ -392,6 +418,17 @@ class CameraStore {
       const isRename = this.result?.kind === "renamed" && own;
       await this.#write(saved, "restored", { undone: isRename ? "name" : own ? "all" : null });
     }
+  }
+
+  /** 書くと元に戻せなくなる、今の登録の内容。設定を渡さなければ、登録テストで同じ内容を書く場合 */
+  lostBy(slot: Slot, settings?: Settings): Array<SlotProp> {
+    return lostBy(settings ? encodeSettings(settings) : slot.values, slot);
+  }
+
+  /** このバックアップの登録のうち、カメラに書けない値。レシピの登録と同じ条件で止める */
+  unwritableIn(backup: StoredBackup, number: number): Array<SettingProp> {
+    const saved = backup.slots.find((slot) => slot.number === number);
+    return saved ? unrestorable(saved.values) : [];
   }
 
   /** 接続する前に起きたこと。別のカメラをつないだ見こみがある */
@@ -491,18 +528,23 @@ class CameraStore {
     await recipes.add(name, slot.settings, [`C${slot.number}`], i18n.t.camera.taken);
   }
 
-  async develop(photo: PhotoEntry, settings: Settings): Promise<void> {
+  async develop(photo: PhotoEntry, settings: Settings, recipe: string): Promise<void> {
     const camera = this.#camera;
     if (!camera || this.phase !== "ready") {
       return;
     }
     this.phase = "developing";
     this.problem = null;
+    const raf = await photos.rafOf(photo).catch(() => null);
+    if (!raf) {
+      this.phase = "ready";
+      notices.show(i18n.t.photo.missing, { kind: "problem" });
+      return;
+    }
     try {
-      const raf = await photos.rafOf(photo);
       const { jpeg, skipped } = await developInCamera(camera, raf, settings, (stage) => (this.stage = stage));
       const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
-      this.developed = { photo: photo.id, image, skipped };
+      this.developed = { photo: photo.id, recipe, settings, image, skipped };
       this.phase = "ready";
     } catch (error) {
       const problem = error instanceof CameraError ? error.problem : "protocol";

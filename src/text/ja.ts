@@ -91,8 +91,8 @@ const problems: Record<CameraProblem, { title: string; body: string }> = {
     body: "一覧にX-\u2060T5が表示されないときは、カメラの電源とUSBケーブルを確認し、カメラの接続モードを「USB RAW現像/設定保存読込」にしてください。",
   },
   "in-use": {
-    title: "ほかのアプリがカメラを使用しています",
-    body: "macOSの「写真」やFUJIFILM X RAW STUDIOなど、カメラを使用しているアプリを終了してから、接続し直してください。",
+    title: "カメラに接続できません",
+    body: "macOSの「写真」やFUJIFILM X RAW STUDIOなど、カメラを使用しているアプリと、このアプリを開いているほかのタブを閉じてから、接続し直してください。Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
   },
   "wrong-mode": {
     title: "カメラの接続モードが違います",
@@ -178,7 +178,7 @@ export const ja = {
     originalSample: "元の写真（PROVIA）",
     approximate: "近似プレビュー",
     fromJpeg: "画像ファイルからの近似プレビュー",
-    byCamera: "カメラで現像",
+    byCamera: (recipe: string) => `カメラで現像（${recipe}）`,
     about: "プレビューについて",
     onlyPhoto: "写真だけを表示",
     leaveOnlyPhoto: "元の表示に戻る",
@@ -221,6 +221,7 @@ export const ja = {
     share: "リンクをコピー",
     shared: "レシピのリンクをコピーしました",
     shareFailed: "リンクをコピーできませんでした",
+    badLink: "リンクのレシピを読み込めませんでした。リンクが途中で切れていないか確認してください。",
     received: (name: string) => `リンクのレシピ「${name}」を開きました`,
     favorite: "お気に入り",
     tags: "タグ",
@@ -265,6 +266,7 @@ export const ja = {
       "not-recipes": "X-\u2060T5 Recipe Studioのレシピのファイルではありません。",
       "newer-version": "X-\u2060T5 Recipe Studioの新しいバージョンで書き出されたファイルです。",
       empty: "レシピが1件も入っていません。",
+      "no-settings": (recipe: string) => `「${recipe}」に、レシピの設定が入っていません。`,
       "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。`,
     },
     storageFailed: "ブラウザに保存できませんでした。空き容量を確認してください。",
@@ -293,6 +295,7 @@ export const ja = {
     reading: (done: number, total: number) => `C1〜C7を読み込み中　${done}/${total}`,
     unverified:
       "このアプリは、X-\u2060T5の実機での動作確認がまだ済んでいません。大切な設定は、先にFUJIFILM X\u00A0Acquireなどで保存してください。",
+    onWindows: "Windowsでは、カメラのドライバーが原因で接続できないことがあります。",
     disconnect: "接続を解除",
     firmware: (version: string) => `ファームウェア ${version}`,
     unsupported: (model: string) => `${model}には対応していません`,
@@ -313,9 +316,12 @@ export const ja = {
     drAuto:
       "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。レシピのダイナミックレンジを100%、200%、400%のどれかに変更してください。",
     drLocked: (slot: string) =>
-      `カメラの${slot}はダイナミックレンジがAUTOのため、上書きすると元に戻せません。カメラで100%、200%、400%のどれかに変更してから、もう一度実行してください。`,
+      `カメラの${slot}はダイナミックレンジがAUTOのため、上書きすると元に戻せません。カメラで100%、200%、400%のどれかに変更し、接続し直してください。`,
     locked: (slot: string, names: string) =>
-      `カメラの${slot}に、上書きすると元に戻せない設定があります（${names}）。カメラで${slot}を登録し直してから、もう一度実行してください。`,
+      `カメラの${slot}に、上書きすると元に戻せない設定があります（${names}）。カメラで${slot}を登録し直してから、接続し直してください。`,
+    cannotPut: (slot: string) => `${slot}に登録できません`,
+    unwritableValues: (names: string) =>
+      `バックアップの${names}は、このアプリでは登録できない値です。カメラで設定してください。`,
     notRestored: (slot: string) => `${slot}をバックアップの設定に戻せません`,
     unwritableName: (name: string) =>
       `バックアップの登録名「${name}」に、カメラに送信できない文字が含まれています。使える文字は、半角の英数字と記号です。カメラの設定は変更されていません。`,
@@ -387,7 +393,7 @@ export const ja = {
     ignore: "元に戻さずに続ける",
     reconnect: "接続し直す",
     chooseAgain: "もう一度選択",
-    look: "カメラの画面を開く",
+    look: "詳細を表示",
     pick: "登録先を選択してください",
     backups: "バックアップ",
     backupsHint: "カメラの設定を変更する前の、C1〜C7の設定です。このブラウザに保存されています。",

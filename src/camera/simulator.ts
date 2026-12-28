@@ -3,6 +3,7 @@ import type { SettingProp, Slot, SlotValues } from "./properties.ts";
 import {
   CONTAINER,
   HEADER,
+  BUSY,
   OK,
   OP,
   SESSION_ALREADY_OPEN,
@@ -47,6 +48,8 @@ export interface SimulatorOptions {
   blank?: number;
   /** 書きこみのたびに、別の登録のこの設定も変わってしまう */
   spill?: { slot: number; prop: SettingProp; word: number };
+  /** この番号の書きこみだけ、処理中と返して書かない */
+  busyAt?: number;
   /** 登録を選んだと返事をして、選ばない */
   stuckSlot?: boolean;
   /** この回数だけ命令を受けたら、前の番号のまま返事をする */
@@ -410,6 +413,9 @@ export class CameraSimulator implements UsbDevice {
     this.writes.push({ prop: param, slot: this.cursor, data });
     if (this.writes.length === this.#options.unplugAfterWrites) {
       this.unplug();
+    }
+    if (this.writes.length === this.#options.busyAt) {
+      return BUSY;
     }
     const slot = this.slots[this.cursor - 1];
     if (!slot) {

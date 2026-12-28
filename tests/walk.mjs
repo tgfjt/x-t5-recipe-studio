@@ -340,7 +340,11 @@ const steps = {
     await page.locator("input[type=search]").fill("classic");
     ok((await cards.count()) >= 1, "英語の名前で見つからない");
     await page.locator("input[type=search]").fill("ありえないことば");
-    await page.getByText("条件に合うレシピがありません").waitFor();
+    await page.getByText("条件に合うレシピがありません").last().waitFor();
+    ok(
+      (await page.locator("[role=status]", { hasText: "条件に合うレシピがありません" }).count()) === 1,
+      "読み上げで伝わらない",
+    );
     await page.screenshot({ path: `${SHOTS}/library-empty.png` });
     await page.getByRole("button", { name: "条件をすべて解除" }).click();
     ok((await cards.count()) === 15, "条件が外れない");
@@ -348,9 +352,9 @@ const steps = {
     await page.getByRole("button", { name: "お気に入り", exact: true }).first().click();
     ok((await cards.count()) === 1, "お気に入りで絞れない");
     await page.locator(".recipes .star.on").click();
-    await page.getByText("お気に入りはまだありません").waitFor();
+    await page.getByText("お気に入りはまだありません").last().waitFor();
     await page.getByRole("button", { name: "自分のレシピ" }).click();
-    await page.getByText("自分のレシピはまだありません").waitFor();
+    await page.getByText("自分のレシピはまだありません").last().waitFor();
     await page.getByRole("button", { name: "すべて", exact: true }).click();
     const files = async (item) => {
       await page.getByRole("button", { name: "レシピの読み込みと書き出し" }).click();
@@ -400,6 +404,78 @@ const steps = {
     ok((await name(other)) === recipe && (await value(other, "sim")) === sim, "リンクで開けない");
     ok(!other.url().includes("#"), "リンクが残る");
     await other.context().close();
+    const broken = await open(browser, { hash: "#r=zzzz" });
+    await broken.getByText("リンクのレシピを読み込めませんでした").waitFor();
+    ok(!broken.url().includes("#"), "壊れたリンクが残る");
+    await broken.context().close();
+    return page;
+  },
+
+  async カメラで現像(browser) {
+    const page = await open(browser);
+    if (!process.env.RAF) {
+      console.log("  RAF= がないので飛ばす");
+      return page;
+    }
+    // X-T5 の RAF は手元にないので、機種名だけを書きかえて代わりにする
+    const bytes = await readFile(process.env.RAF);
+    for (let at = bytes.indexOf("X-T30"); at !== -1 && at < 1000; at = bytes.indexOf("X-T30", at + 1)) {
+      bytes.write("X-T5\0", at, "latin1");
+    }
+    const folder = await mkdtemp(join(tmpdir(), "raf-"));
+    await writeFile(join(folder, "xt5.RAF"), bytes);
+    await page.locator(".tools .open").click();
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.locator("#photo-picker .plain").click(),
+    ]);
+    await chooser.setFiles(join(folder, "xt5.RAF"));
+    await page.locator(".tools .open", { hasText: "xt5" }).waitFor({ timeout: 40_000 });
+    await stageReady(page);
+    // 模擬カメラは、ひと目で分かる赤い画像を返す
+    await page.evaluate(async () => {
+      const { CameraSimulator } = await import("/src/camera/simulator.ts");
+      const canvas = new OffscreenCanvas(600, 400);
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#f00";
+      context.fillRect(0, 0, 600, 400);
+      const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg" })).arrayBuffer());
+      const device = new CameraSimulator({ firmware: "4.32", jpeg });
+      const usb = { requestDevice: async () => device, addEventListener: () => {} };
+      Object.defineProperty(navigator, "usb", { configurable: true, value: usb });
+    });
+    const at = async (x) => {
+      const png = (await page.locator(".stage canvas").screenshot()).toString("base64");
+      return page.evaluate(
+        async ([data, where]) => {
+          const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+          context.drawImage(image, 0, 0);
+          const { data: pixel } = context.getImageData(Math.round(image.width * where), image.height / 2, 1, 1);
+          return [pixel[0], pixel[1], pixel[2]];
+        },
+        [png, x],
+      );
+    };
+    const isRed = ([r, g, b]) => r > 230 && g < 30 && b < 30;
+    await cameraTab(page).click();
+    await page.getByRole("button", { name: "X-\u2060T5を選択" }).click();
+    await page.locator(".slots li").nth(6).waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "カメラで現像", exact: true }).click();
+    const label = page.locator(".side", { hasText: "カメラで現像（標準）" });
+    await label.waitFor({ timeout: 30_000 });
+    await pause(page, 1000);
+    ok(isRed(await at(0.3)), "カメラで現像した画像が左に出ない");
+    ok(!isRed(await at(0.7)), "近似プレビューが右に出ない");
+    await page.screenshot({ path: `${SHOTS}/developed.png` });
+    // 別のレシピにしたら、違うレシピどうしの比較は終わる。カメラのJPEGは元のまま
+    await page.locator("section.edit nav button").nth(3).click();
+    await label.waitFor({ state: "detached" });
+    await page.keyboard.press("c");
+    await page.locator(".side", { hasText: "カメラのJPEG" }).waitFor();
+    await pause(page, 1000);
+    ok(!isRed(await at(0.3)), "カメラのJPEGが、カメラで現像した画像に置きかわった");
+    await rm(folder, { recursive: true });
     return page;
   },
 
@@ -826,7 +902,7 @@ const steps = {
       .locator(".banner", { hasText: /C3に「夕方の暖かい光」を登録中です。\s*USBケーブルを抜かないでください/ })
       .waitFor();
     await page.screenshot({ path: `${SHOTS}/status-writing.png` });
-    await page.getByRole("button", { name: "カメラの画面を開く" }).click();
+    await page.getByRole("button", { name: "詳細を表示" }).click();
     await page.getByText("C3に「夕方の暖かい光」を登録しました").waitFor({ timeout: 20_000 });
     await page.screenshot({ path: `${SHOTS}/camera-written.png` });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "WEST SUN", "登録名が変わらない");
@@ -838,8 +914,10 @@ const steps = {
     await page.getByRole("button", { name: "C3の設定を新しいレシピとして保存" }).click();
     await page.getByText("「PORTRAIT」を新しいレシピとして保存しました").waitFor();
     await page.locator(".slots li > button").nth(6).click();
-    await page.getByRole("button", { name: "C7に登録" }).click();
-    await page.getByText("ダイナミックレンジがAUTOのため").waitFor({ timeout: 20_000 });
+    // 上書きすると元に戻せない登録は、選んだ時点で理由が分かり、押せない
+    ok(await page.getByRole("button", { name: "C7に登録" }).isDisabled(), "元に戻せない登録に書ける");
+    await page.getByText("ダイナミックレンジがAUTOのため").waitFor();
+    await page.screenshot({ path: `${SHOTS}/camera-locked.png` });
     await page.locator(".backups h3 button").click();
     await page.screenshot({ path: `${SHOTS}/camera-backups.png` });
     ok((await page.locator(".backups li").count()) >= 2, "バックアップが並ばない");
@@ -927,7 +1005,7 @@ const steps = {
     await reload(page, "1");
     await page.getByText("C2への登録が中断されました").waitFor();
     await page.screenshot({ path: `${SHOTS}/status-pending.png` });
-    await page.getByRole("button", { name: "カメラの画面を開く" }).click();
+    await page.getByRole("button", { name: "詳細を表示" }).click();
     await plug(page, { model: "X-H2", slots });
     await connect.click();
     await page.getByText("X-H2には対応していません").waitFor();

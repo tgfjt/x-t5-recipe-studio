@@ -314,6 +314,43 @@ describe("カメラへの転送", () => {
     await camera.disconnect();
   });
 
+  it("登録テストの前は、名前の変更もバックアップからの復元もできない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.31" });
+    const slots = structuredClone(device.slots);
+    slots[0].values.color = 40;
+    await db.put("backups", { id: "early", model: "X-T5", firmware: "4.31", takenAt: 2, slots });
+    await camera.connect(false);
+    expect(camera.isChecked).toBe(false);
+    await camera.rename(camera.slots[0], "NEW");
+    await camera.restore(1, "early");
+    expect(device.writes).toEqual([]);
+    expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("書けない値のあるバックアップは、ほかの枠と同じ条件で止める", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    const slots = structuredClone(device.slots);
+    device.slots[6].values.dr = 200;
+    const backup = { id: "auto", model: "X-T5", firmware: "4.32", takenAt: 2, slots };
+    await db.put("backups", backup);
+    await camera.connect(false);
+    expect(camera.unwritableIn(backup, 7)).toEqual(["dr"]);
+    await camera.restore(7, "auto");
+    expect(device.writes).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("上書きすると元に戻せない登録は、書く前に分かる", async () => {
+    plug({ firmware: "4.32" });
+    await camera.connect(false);
+    expect(camera.slots.map((slot) => camera.lostBy(slot, DEFAULTS).length > 0)).toEqual([
+      ...Array.from({ length: 6 }, () => false),
+      true,
+    ]);
+    await camera.disconnect();
+  });
+
   it("バックアップを保存できなければ、カメラに何も書かない", async () => {
     const device = plug({ firmware: "4.32" });
     await camera.connect(false);

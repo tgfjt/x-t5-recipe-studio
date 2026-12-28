@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { loadFilm } from "../engine/film.ts";
   import type { Film } from "../engine/film.ts";
-  import { fromHash } from "../recipe/link.ts";
+  import { fromHash, isRecipeLink } from "../recipe/link.ts";
   import { isEditKey } from "../store/edits.ts";
   import { camera } from "../store/camera.svelte.ts";
+  import { notices } from "../store/notice.svelte.ts";
   import { photos } from "../store/photos.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
@@ -57,11 +58,15 @@
   }
 
   function receive(): void {
-    const shared = fromHash(location.hash);
-    if (!shared) {
+    if (!isRecipeLink(location.hash)) {
       return;
     }
+    const shared = fromHash(location.hash);
     history.replaceState(null, "", location.pathname + location.search);
+    if (!shared) {
+      notices.show(t.recipe.badLink, { kind: "problem" });
+      return;
+    }
     recipes.receive(shared.name, shared.settings, shared.tags);
     ui.show("edit");
   }
@@ -119,7 +124,7 @@
       case "t":
         return () => ui.choose("sim");
       case "c":
-        return () => ui.view === "edit" && !ui.choices && ui.panel === "recipe" && (ui.compare = !ui.compare);
+        return () => ui.view === "edit" && !ui.choices && (ui.compare || !ui.pair) && (ui.compare = !ui.compare);
       case "+":
       case "=":
       case ";":
@@ -301,6 +306,7 @@
     display: grid;
     grid-template: 56px auto minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 960px;
+    min-height: 560px;
     height: 100dvh;
   }
   main:not(.fatal) > :global(section),

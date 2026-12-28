@@ -14,6 +14,8 @@ export const OP = {
 } as const;
 
 export const OK = 0x20_01;
+/** Device_Busy */
+export const BUSY = 0x20_19;
 export const SESSION_ALREADY_OPEN = 0x20_1e;
 export const DEVICE_BUSY = 0x20_19;
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Developer } from "../engine/developer.ts";
-  import type { Photo } from "../engine/developer.ts";
+  import type { Finished, Photo } from "../engine/developer.ts";
   import type { Film } from "../engine/film.ts";
   import { lookOf } from "../engine/look.ts";
   import { DEFAULTS, sameSettings } from "../recipe/settings.ts";
@@ -36,6 +36,8 @@
   let phase: "loading" | "ready" | "failed" = $state("loading");
   let attempt = $state(0);
   let layout = $state.raw<Layout | null>(null);
+  /** 本来の大きさの写真で位置を決めおえたか */
+  let isSettled = $state(false);
   let room = $state.raw({ width: 0, height: 0 });
   let zoomed = $state(false);
   /** 縮めて読みこんだ写真では 1 より小さい。元の写真の 1 画素が、手元の何画素か */
@@ -55,6 +57,7 @@
       engine = new Stage(developer, still);
       engine.onlayout = (next) => {
         layout = next;
+        isSettled = phase === "ready";
         zoomed = !engine.isFit;
       };
       stage = engine;
@@ -100,6 +103,7 @@
     }
     let gone = false;
     phase = "loading";
+    isSettled = false;
     const swap = (pixels: Pixels, keepView: boolean, original: ImageBitmap | null = null) => {
       if (!developer) {
         return;
@@ -136,8 +140,8 @@
     return () => (gone = true);
   });
 
-  const cell = (settings: Settings | "original", entry: PhotoEntry): Cell =>
-    settings === "original" ? settings : lookOf(settings, entry.kelvin);
+  const cell = (settings: Settings | Finished, entry: PhotoEntry): Cell =>
+    typeof settings === "string" ? settings : lookOf(settings, entry.kelvin);
 
   $effect(() => {
     const entry = photos.current;
@@ -145,11 +149,10 @@
     stage?.setWhole(cell(ui.peek ? own : recipes.settings, entry));
   });
 
-  // カメラが現像した画像は、比べる相手として写真に持たせる
   $effect(() => {
     const { developed } = camera;
     if (photo && developer && developed?.photo === photoOf) {
-      developer.setOriginal(photo, developed.image);
+      developer.setByCamera(photo, developed.image);
       stage?.wake();
     }
   });
@@ -332,7 +335,12 @@
     slide((dividerAt + step) / 100);
   }
   const percent = $derived(Math.round((layout?.scale ?? 1) * 100));
-  $effect(() => onview({ percent, zoomed }));
+  // 小さい写真を引きのばしている間の拡大率は、元の写真に対する値ではないので伝えない
+  $effect(() => {
+    if (isSettled && percent > 0) {
+      onview({ percent, zoomed });
+    }
+  });
   const name = $derived(photos.nameOf(photos.current));
 </script>
 

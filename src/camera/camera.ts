@@ -12,7 +12,7 @@ import {
   unrestorable,
 } from "./properties.ts";
 import type { Difference, SettingProp, Slot, SlotProp, SlotValues } from "./properties.ts";
-import { OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
+import { BUSY, OK, OP, decodeString, encodeString, parseDeviceInfo, readWord16, word16 } from "./ptp.ts";
 import { CameraError } from "./usb.ts";
 import type { Transport } from "./usb.ts";
 
@@ -72,6 +72,20 @@ const wait = async (ms: number) => {
   }
 };
 
+/** target を書くと元に戻せなくなる、今の登録の内容。なければ空 */
+export function lostBy(target: SlotValues, current: Slot, restoring = false): Array<SlotProp> {
+  const lost = unrestorable(current.values);
+  const nameLost = !isCameraName(current.name);
+  // Dレンジ優先を切りかえると、読めないまま DR の AUTO が失われるおそれがある
+  const { priority } = target;
+  const rangeLost = lost.includes("dr") && priority !== undefined && priority !== current.values.priority;
+  const isHit = planWrites(target, current.values, restoring).some(([prop]) => lost.includes(prop));
+  if (nameLost || rangeLost || lost.includes("sim") || isHit) {
+    return nameLost ? ["name", ...lost] : lost;
+  }
+  return [];
+}
+
 export class Camera {
   readonly info: CameraInfo;
   readonly #transport: Transport;
@@ -110,7 +124,12 @@ export class Camera {
   }
 
   async #set(prop: number, data: Uint8Array): Promise<void> {
-    const { code } = await this.#transport.request(OP.setProperty, [prop], data);
+    let { code } = await this.#transport.request(OP.setProperty, [prop], data);
+    // 処理中と返されたら、まだ何も書かれていないので、少し待って送りなおす
+    for (let tries = 0; code === BUSY && tries < 5; tries++) {
+      await wait(this.#pace.select);
+      ({ code } = await this.#transport.request(OP.setProperty, [prop], data));
+    }
     if (code !== OK) {
       throw new CameraError("refused", `0x${prop.toString(16)} 0x${code.toString(16)}`);
     }
@@ -217,13 +236,9 @@ export class Camera {
       }
       const target = typeof wanted === "number" ? current : wanted;
       const steps = planWrites(target.values, current.values, restoring);
-      const lost = recovering ? [] : unrestorable(current.values);
-      const nameLost = !recovering && !isCameraName(current.name);
-      // Dレンジ優先を切りかえると、読めないまま DR の AUTO が失われるおそれがある
-      const { priority } = target.values;
-      const rangeLost = lost.includes("dr") && priority !== undefined && priority !== current.values.priority;
-      if (nameLost || rangeLost || lost.includes("sim") || steps.some(([prop]) => lost.includes(prop))) {
-        throw new CannotRestore(nameLost ? ["name", ...lost] : lost);
+      const lost = recovering ? [] : lostBy(target.values, current, restoring);
+      if (lost.length > 0) {
+        throw new CannotRestore(lost);
       }
       await save({ model: this.info.model, firmware: this.info.firmware, takenAt: Date.now(), slots: before });
 

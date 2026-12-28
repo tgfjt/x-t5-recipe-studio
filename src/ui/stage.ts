@@ -1,8 +1,8 @@
-import type { Band, Developer, Photo, Rect } from "../engine/developer.ts";
+import type { Band, Developer, Finished, Photo, Rect } from "../engine/developer.ts";
 import type { Look } from "../engine/look.ts";
 import { Spring } from "./spring.ts";
 
-export type Cell = Look | "original";
+export type Cell = Look | Finished;
 
 export interface Layout {
   /** 写真が見えている四角（CSS ピクセル） */

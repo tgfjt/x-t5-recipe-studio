@@ -20,8 +20,10 @@ export function toHash({ name, tags, settings }: SharedRecipe): string {
   return PREFIX + text.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
+export const isRecipeLink = (hash: string): boolean => hash.startsWith(PREFIX);
+
 export function fromHash(hash: string): SharedRecipe | null {
-  if (!hash.startsWith(PREFIX)) {
+  if (!isRecipeLink(hash)) {
     return null;
   }
   try {

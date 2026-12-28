@@ -16,7 +16,7 @@
   /** 値をすべては並べない設定。何を省いたかを添える */
   const hasNote = (key: RowKey): key is keyof typeof t.values.notes => key in t.values.notes;
   let stage: Stage | undefined = $state();
-  let view = $state.raw({ percent: 100, zoomed: false });
+  let view = $state.raw<{ percent: number | null; zoomed: boolean }>({ percent: null, zoomed: false });
 
   export const zoom = () => (ui.choices ? undefined : stage?.zoom);
 </script>
@@ -52,11 +52,11 @@
           </button>
           <button
             class="percent"
-            aria-label="{view.percent}% {view.zoomed ? t.photo.fit : t.photo.actual}"
+            aria-label="{view.percent === null ? '' : `${view.percent}% `}{view.zoomed ? t.photo.fit : t.photo.actual}"
             title={view.zoomed ? t.photo.fit : t.photo.actual}
             onclick={() => stage?.zoom.toggle()}
           >
-            {view.percent}%
+            {view.percent === null ? "" : `${view.percent}%`}
           </button>
           <button class="icon" aria-label={t.photo.zoomIn} title={t.photo.zoomIn} onclick={() => stage?.zoom.in()}>
             <Icon name="plus" />

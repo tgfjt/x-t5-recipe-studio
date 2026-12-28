@@ -14,11 +14,14 @@ export interface Rect {
   height: number;
 }
 
+/** 出来上がった画像を、そのまま出す。original は読みこんだ写真、byCamera はつないだカメラで現像した画像 */
+export type Finished = "original" | "byCamera";
+
 /** 描画先の画素で表した、写真を置く四角と、そのうち描く範囲 */
 export interface Band {
   clip: Rect;
   photo: Rect;
-  look: Look | "original";
+  look: Look | Finished;
 }
 
 export interface Histogram {
@@ -33,6 +36,7 @@ export interface Photo {
   texture: WebGLTexture;
   base: WebGLTexture;
   original: WebGLTexture | null;
+  byCamera: WebGLTexture | null;
 }
 
 const BASE = 96;
@@ -210,13 +214,14 @@ export class Developer {
       texture,
       base: this.#base(small),
       original: first ? this.#picture(first) : null,
+      byCamera: null,
     };
   }
 
-  /** 比べる相手の画像を入れかえる */
-  setOriginal(photo: Photo, image: ImageBitmap): void {
-    this.#gl.deleteTexture(photo.original);
-    photo.original = this.#picture(image);
+  /** つないだカメラで現像した画像を、比べる相手として持たせる。元の写真は置きかえない */
+  setByCamera(photo: Photo, image: ImageBitmap): void {
+    this.#gl.deleteTexture(photo.byCamera);
+    photo.byCamera = this.#picture(image);
   }
 
   #picture(image: ImageBitmap): WebGLTexture {
@@ -328,6 +333,7 @@ export class Developer {
     gl.deleteTexture(photo.texture);
     gl.deleteTexture(photo.base);
     gl.deleteTexture(photo.original);
+    gl.deleteTexture(photo.byCamera);
   }
 
   resize(width: number, height: number): void {
@@ -380,13 +386,13 @@ export class Developer {
       }
       gl.scissor(left, height - bottom, right - left, bottom - top);
       gl.activeTexture(gl.TEXTURE0);
-      const original = look === "original" && photo.original !== null;
-      gl.bindTexture(gl.TEXTURE_2D, original ? photo.original : photo.texture);
+      const finished = typeof look === "string" ? photo[look] : null;
+      gl.bindTexture(gl.TEXTURE_2D, finished ?? photo.texture);
       gl.uniform2f(this.#uniform("u_origin"), at.x, at.y);
       gl.uniform2f(this.#uniform("u_inverse"), 1 / at.width, 1 / at.height);
       gl.uniform2f(this.#uniform("u_size"), photo.width, photo.height);
-      gl.uniform1i(this.#uniform("u_original"), original ? 1 : 0);
-      if (look !== "original") {
+      gl.uniform1i(this.#uniform("u_original"), finished ? 1 : 0);
+      if (typeof look !== "string") {
         this.#look(look);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -413,7 +419,7 @@ export class Developer {
   }
 
   /** 縮めて描き、画素を読む。並びは下の行から */
-  #measure(photo: Photo, look: Look | "original", width: number): { pixels: Uint8Array; height: number } {
+  #measure(photo: Photo, look: Look | Finished, width: number): { pixels: Uint8Array; height: number } {
     const gl = this.#gl;
     const height = Math.max(1, Math.round((width * photo.height) / photo.width));
     const target = gl.createFramebuffer();
@@ -432,7 +438,7 @@ export class Developer {
     return { pixels, height };
   }
 
-  histogram(photo: Photo, look: Look | "original"): Histogram {
+  histogram(photo: Photo, look: Look | Finished): Histogram {
     const { pixels } = this.#measure(photo, look, 240);
     const result = { r: new Uint32Array(256), g: new Uint32Array(256), b: new Uint32Array(256) };
     for (let at = 0; at < pixels.length; at += 4) {

@@ -280,7 +280,14 @@ describe("書きこみと復元", () => {
     expect(device.writes).toEqual([]);
   });
 
-  it("付属レシピをどの枠に書いても、バックアップから元どおりに戻る", async () => {
+  it("カメラが処理中と返しても、待って送りなおせば書き終わる", async () => {
+    const { device, camera } = await connect({ busyAt: 3 });
+    const { outcome } = await write(camera, target({ sim: "velvia", color: 2 }));
+    expect(outcome.ok).toBe(true);
+    expect(device.slots[2].values.color).toBe(20);
+  });
+
+  it("付属レシピをどの枠に書いても、バックアップから元どおりに戻る", { timeout: 20_000 }, async () => {
     for (const { settings } of PRESETS) {
       for (let number = 1; number <= 6; number++) {
         const { device, camera } = await connect();

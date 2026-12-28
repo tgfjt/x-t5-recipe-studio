@@ -34,7 +34,8 @@ html,
 body {
   height: 100%;
   margin: 0;
-  overflow: hidden;
+  /* 画面を拡大して入りきらなくなったら、横と縦に動かせるようにする */
+  overflow: auto;
   overscroll-behavior: none;
 }
 h1,

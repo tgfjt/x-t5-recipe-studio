@@ -33,6 +33,7 @@ export type FileProblem =
   | { kind: "not-recipes" }
   | { kind: "newer-version" }
   | { kind: "empty" }
+  | { kind: "no-settings"; recipe: string }
   | { kind: "bad-value"; recipe: string; key: string };
 
 export class RecipeFileError extends Error {
@@ -71,7 +72,7 @@ export function cleanTags(values: ReadonlyArray<string>): Array<string> {
 /** ファイルから来た設定を確かめる。知らない値は推測で直さず、どこが違うかを返す */
 export function parseSettings(value: unknown, recipe: string): Settings {
   if (!isRecord(value)) {
-    throw new RecipeFileError({ kind: "bad-value", recipe, key: "settings" });
+    throw new RecipeFileError({ kind: "no-settings", recipe });
   }
   const result: Record<string, unknown> = { ...DEFAULTS };
   for (const key of SETTING_KEYS) {

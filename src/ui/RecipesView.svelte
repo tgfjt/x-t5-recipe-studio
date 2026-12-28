@@ -67,7 +67,7 @@
       </button>
       <div id="files-menu" class="actions" popover bind:this={menu}>
         <button onclick={act(importRecipes)}>{t.library.import}</button>
-        <button disabled={ui.shown.length === 0} onclick={act(() => exportRecipes(ui.shown))}>
+        <button disabled={ui.shown.length === 0} onclick={act(() => exportRecipes(ui.shownNow))}>
           {t.library.exportShown(ui.shown.length)}
         </button>
       </div>
@@ -83,6 +83,10 @@
     </div>
   </div>
 
+  <!-- 検索や絞り込みの結果を、読み上げでも伝える -->
+  <p class="visually-hidden" role="status">
+    {ui.shown.length === 0 ? empty[0] : t.library.count(ui.shown.length)}
+  </p>
   <div class="scroll">
     {#if ui.welcome && ui.shown.length > 0}<p class="hint">{t.hint}</p>{/if}
     <ul style:--ratio={ratio}>

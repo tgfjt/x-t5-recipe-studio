@@ -11,11 +11,17 @@ import { chooseFiles } from "./files.ts";
 function explain(file: File, { problem }: RecipeFileError): string {
   const { problems } = i18n.t.library;
   const settings: Record<string, string> = i18n.t.settings;
-  const reason =
-    problem.kind === "bad-value"
-      ? problems["bad-value"](problem.recipe, settings[problem.key] ?? problem.key)
-      : problems[problem.kind];
-  return problems.of(file.name, reason);
+  const reason = () => {
+    switch (problem.kind) {
+      case "bad-value":
+        return problems["bad-value"](problem.recipe, settings[problem.key] ?? problem.key);
+      case "no-settings":
+        return problems["no-settings"](problem.recipe);
+      default:
+        return problems[problem.kind];
+    }
+  };
+  return problems.of(file.name, reason());
 }
 
 /** レシピのファイルを読み込み、結果の文と、増えたレシピを返す */

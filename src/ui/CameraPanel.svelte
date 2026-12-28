@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { CAMERA_NAME_MAX, READ_ONLY_PROPS, SLOT_COUNT, isCameraName } from "../camera/properties.ts";
+  import type { SlotProp } from "../camera/properties.ts";
   import { camera, suggestCameraName } from "../store/camera.svelte.ts";
   import type { Result, SlotView } from "../store/camera.svelte.ts";
   import type { StoredBackup } from "../store/db.ts";
@@ -14,7 +15,7 @@
   import { chooseFiles } from "./files.ts";
   import Icon from "./Icon.svelte";
   import Thumb from "./Thumb.svelte";
-  import { isSave } from "./keys.ts";
+  import { isSave, isWindows } from "./keys.ts";
   import { ui } from "./ui.svelte.ts";
 
   const t = $derived(i18n.t);
@@ -25,6 +26,8 @@
   const isDone = (kind: Result["kind"]) => ["written", "renamed", "restored", "checked"].includes(kind);
   const period = $derived(i18n.lang === "ja" ? "。" : ". ");
   const separator = $derived(i18n.lang === "ja" ? "、" : ", ");
+  const lockedText = (number: number, names: ReadonlyArray<SlotProp>) =>
+    names.length === 1 && names[0] === "dr" ? text.drLocked(c(number)) : text.locked(c(number), props(names));
   const props = (names: ReadonlyArray<keyof typeof text.props>) =>
     names.map((name) => text.props[name]).join(separator);
 
@@ -65,7 +68,7 @@
   function develop(): void {
     camera.selected = null;
     camera.developed = null;
-    void camera.develop(photos.current, recipes.settings);
+    void camera.develop(photos.current, recipes.settings, ui.recipeName);
   }
   async function removeBackup(backup: StoredBackup): Promise<void> {
     await camera.removeBackup(backup);
@@ -160,7 +163,7 @@
             {:else if result.kind === "unsaved"}
               {text.notBackedUp(at)}
             {:else if result.kind === "locked"}
-              {text.problems.forbidden.title}
+              {text.cannotPut(at)}
             {:else}
               {text.notRestored(at)}
             {/if}
@@ -173,8 +176,13 @@
             <p>{text.restoredBody}</p>
           {:else if result.kind === "mismatch"}
             {const cannot = $derived(result.props.filter((prop) => prop !== "name" && READ_ONLY_PROPS.has(prop)))}
+            {const source = $derived(camera.backups.find(({ id }) => id === result.backupId))}
+            {const auto = $derived(
+              result.props.includes("dr") && source && camera.unwritableIn(source, result.slot).includes("dr"),
+            )}
             {#if result.props.length > 0}<p>{text.mismatchBody(props(result.props))}</p>{/if}
             {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
+            {#if auto}<p>{text.unwritableValues(text.props.dr)}</p>{/if}
             {#if result.props.length === 0}
               <p>{text.matched(at)}</p>
             {:else if result.others.length > 0}
@@ -203,9 +211,7 @@
             <p>{text.notBackedUpBody}</p>
           {:else if result.kind === "locked"}
             <p>
-              {result.props.length === 1 && result.props[0] === "dr"
-                ? text.drLocked(at)
-                : text.locked(at, props(result.props))}
+              {lockedText(result.slot, result.props)}
             </p>
           {:else if result.kind === "unwritable"}
             <p>{text.unwritableName(result.name)}</p>
@@ -263,6 +269,9 @@
           {#each text.steps as step, i (i)}<li>{step}</li>{/each}
         </ol>
         <p class="caution"><Icon name="warning" />{text.unverified}</p>
+        {#if isWindows}
+          <p class="caution"><Icon name="warning" />{text.onWindows}</p>
+        {/if}
         <button class="primary" onclick={() => camera.connect(false)}>
           {#if problem === "cancelled" || problem === "not-fujifilm"}
             {text.chooseAgain}
@@ -311,6 +320,8 @@
               <Icon name="right" />
             </button>
             {#if on && phase === "ready"}
+              {const lost = $derived(camera.lostBy(item, recipes.settings))}
+              {const held = $derived(camera.lostBy(item))}
               <div class="put">
                 {#if item.unknown.length > 0}<p class="hint">{text.unknownValues(props(item.unknown))}</p>{/if}
                 {#if !camera.isChecked}
@@ -320,7 +331,10 @@
                   {#if !camera.simulated}
                     <p class="caution"><Icon name="warning" />{text.unverified}</p>
                   {/if}
-                  <button class={strength} onclick={() => camera.check(item.number)}>{text.firstDo}</button>
+                  {#if held.length > 0}<p class="hint bad">{lockedText(item.number, held)}</p>{/if}
+                  <button class={strength} disabled={held.length > 0} onclick={() => camera.check(item.number)}>
+                    {text.firstDo}
+                  </button>
                 {:else}
                   <label>
                     <span>{text.nameLabel}</span>
@@ -338,6 +352,7 @@
                   <p class={["hint", { bad: !nameOk }]} id="name-hint">
                     {nameOk ? text.nameHint : badCharacters ? text.nameBad(badCharacters) : text.nameEmpty}
                   </p>
+                  {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
                   {#if !sendable}<p class="hint bad">{text.drAuto}</p>{/if}
                   {#if tintDiffers(item)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
@@ -346,14 +361,14 @@
                   {#if recipes.settings.wb.startsWith("custom")}<p class="hint">{text.customWb}</p>{/if}
                   <button
                     class={strength}
-                    disabled={!nameOk || !sendable}
+                    disabled={!nameOk || !sendable || lost.length > 0}
                     onclick={() => camera.put(item.number, name.trim(), recipes.settings, recipes.name)}
                   >
                     {text.put(c(item.number))}
                   </button>
                   <button
                     class="plain"
-                    disabled={!nameOk || name.trim() === item.name}
+                    disabled={!nameOk || name.trim() === item.name || lost.includes("name") || lost.includes("sim")}
                     onclick={() => camera.rename(item, name.trim())}
                   >
                     {text.rename(c(item.number))}
@@ -372,7 +387,7 @@
           <p role="status">{text.developStages[camera.stage ?? "sending"]}</p>
         {:else}
           <p>{isXt5Raf ? text.developHint : text.developNeedsRaf}</p>
-          {#if camera.developed?.photo === photos.current.id && camera.developed.skipped.length > 0}
+          {#if camera.developed && ui.pair?.left === "byCamera" && camera.developed.skipped.length > 0}
             <p class="hint">{text.developSkipped(props(camera.developed.skipped))}</p>
           {/if}
           <button class="plain" disabled={!isXt5Raf || camera.busy} onclick={develop}>{text.develop}</button>
@@ -424,6 +439,7 @@
                   {text.removeBackup}
                 </button>
               {/if}
+              {const unwritable = $derived(camera.unwritableIn(backup, targets[backup.id] ?? backup.reason?.slot ?? 1))}
               {const at = $derived(targets[backup.id] ?? backup.reason?.slot ?? 1)}
               <div class="back">
                 <select
@@ -437,11 +453,12 @@
                 </select>
                 <button
                   class="plain"
-                  disabled={!canRestore || !camera.isChecked}
+                  disabled={!canRestore || !camera.isChecked || unwritable.length > 0}
                   onclick={() => camera.restore(at, backup.id)}
                 >
                   {text.restoreFrom(c(at))}
                 </button>
+                {#if unwritable.length > 0}<p>{text.unwritableValues(props(unwritable))}</p>{/if}
               </div>
             </li>
           {/each}
