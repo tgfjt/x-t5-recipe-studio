@@ -109,6 +109,9 @@ async function inspect(page, label) {
   ok(found.length === 0, `${label}: ${found.join("\n    ")}`);
 }
 
+/** 確かめていない項目を、合格として数えない */
+const skip = (page) => Object.assign(page, { skipped: true });
+
 const steps = {
   async はじめて開く(browser) {
     const page = await open(browser, { visited: false, view: "1" });
@@ -283,6 +286,25 @@ const steps = {
     return page;
   },
 
+  async 読めない編集(browser) {
+    const page = await open(browser);
+    await range(page, "shadow").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.locator("nav li button").nth(1).click();
+    await page.evaluate(() => {
+      const broken = { source: "built-in:none", base: null, name: null, tags: null, settings: { sim: "未知の値" } };
+      localStorage.setItem("test-strip.edit.built-in:none", JSON.stringify(broken));
+    });
+    await reload(page);
+    await page.locator("nav .name", { hasText: "標準（変更あり）" }).waitFor();
+    await range(page, "shadow").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.locator("nav li button").nth(2).click();
+    await reload(page);
+    ok((await page.locator("nav .name", { hasText: "（変更あり）" }).count()) === 2, "あとの編集が残らない");
+    return page;
+  },
+
   async モノクロームカラー(browser) {
     const page = await open(browser);
     await page.locator("nav li button", { hasText: "コントラストの強いモノクロ" }).click();
@@ -296,6 +318,15 @@ const steps = {
     ok((await value(page, "sim")) === "ACROS", await value(page, "sim"));
     await compareAll(page, "filter");
     ok((await page.locator(".tiles button").count()) === 4, "フィルターが4つ並ばない");
+    await page.keyboard.press("Escape");
+    // カメラに書かない値は、登録したあとに、カメラで設定する値として残る
+    await cameraTab(page).click();
+    await page.getByRole("button", { name: "模擬カメラで試す" }).click();
+    await page.locator(".slots li > button").nth(1).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "登録テストを実行" }).click();
+    await page.getByRole("button", { name: "C2に登録" }).click({ timeout: 20_000 });
+    await page.getByText("カメラでC2のモノクロームカラーをWC +4  MG 0に設定してください").waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: `${SHOTS}/tint-left.png` });
     return page;
   },
 
@@ -455,8 +486,7 @@ const steps = {
   async カメラで現像(browser) {
     const page = await open(browser);
     if (!process.env.RAF) {
-      console.log("  RAF= がないので飛ばす");
-      return page;
+      return skip(page);
     }
     // X-T5 の RAF は手元にないので、機種名だけを書きかえて代わりにする
     const bytes = await readFile(process.env.RAF);
@@ -473,7 +503,14 @@ const steps = {
     await chooser.setFiles(join(folder, "xt5.RAF"));
     await page.locator(".tools .open", { hasText: "xt5" }).waitFor({ timeout: 40_000 });
     await stageReady(page);
-    // 模擬カメラは、ひと目で分かる赤い画像を返す
+    // 画面の模擬カメラでは現像できない。押せない理由が出る
+    await cameraTab(page).click();
+    await page.getByRole("button", { name: "模擬カメラで試す" }).click();
+    await page.getByText("模擬カメラでは使えません").waitFor({ timeout: 15_000 });
+    ok(await page.getByRole("button", { name: "カメラで現像", exact: true }).isDisabled(), "模擬カメラで現像できる");
+    await page.getByRole("button", { name: "接続を解除" }).click();
+    await cameraTab(page).click();
+    // 実機の代わりのカメラは、ひと目で分かる赤い画像を返す
     await page.evaluate(async () => {
       const { CameraSimulator } = await import("/src/camera/simulator.ts");
       const canvas = new OffscreenCanvas(600, 400);
@@ -661,8 +698,7 @@ const steps = {
   async RAFを読む(browser) {
     const page = await open(browser);
     if (!process.env.RAF) {
-      console.log("  RAF= がないので飛ばす");
-      return page;
+      return skip(page);
     }
     const load = async (path) => {
       await page.locator(".tools .open").click();
@@ -1366,7 +1402,9 @@ await Promise.all(
       try {
         const page = await run(browser);
         ok(page.errors.length === 0, `画面のエラー: ${page.errors.join(" / ")}`);
-        console.log(`✓ ${title} (${((performance.now() - start) / 1000).toFixed(1)}秒)`);
+        console.log(
+          `${page.skipped ? "－ RAF= がないので飛ばした:" : "✓"} ${title} (${((performance.now() - start) / 1000).toFixed(1)}秒)`,
+        );
         await page.context().close();
       } catch (error) {
         failed++;

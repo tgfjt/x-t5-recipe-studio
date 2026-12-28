@@ -420,6 +420,10 @@
     ></div>
   {/if}
 
+  {#if ui.peek && !ui.pair && !ui.choices && layout}
+    <p class="side" style:left="{layout.frame.x + 10}px" style:top="{layout.frame.y + 10}px">{ui.originalLabel}</p>
+  {/if}
+
   {#if phase === "ready" && detail < 1 && layout && layout.scale > detail * 1.01 && !ui.choices}
     <p class="side reduced">{t.photo.reduced}</p>
   {/if}

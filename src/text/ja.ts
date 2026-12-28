@@ -275,6 +275,7 @@ export const ja = {
       "bad-value": (recipe: string, key: string) => `「${recipe}」の${key}が、X-\u2060T5で設定できない値です。`,
     },
     storageFailed: "ブラウザに保存できませんでした。空き容量を確認してください。",
+    removeFailed: "レシピを削除できませんでした。ページを開き直して、もう一度試してください。",
     storageBlocked:
       "ブラウザの保存領域を使用できないため、このページを閉じると変更が失われます。残したいレシピはJSONに書き出してください。",
   },
@@ -283,8 +284,8 @@ export const ja = {
     open: "カメラに接続",
     register: "カメラに登録",
     recipe: "登録するレシピ",
-    opened: (model: string) => `${model} 接続中`,
-    openedShort: "接続中",
+    opened: (model: string) => `${model} 接続済み`,
+    openedShort: "接続済み",
     close: "閉じる",
     steps: [
       "X-\u2060T5の電源を入れ、「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
@@ -334,6 +335,8 @@ export const ja = {
       `${slot}はDレンジ優先が有効なため、ダイナミックレンジの設定を読み取れません。登録後に${slot}を元に戻しても、ダイナミックレンジだけは、登録したレシピの値のままになります。`,
     tintNotSent: (value: string) =>
       `モノクロームカラーはX-\u2060T5での動作が未確認のため、カメラに登録されません。登録後に、カメラで${value}に設定してください。`,
+    tintLeft: (slot: string, value: string) =>
+      `モノクロームカラーは登録されていません。カメラで${slot}のモノクロームカラーを${value}に設定してください。`,
     customWb: "カスタムホワイトバランスには、X-\u2060T5に登録されている値が使われます。",
     firstTitle: "初回は登録テストが必要です",
     firstBody: (slot: string) =>
@@ -372,6 +375,8 @@ export const ja = {
     untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変更されていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく登録されなかった設定があります`,
+    mismatchRestored: (slot: string) => `${slot}に、変更前に戻らなかった設定があります`,
+    leftBody: (names: string) => `戻らなかった設定: ${names}`,
     mismatchOthers: (slot: string, others: string) => `${slot}への書き込みで、${others}の設定も変わりました`,
     matched: (slot: string) => `${slot}の設定は、書き込んだ内容と一致しています。`,
     mismatchBody: (names: string) => `一致しなかった設定: ${names}`,
@@ -408,7 +413,8 @@ export const ja = {
     },
     pendingBody: (when: string) => `${when}のバックアップに戻せます。`,
     pendingEarlier: (when: string) => `${when}に使用したカメラであれば、そのときのバックアップに戻せます。`,
-    otherCamera: "接続中のカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
+    otherCamera:
+      "接続しているカメラの設定は、バックアップと大きく違います。登録したときとは別のカメラの可能性があります。",
     ignore: "元に戻さずに続ける",
     reconnect: "接続し直す",
     chooseAgain: "もう一度選択",
@@ -443,6 +449,8 @@ export const ja = {
     developHint:
       "表示中のRAFをX-\u2060T5で現像し、近似プレビューと並べて比較できます。RAFはUSBでX-\u2060T5に送信されます。",
     developNeedsRaf: "X-\u2060T5で撮影したRAFを読み込むと使えます。",
+    developNeedsCamera: "模擬カメラでは使えません。X-\u2060T5を接続すると使えます。",
+    developUnreadable: "カメラで現像した画像を表示できません。もう一度「カメラで現像」を押してください。",
     developStages: {
       sending: "RAFをカメラに送信中",
       developing: "カメラで現像中",

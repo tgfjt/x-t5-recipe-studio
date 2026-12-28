@@ -42,14 +42,6 @@
   /** 元に戻す操作が残っているときは、そちらを目立たせる */
   const strength = $derived(camera.needsRestore ? "plain" : "primary");
   const canRestore = $derived(info?.supported === true && phase === "ready");
-  const isTinted = ({ monoWarm, monoMagenta }: Settings) => monoWarm !== 0 || monoMagenta !== 0;
-  /** レシピのモノクロームカラーが、登録に入っている値と違う */
-  const tintDiffers = (item: SlotView) =>
-    !isInactive(recipes.settings, "monoWarm") &&
-    (isInactive(item.settings, "monoWarm")
-      ? isTinted(recipes.settings)
-      : recipes.settings.monoWarm !== item.settings.monoWarm ||
-        recipes.settings.monoMagenta !== item.settings.monoMagenta);
   /** 登録名に使えない文字 */
   const badCharacters = $derived([...new Set(name)].filter((character) => !isCameraName(character)).join(" "));
   // 途中で止まった知らせと照合の結果は、元に戻す操作を自分で持つ
@@ -158,7 +150,11 @@
             {:else if result.kind === "checked"}
               {text.firstDone}
             {:else if result.kind === "mismatch"}
-              {result.props.length > 0 ? text.mismatch(at) : text.mismatchOthers(at, slotNames(result.others))}
+              {result.props.length > 0
+                ? result.during === "restored"
+                  ? text.mismatchRestored(at)
+                  : text.mismatch(at)
+                : text.mismatchOthers(at, slotNames(result.others))}
             {:else if result.kind === "interrupted"}
               {text.interrupted[result.during](at)}
             {:else if result.kind === "unsaved"}
@@ -171,6 +167,9 @@
           </h3>
           {#if result.kind === "written"}
             <p>{text.writtenBody}</p>
+            {#if result.tint}
+              <p><strong>{text.tintLeft(at, valueText("tint", result.tint, t))}</strong></p>
+            {/if}
           {:else if result.kind === "renamed"}
             <p>{text.renamedBody}</p>
           {:else if result.kind === "restored"}
@@ -183,7 +182,9 @@
             {const auto = $derived(
               result.props.includes("dr") && source && camera.unwritableIn(source, result.slot).includes("dr"),
             )}
-            {#if result.props.length > 0}<p>{text.mismatchBody(props(result.props))}</p>{/if}
+            {#if result.props.length > 0}
+              <p>{(result.during === "restored" ? text.leftBody : text.mismatchBody)(props(result.props))}</p>
+            {/if}
             {#if cannot.length > 0}<p>{text.mismatchOnCamera(props(cannot))}</p>{/if}
             {#if auto}<p>{text.unwritableValues(text.props.dr)}</p>{/if}
             {#if result.props.length === 0}
@@ -380,7 +381,7 @@
                   </p>
                   {#if camera.isUnfinished(item.number)}<p class="hint bad">{text.decideFirst(c(item.number))}</p>{/if}
                   {#if lost.length > 0}<p class="hint bad">{lockedText(item.number, lost)}</p>{/if}
-                  {#if tintDiffers(item)}
+                  {#if camera.differsInTint(item.number, recipes.settings)}
                     <p class="hint">{text.tintNotSent(valueText("tint", recipes.settings, t))}</p>
                   {/if}
                   {#if item.settings.priority !== "off" && recipes.settings.priority === "off"}
@@ -420,11 +421,13 @@
         {#if phase === "developing"}
           <p role="status">{text.developStages[camera.stage ?? "sending"]}</p>
         {:else}
-          <p>{isXt5Raf ? text.developHint : text.developNeedsRaf}</p>
+          <p>{camera.simulated ? text.developNeedsCamera : isXt5Raf ? text.developHint : text.developNeedsRaf}</p>
           {#if camera.developed && ui.pair?.left === "byCamera" && camera.developed.skipped.length > 0}
             <p class="hint">{text.developSkipped(props(camera.developed.skipped))}</p>
           {/if}
-          <button class="plain" disabled={!isXt5Raf || camera.busy} onclick={develop}>{text.develop}</button>
+          <button class="plain" disabled={camera.simulated || !isXt5Raf || camera.busy} onclick={develop}>
+            {text.develop}
+          </button>
         {/if}
       </div>
     {/if}

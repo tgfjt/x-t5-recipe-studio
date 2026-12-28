@@ -3,6 +3,16 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite-plus";
 import { voidPlugin } from "void";
 
+/** IBM Plex Sans JP は、行の中で文字が上に寄る。漢字の中央が行の中央に来るように、上下の余白を配り直す */
+const centeredFont = {
+  name: "centered-font",
+  enforce: "pre" as const,
+  transform: (code: string, id: string) =>
+    id.includes("/@fontsource/ibm-plex-sans-jp/")
+      ? code.replaceAll("font-style: normal;", "font-style: normal; ascent-override: 112%; descent-override: 38%;")
+      : null,
+};
+
 export default defineConfig({
   lint: {
     options: { typeAware: true, typeCheck: true },
@@ -45,5 +55,5 @@ export default defineConfig({
   worker: { format: "es" },
   // LibRaw は自分の Worker を import.meta.url から探すので、事前のまとめに入れない
   optimizeDeps: { exclude: ["libraw-wasm-nothread"] },
-  plugins: [voidPlugin(), svelte()],
+  plugins: [centeredFont, voidPlugin(), svelte()],
 });

@@ -137,12 +137,18 @@ class Ui {
     if (!this.compare) {
       return null;
     }
+    const left = photos.current.kind === "sample" ? DEFAULTS : "original";
+    return { left, leftLabel: this.originalLabel, rightLabel: this.recipeName };
+  });
+
+  /** 比べる相手の、元の写真の呼び名 */
+  readonly originalLabel: string = $derived.by(() => {
+    const { t } = i18n;
     const { kind, shot } = photos.current;
     if (kind === "sample") {
-      return { left: DEFAULTS, leftLabel: t.photo.originalSample, rightLabel: this.recipeName };
+      return t.photo.originalSample;
     }
-    const leftLabel = (kind === "raf" ? t.photo.originalRaf : t.photo.originalFile)(shot && t.sims[shot]);
-    return { left: "original", leftLabel, rightLabel: this.recipeName };
+    return (kind === "raf" ? t.photo.originalRaf : t.photo.originalFile)(shot && t.sims[shot]);
   });
 
   show(view: View): void {
@@ -276,6 +282,9 @@ class Ui {
     const reason = camera.backups.find(({ id }) => id === backupId)?.reason;
     if (cause === "other") {
       return pendingTitles.other(`C${slot}`, reason ? `C${reason.slot}` : null);
+    }
+    if (cause && kind === "restored") {
+      return i18n.t.camera.mismatchRestored(`C${slot}`);
     }
     return (cause ? pendingTitles[cause] : interrupted[kind ?? reason?.kind ?? "written"])(`C${slot}`);
   }

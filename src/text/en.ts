@@ -218,6 +218,7 @@ export const en: Text = {
       "bad-value": (recipe, key) => `${key} in “${recipe}” has a value the X-\u2060T5 does not offer.`,
     },
     storageFailed: "The browser could not save this. Check your free disk space.",
+    removeFailed: "The recipe could not be deleted. Reload the page and try again.",
     storageBlocked:
       "Browser storage is unavailable, so changes disappear when you close this page. Export any recipe you want to keep.",
   },
@@ -276,6 +277,7 @@ export const en: Text = {
       `D Range Priority is on in ${slot}, which hides its Dynamic Range from this app. If you write a recipe and later restore ${slot}, Dynamic Range alone keeps the recipe’s value.`,
     tintNotSent: (value) =>
       `Monochromatic Color is not written, because it has not been confirmed to work on the X-\u2060T5. After writing, set ${value} on the camera.`,
+    tintLeft: (slot, value) => `Monochromatic Color was not written. Set it to ${value} in ${slot} on the camera.`,
     customWb: "Custom white balance uses whatever is registered on your X-\u2060T5.",
     firstTitle: "A write test is required the first time",
     firstBody: (slot) =>
@@ -313,6 +315,8 @@ export const en: Text = {
     untouched: (slot) => `Writing to ${slot} had not started. The camera’s settings have not changed.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `${slot} does not match what was written`,
+    mismatchRestored: (slot) => `Some settings of ${slot} were not restored`,
+    leftBody: (names) => `Not restored: ${names}`,
     mismatchOthers: (slot, others) => `Writing to ${slot} also changed ${others}`,
     matched: (slot) => `${slot} matches what was written.`,
     mismatchBody: (names) => `Different: ${names}`,
@@ -384,6 +388,8 @@ export const en: Text = {
     developHint:
       "Sends the open RAF to the X-\u2060T5, lets the camera develop it, and shows the result next to the approximate preview.",
     developNeedsRaf: "Open a RAF taken with an X-\u2060T5 to use this.",
+    developNeedsCamera: "Not available with the simulated camera. Connect the X-\u2060T5 to use this.",
+    developUnreadable: "The image developed by the camera could not be shown. Choose Develop in camera again.",
     developStages: {
       sending: "Sending the RAF to the camera",
       developing: "The camera is developing",

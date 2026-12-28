@@ -17,7 +17,7 @@ import { CameraSimulator } from "../camera/simulator.ts";
 import { CameraError, FUJIFILM, openTransport } from "../camera/usb.ts";
 import type { CameraProblem } from "../camera/usb.ts";
 import { PRESETS } from "../recipe/presets.ts";
-import { DEFAULTS } from "../recipe/settings.ts";
+import { DEFAULTS, isInactive } from "../recipe/settings.ts";
 import type { Settings } from "../recipe/settings.ts";
 import { en } from "../text/en.ts";
 import { TEXTS, i18n } from "../text/i18n.svelte.ts";
@@ -33,11 +33,12 @@ export type Phase = "idle" | "choosing" | "connecting" | "reading" | "ready" | "
 
 export type Result =
   | { kind: "checked" | "renamed"; slot: number; backupId: string }
-  | { kind: "written"; slot: number; backupId: string; recipe: string }
+  /** tint は、レシピにあってカメラの登録と違うモノクロームカラー。書かないので、カメラで設定してもらう */
+  | { kind: "written"; slot: number; backupId: string; recipe: string; tint: Settings | null }
   /** undone は、直前の書きこみの前に戻したとき。name は名前の変更だけを戻した。null は、選んだバックアップの内容に変えた */
   | { kind: "restored"; slot: number; backupId: string; undone: "all" | "name" | null }
   /** others は、書いていないのに変わっていた登録 */
-  | { kind: "mismatch"; slot: number; backupId: string; props: Array<SlotProp>; others: Array<number> }
+  | { kind: "mismatch"; slot: number; backupId: string; during: Purpose; props: Array<SlotProp>; others: Array<number> }
   | {
       kind: "interrupted";
       slot: number;
@@ -212,14 +213,14 @@ class CameraStore {
   }
 
   /**
-   * 書く前の内容を保存し、「変更前の設定」にあたるバックアップの id を返す。
+   * 書く前の内容を保存する。taken はそのバックアップ、backupId は「変更前の設定」にあたるバックアップの id。
    * 前の書きこみが途中で止まっていればそのときの内容、変更を元に戻している間は goal が「変更前の設定」になる
    */
   async #keep(
     backup: Backup,
     { slot, kind, name }: Omit<BackupReason, "half">,
     goal: StoredBackup | undefined,
-  ): Promise<string> {
+  ): Promise<{ taken: string; backupId: string }> {
     const earlier = this.pending.find((item) => item.slot === slot);
     const reason: BackupReason = { kind, slot, name, half: earlier !== undefined };
     const stored: StoredBackup = { ...backup, id: crypto.randomUUID(), reason };
@@ -227,7 +228,7 @@ class CameraStore {
       const pending: PendingWrite = earlier ?? { id: `C${slot}`, slot, backupId: goal?.id ?? stored.id, kind };
       this.#rehearsed = [stored, ...this.#rehearsed];
       this.#rehearsedUnfinished = [...this.#rehearsedUnfinished.filter((item) => item !== earlier), pending];
-      return pending.backupId;
+      return { taken: stored.id, backupId: pending.backupId };
     }
     // 空き容量が減ったときに、ブラウザがバックアップを消さないように頼む。断られても、書きこみは続ける
     void navigator.storage?.persist?.().catch(() => undefined);
@@ -235,18 +236,26 @@ class CameraStore {
     const { backup: kept, pending } = await db.begin(stored, slot, goal);
     this.#kept = [kept, ...this.#kept];
     this.#unfinished = [...this.#unfinished.filter((item) => item.slot !== slot), pending];
-    return pending.backupId;
+    return { taken: stored.id, backupId: pending.backupId };
   }
 
   /** 照合で違いが出た登録を覚える。ページを開き直しても、つなぎ直しても、元に戻せる */
-  async #markMismatch(slot: number, backupId: string, isWrong: boolean, others: ReadonlyArray<number>): Promise<void> {
+  async #markMismatch(
+    slot: number,
+    backupId: string,
+    purpose: Purpose,
+    isWrong: boolean,
+    others: { slots: ReadonlyArray<number>; taken: string },
+  ): Promise<void> {
     const list = this.pending;
-    const marks: Array<PendingWrite> = others.flatMap((number) =>
-      list.some((item) => item.slot === number) ? [] : [{ id: `C${number}`, slot: number, backupId, cause: "other" }],
+    const marks: Array<PendingWrite> = others.slots.flatMap((number) =>
+      list.some((item) => item.slot === number)
+        ? []
+        : [{ id: `C${number}`, slot: number, backupId: others.taken, cause: "other" }],
     );
     const own = list.find((item) => item.slot === slot);
     if (own && isWrong) {
-      marks.push({ ...own, cause: "mismatch" });
+      marks.push({ ...own, cause: "mismatch", kind: purpose });
     } else if (own && own.backupId === backupId) {
       await this.#settle(slot);
     }
@@ -275,9 +284,15 @@ class CameraStore {
     purpose: Purpose,
     {
       recipe = "",
+      tint = null,
       undone = null,
       goal,
-    }: { recipe?: string; undone?: "all" | "name" | null; goal?: StoredBackup | undefined } = {},
+    }: {
+      recipe?: string;
+      tint?: Settings | null;
+      undone?: "all" | "name" | null;
+      goal?: StoredBackup | undefined;
+    } = {},
   ): Promise<void> {
     const camera = this.#camera;
     if (!camera || this.phase !== "ready") {
@@ -297,6 +312,7 @@ class CameraStore {
     this.progress = { done: 0, total: 15 };
     const wasPending = this.pending.some((item) => item.slot === slot);
     let backupId = "";
+    let taken = "";
     let isUnsaved = false;
     try {
       const outcome = await camera.write(target, {
@@ -304,7 +320,7 @@ class CameraStore {
         recovering: purpose === "restored" && wasPending,
         save: async (backup) => {
           try {
-            backupId = await this.#keep(backup, { slot, kind: purpose, name }, goal);
+            ({ taken, backupId } = await this.#keep(backup, { slot, kind: purpose, name }, goal));
           } catch (error) {
             isUnsaved = true;
             throw error;
@@ -317,7 +333,7 @@ class CameraStore {
       if (outcome.ok) {
         const done = { slot, backupId };
         if (purpose === "written") {
-          this.result = { kind: purpose, ...done, recipe };
+          this.result = { kind: purpose, ...done, recipe, tint };
         } else if (purpose === "restored") {
           this.result = { kind: purpose, ...done, undone };
         } else {
@@ -338,8 +354,8 @@ class CameraStore {
         const { differences } = outcome;
         const props = differences.filter((item) => item.slot === slot).map(({ prop }) => prop);
         const others = [...new Set(differences.map((item) => item.slot))].filter((number) => number !== slot);
-        this.result = { kind: "mismatch", slot, backupId, props, others };
-        await this.#markMismatch(slot, backupId, props.length > 0, others);
+        this.result = { kind: "mismatch", slot, backupId, during: purpose, props, others };
+        await this.#markMismatch(slot, backupId, purpose, props.length > 0, { slots: others, taken });
       }
     } catch (error) {
       if (error instanceof InterruptedWrite) {
@@ -409,7 +425,10 @@ class CameraStore {
     if (!this.isChecked || this.isUnfinished(number) || (settings.dr === "auto" && settings.priority === "off")) {
       return;
     }
-    await this.#write({ number, name, values: encodeSettings(settings) }, "written", { recipe });
+    await this.#write({ number, name, values: encodeSettings(settings) }, "written", {
+      recipe,
+      tint: this.differsInTint(number, settings) ? settings : null,
+    });
   }
 
   async rename(slot: Slot, name: string): Promise<void> {
@@ -446,6 +465,16 @@ class CameraStore {
   /** 書くと元に戻せなくなる、今の登録の内容。設定を渡さなければ、登録テストで同じ内容を書く場合 */
   lostBy(slot: Slot, settings?: Settings): Array<SlotProp> {
     return lostBy(settings ? encodeSettings(settings) : slot.values, slot);
+  }
+
+  /** レシピのモノクロームカラーが、登録に入っている値と違う */
+  differsInTint(number: number, settings: Settings): boolean {
+    const now = this.slots.find((slot) => slot.number === number)?.settings;
+    if (!now || isInactive(settings, "monoWarm")) {
+      return false;
+    }
+    const { monoWarm, monoMagenta } = isInactive(now, "monoWarm") ? DEFAULTS : now;
+    return settings.monoWarm !== monoWarm || settings.monoMagenta !== monoMagenta;
   }
 
   /** このバックアップの登録のうち、カメラに書けない値。レシピの登録と同じ条件で止める */
@@ -582,11 +611,13 @@ class CameraStore {
 
   async develop(photo: PhotoEntry, settings: Settings, recipe: string): Promise<void> {
     const camera = this.#camera;
-    if (!camera || this.phase !== "ready") {
+    // 模擬カメラは写真を現像できない
+    if (!camera || this.simulated || this.phase !== "ready") {
       return;
     }
     this.phase = "developing";
     this.problem = null;
+    this.result = null;
     const raf = await photos.rafOf(photo).catch(() => null);
     if (!raf) {
       this.phase = "ready";
@@ -595,9 +626,13 @@ class CameraStore {
     }
     try {
       const { jpeg, skipped } = await developInCamera(camera, raf, settings, (stage) => (this.stage = stage));
-      const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
-      this.developed = { photo: photo.id, recipe, settings, image, skipped };
+      const image = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })).catch(() => null);
       this.phase = "ready";
+      if (!image) {
+        notices.show(i18n.t.camera.developUnreadable, { kind: "problem" });
+        return;
+      }
+      this.developed = { photo: photo.id, recipe, settings, image, skipped };
     } catch (error) {
       const problem = error instanceof CameraError ? error.problem : "protocol";
       if (problem === "refused" || problem === "forbidden") {

@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { CameraSimulator, sampleSlots } from "../src/camera/simulator.ts";
 import type { SimulatorOptions } from "../src/camera/simulator.ts";
 import type { Slot } from "../src/camera/properties.ts";
@@ -7,6 +7,7 @@ import { DEFAULTS } from "../src/recipe/settings.ts";
 import type { Settings } from "../src/recipe/settings.ts";
 import { camera } from "../src/store/camera.svelte.ts";
 import { db } from "../src/store/db.ts";
+import { hurry } from "./hurry.ts";
 
 const { locks } = navigator;
 
@@ -31,14 +32,7 @@ function dice(seed: number) {
 const NUMBERS = [2, 3] as const;
 const SIMS = ["provia", "velvia", "astia", "classic-neg", "acros"] as const;
 
-// カメラの処理を待つ時間を縮める
-const later = globalThis.setTimeout;
-beforeAll(() => {
-  vi.stubGlobal("setTimeout", (run: () => void, ms = 0) => later(run, ms / 40));
-});
-afterAll(() => {
-  vi.stubGlobal("setTimeout", later);
-});
+hurry();
 
 /** Dレンジ優先が有効な間、ダイナミックレンジは読めない。それ以外を比べる */
 const seen = (slots: ReadonlyArray<Slot>, number: number) => {

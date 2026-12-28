@@ -8,6 +8,9 @@ import { CameraSimulator, sampleSlots } from "../src/camera/simulator.ts";
 import type { SimulatorOptions } from "../src/camera/simulator.ts";
 import { camera, suggestCameraName } from "../src/store/camera.svelte.ts";
 import { parseRecipeFile, writeRecipeFile } from "../src/recipe/recipe.ts";
+import { hurry } from "./hurry.ts";
+
+hurry();
 
 const { locks } = navigator;
 
@@ -534,6 +537,27 @@ describe("カメラへの転送", () => {
       await camera.disconnect();
     },
   );
+
+  it("元に戻す途中でほかの枠が変わったら、その枠は変わる直前の内容に戻せる", { timeout: 20_000 }, async () => {
+    const first = plug({ firmware: "4.32", unplugAfterWrites: 4 });
+    await camera.connect(false);
+    await camera.put(2, "HALF", half, "テスト");
+    const second = plug({ firmware: "4.32", slots: first.slots });
+    await camera.connect(false);
+    await camera.put(3, "NEWER", { ...DEFAULTS, color: 2 }, "テスト");
+    expect(camera.result?.kind).toBe("written");
+    const newer = structuredClone(second.slots[2]);
+    await camera.disconnect();
+    plug({ firmware: "4.32", slots: second.slots, spill: { slot: 3, prop: "color", word: 0 } });
+    await camera.connect(false);
+    await camera.restore(2, camera.pending.find(({ slot }) => slot === 2)?.backupId ?? "");
+    expect(camera.result).toMatchObject({ kind: "mismatch", during: "restored", others: [3] });
+    const third = plug({ firmware: "4.32", slots: second.slots });
+    await camera.connect(false);
+    await camera.restore(3, camera.pending.find(({ slot }) => slot === 3)?.backupId ?? "");
+    expect(third.slots[2]).toEqual(newer);
+    await camera.disconnect();
+  });
 
   it("登録名を元に戻すときは、名前だけを書く", { timeout: 20_000 }, async () => {
     const device = plug({ firmware: "4.32" });

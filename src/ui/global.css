@@ -1,7 +1,3 @@
-@import "@fontsource/ibm-plex-sans-jp/400.css";
-@import "@fontsource/ibm-plex-sans-jp/500.css";
-@import "@fontsource/ibm-plex-sans-jp/600.css";
-
 /* 色があるのは写真だけ。画面は無彩色で、選んでいるものと主な実行を黒で示す */
 :root {
   --back: #f4f4f4;

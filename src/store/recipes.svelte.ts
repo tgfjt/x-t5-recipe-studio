@@ -159,7 +159,14 @@ class Recipes {
     const drafts = this.#shared.read();
     if (drafts) {
       this.#kept = drafts
-        .map((draft) => readDraft(draft as Draft))
+        .flatMap((draft) => {
+          try {
+            return [readDraft(draft as Draft)];
+          } catch {
+            // 読めない編集が 1 件あっても、ほかの編集は残す
+            return [];
+          }
+        })
         .filter(({ source }) => source !== this.draft.source);
     }
   }
@@ -547,7 +554,7 @@ class Recipes {
         await Promise.all([...ids].map(async (id) => db.remove("recipes", id)));
       }
     } catch {
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+      notices.show(i18n.t.library.removeFailed, { kind: "problem" });
       return;
     }
     const { source } = this;
@@ -568,7 +575,7 @@ class Recipes {
         plain = (await db.take("recipes", recipe.id)) ?? plain;
       }
     } catch {
-      notices.show(i18n.t.library.storageFailed, { kind: "problem" });
+      notices.show(i18n.t.library.removeFailed, { kind: "problem" });
       return;
     }
     const at = this.all.findIndex(({ id }) => id === recipe.id);

@@ -33,7 +33,8 @@
           <span class="photo frame">
             <Thumb entry={photos.current} {settings} />
           </span>
-          <span class="name">{name}<span class="mark">{mark}</span></span>
+          <span class="name">{name}<span class="visually-hidden">{mark}</span></span>
+          {#if mark}<span class="mark" aria-hidden="true">{mark.replace(/[（）()]/g, "").trim()}</span>{/if}
         </button>
       </li>
     {/each}
@@ -55,14 +56,17 @@
   }
   li {
     flex: none;
-    width: calc(72px * var(--ratio));
+    width: max(96px, 72px * var(--ratio));
   }
   button {
+    position: relative;
     display: block;
     width: 100%;
   }
   .photo {
     display: block;
+    /* 縦の写真でも、名前の幅は縮めない */
+    width: calc(72px * var(--ratio));
     height: 72px;
   }
   button:hover .photo {
@@ -88,8 +92,22 @@
     line-clamp: 2;
     -webkit-line-clamp: 2;
   }
+  /* 長い名前でも切れないように、写真に重ねる */
   .mark {
+    display: block;
+    position: absolute;
+    top: 54px;
+    left: 3px;
+    padding: 0 4px;
+    color: #fff;
+    font-size: 10px;
+    line-height: 15px;
     white-space: nowrap;
+    background: rgb(0 0 0 / 72%);
+    border-radius: 3px;
+  }
+  .mark::first-letter {
+    text-transform: uppercase;
   }
   button[aria-current="true"] .name {
     color: var(--ink);
