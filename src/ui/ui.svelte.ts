@@ -34,6 +34,8 @@ export interface Choices {
 
 export interface Pair {
   left: Settings | Finished;
+  /** なければ、編集中のレシピ */
+  right?: Settings;
   leftLabel: string;
   rightLabel: string;
 }
@@ -130,13 +132,23 @@ class Ui {
     }
     const { t } = i18n;
     if (this.panel === "camera") {
-      const { developed, slot } = camera;
+      const { developed, slot, opened } = camera;
       // 別のレシピに変えたら、違うレシピどうしを並べないように、この比較は終える
       if (developed?.photo === photos.current.id && sameSettings(developed.settings, recipes.settings)) {
         return {
           left: "byCamera",
           leftLabel: t.photo.byCamera(developed.recipe),
           rightLabel: t.photo.approximate,
+        };
+      }
+      // 戻す前に、今の設定がどう変わるかを見せる
+      if (opened) {
+        const now = camera.slots.find(({ number }) => number === opened.number);
+        return {
+          left: now ? now.settings : recipes.settings,
+          leftLabel: now ? t.camera.now(`C${opened.number}`) : this.recipeName,
+          right: opened.settings,
+          rightLabel: t.camera.saved(`C${opened.number}`),
         };
       }
       if (slot) {

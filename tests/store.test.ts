@@ -4,6 +4,7 @@ import { db } from "../src/store/db.ts";
 import { notices } from "../src/store/notice.svelte.ts";
 import { recipes } from "../src/store/recipes.svelte.ts";
 import { DEFAULTS } from "../src/recipe/settings.ts";
+import { Camera } from "../src/camera/camera.ts";
 import { CameraSimulator, sampleSlots } from "../src/camera/simulator.ts";
 import { writeBackupFile } from "../src/camera/backup.ts";
 import type { SimulatorOptions } from "../src/camera/simulator.ts";
@@ -764,6 +765,30 @@ describe("カメラへの転送", () => {
     expect(camera.problem ?? camera.result?.kind).toBe("protocol");
     expect(device.writes).toEqual([]);
     expect(await db.all("pending")).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("書く前の返事を読み取れなければ、接続を切って知らせる", { timeout: 20_000 }, async () => {
+    const options: SimulatorOptions = { firmware: "4.32" };
+    const device = plug(options);
+    await camera.connect(false);
+    options.garbleAfterWrites = 0;
+    await camera.put(2, "TEST", DEFAULTS, "テスト");
+    expect(camera.problem).toBe("protocol");
+    expect(camera.untouched).toBe(2);
+    expect(camera.phase).toBe("idle");
+    expect(device.writes).toEqual([]);
+    await camera.disconnect();
+  });
+
+  it("登録名を読み取れなくても、黙って終わらない", { timeout: 20_000 }, async () => {
+    const device = plug({ firmware: "4.32" });
+    await camera.connect(false);
+    vi.spyOn(Camera.prototype, "write").mockRejectedValueOnce(new RangeError("PTP: malformed string"));
+    await camera.put(2, "TEST", DEFAULTS, "テスト");
+    expect(camera.problem).toBe("protocol");
+    expect(camera.untouched).toBe(2);
+    expect(device.writes).toEqual([]);
     await camera.disconnect();
   });
 

@@ -88,6 +88,13 @@ class CameraStore {
   );
   selected: number | null = $state(null);
   readonly slot: SlotView | null = $derived(this.slots.find(({ number }) => number === this.selected) ?? null);
+  /** 一覧の中で開いているバックアップと、その中で選んだ登録の番号 */
+  #open: { id: string; slot: number } | null = $state(null);
+  readonly opened: (SlotView & { id: string }) | null = $derived.by(() => {
+    const open = this.#open;
+    const saved = this.backups.find(({ id }) => id === open?.id)?.slots.find(({ number }) => number === open?.slot);
+    return open && saved ? { id: open.id, ...saved, ...decodeSettings(saved.values, DEFAULTS) } : null;
+  });
   problem: CameraProblem | null = $state(null);
   result: Result | null = $state(null);
   /** 進行中の書きこみ。recipe は、画面に出すレシピの名前 */
@@ -159,6 +166,19 @@ class CameraStore {
     if (!this.busy) {
       await this.#recall();
     }
+  }
+
+  /** 登録先の選択とバックアップは、どちらか 1 つだけを開く。写真で比べる相手を 1 つにする */
+  openBackup(backup: StoredBackup | null, slot = backup?.reason?.slot ?? 1): void {
+    this.#open = backup && { id: backup.id, slot };
+    this.selected = null;
+    this.developed = null;
+  }
+
+  select(number: number | null): void {
+    this.#open = null;
+    this.selected = number;
+    this.developed = null;
   }
 
   #drop(problem: CameraProblem | null): void {
@@ -357,7 +377,7 @@ class CameraStore {
         }
         if (purpose !== "checked") {
           // 登録先の選択を閉じ、終わったことが分かるようにする
-          this.selected = null;
+          this.select(null);
         }
         // 書きかけの登録は、確かめたり名前を変えたりしても書きかけのまま
         if (!wasPending || purpose === "written" || purpose === "restored") {
@@ -399,12 +419,15 @@ class CameraStore {
       } else if (error instanceof CannotRestore) {
         this.result = { kind: "locked", slot, props: error.props };
         this.phase = "ready";
-      } else if (error instanceof CameraError && error.problem !== "refused") {
-        this.#drop(error.problem);
-        this.untouched = slot;
       } else {
-        this.phase = "ready";
-        this.problem = error instanceof CameraError ? error.problem : null;
+        // 読み取れない返事は、CameraError にならないことがある。黙って終わらせない
+        const problem = error instanceof CameraError ? error.problem : "protocol";
+        if (problem === "refused") {
+          this.phase = "ready";
+          this.problem = problem;
+        } else {
+          this.#drop(problem);
+        }
         this.untouched = slot;
       }
     } finally {

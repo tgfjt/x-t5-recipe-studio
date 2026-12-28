@@ -292,8 +292,8 @@ export const ja = {
     steps: [
       "X-\u2060T5の電源を入れ、「ネットワーク/USB設定」→「接続モード」で「USB RAW現像/設定保存読込」を選びます。",
       "X-\u2060T5をUSBケーブルでパソコンに接続します。",
-      "下のボタンを押し、表示された一覧からX-\u2060T5を選びます。",
     ],
+    chooseStep: (button: string) => `「${button}」を押し、表示された一覧からX-\u2060T5を選びます。`,
     connect: "X-\u2060T5を選択",
     simulate: "練習用カメラで試す",
     simulated: "練習用カメラ",
@@ -311,6 +311,7 @@ export const ja = {
     slots: "カスタム登録 C1〜C7",
     noName: "名前なし",
     now: (slot: string) => `今の${slot}`,
+    saved: (slot: string) => `バックアップの${slot}`,
     nameLabel: "カメラでの登録名",
     nameHint: "半角の英数字と記号で25文字まで",
     nameBad: (characters: string) => `使えない文字が含まれています: ${characters}`,
@@ -413,7 +414,7 @@ export const ja = {
     refusedAgain: (slot: string) =>
       `カメラのドライブモードが1コマ撮影ではない場合は、1コマ撮影に変更してから、もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻せない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,
     takePrevious: "変更前の設定をレシピとして保存",
-    restoreNow: "下のボタンで元に戻せます。",
+    restoreNow: (button: string) => `「${button}」を押すと、元に戻せます。`,
     restoreLater: "X-\u2060T5を接続すると元に戻せます。",
     pendingLater: (when: string) => `X-\u2060T5を接続すると、${when}のバックアップに戻せます。`,
     pendingLost: (slot: string) =>
@@ -446,7 +447,7 @@ export const ja = {
     },
     half: (slot: string) => `${slot}の変更に失敗した直後の設定です`,
     fromFile: "ファイルから読み込み",
-    noBackups: "カメラに登録する前に、自動で保存されます。",
+    noBackups: "カメラに書き込む前に、C1〜C7の設定が自動でバックアップされます。",
     downloadBackup: "ファイルに書き出す",
     removeBackup: "削除",
     backupRemoved: "バックアップを1つ削除しました",

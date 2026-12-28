@@ -140,4 +140,13 @@
   input {
     bottom: 0;
   }
+  @media (forced-colors: active) {
+    .area {
+      --track: CanvasText;
+      --ink: CanvasText;
+      --back: Canvas;
+      --line: CanvasText;
+      forced-color-adjust: none;
+    }
+  }
 </style>

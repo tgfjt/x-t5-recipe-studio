@@ -1080,12 +1080,15 @@ const steps = {
     await page.getByRole("button", { name: "C3に登録" }).click();
     await page.locator(".status").waitFor();
     await page.screenshot({ path: `${SHOTS}/camera-writing.png` });
+    const closes = () => page.evaluate(() => dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    ok(!(await closes()), "登録中に、確認なしでページを閉じられる");
     // ほかの画面へ移っても、登録中だと分かる
     await page.keyboard.press("1");
     await page.locator(".banner", { hasText: /C3に「夕方の暖かい光」を登録中です。(?!\s*USB)/ }).waitFor();
     await page.screenshot({ path: `${SHOTS}/status-writing.png` });
     await page.getByRole("button", { name: "詳細を表示" }).click();
     await page.getByText("C3に「夕方の暖かい光」を登録しました").waitFor({ timeout: 20_000 });
+    ok(await closes(), "登録が終わっても、閉じる前に確認が出る");
     await page.screenshot({ path: `${SHOTS}/camera-written.png` });
     ok((await page.locator(".slots .name").nth(2).innerText()) === "WEST SUN", "登録名が変わらない");
     await page.getByRole("button", { name: "C3を変更前の設定に戻す" }).click();
@@ -1143,7 +1146,22 @@ const steps = {
     const saves = page.locator(".backups li", { hasText: "登録する前" }).last();
     await saves.locator(".which").click();
     await saves.getByRole("combobox", { name: "戻す登録先" }).selectOption("2");
+    // 戻す前に、今の設定とバックアップの設定を、写真で比べられる
+    await page.locator(".side", { hasText: "今のC2" }).waitFor();
+    await page.locator(".side", { hasText: "バックアップのC2" }).waitFor();
+    await pause(page, 700);
+    await page.screenshot({ path: `${SHOTS}/camera-backup-pair.png` });
     await saves.getByRole("button", { name: "C2をこの設定に戻す" }).click();
+    // 一覧の下のほうで押しても、書き込み中の案内が見える
+    await page.locator(".panel .status:focus", { hasText: "C2の設定を戻しています" }).waitFor();
+    ok(
+      await page.locator(".panel .status h3").evaluate((item) => {
+        const { left, top, height } = item.getBoundingClientRect();
+        return item.contains(document.elementFromPoint(left + 20, top + height / 2));
+      }),
+      "書き込み中の案内が見えない",
+    );
+    await page.screenshot({ path: `${SHOTS}/camera-restoring.png` });
     const restored = page.locator(".message h3", { hasText: "C2をバックアップの設定に戻しました" });
     await restored.waitFor({ timeout: 20_000 });
     await pause(page, 700);

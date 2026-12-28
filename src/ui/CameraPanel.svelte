@@ -53,13 +53,11 @@
   const isXt5Raf = $derived(photos.current.kind === "raf" && photos.current.model === SUPPORTED_MODEL);
 
   function select(item: SlotView): void {
-    camera.developed = null;
-    camera.selected = camera.selected === item.number ? null : item.number;
+    camera.select(camera.selected === item.number ? null : item.number);
     void tick().then(() => panel.querySelector(".slots .open")?.scrollIntoView({ block: "nearest" }));
   }
   function develop(): void {
-    camera.selected = null;
-    camera.developed = null;
+    camera.select(null);
     void camera.develop(photos.current, recipes.settings, ui.recipeName);
   }
   async function removeBackup(backup: StoredBackup): Promise<void> {
@@ -67,6 +65,13 @@
     await tick();
     panel.querySelector<HTMLElement>(".backups h3 button")?.focus();
   }
+  const connectText = $derived(
+    problem === "cancelled" || problem === "not-fujifilm"
+      ? text.chooseAgain
+      : problem || result
+        ? text.reconnect
+        : text.connect,
+  );
   const stepText = $derived(
     progress.done < SLOT_COUNT ? text.backingUp : progress.done <= SLOT_COUNT ? text.sending : text.verifying,
   );
@@ -78,7 +83,8 @@
     void camera.isChecked;
     if (camera.busy) {
       void tick().then(() => {
-        if (document.activeElement === document.body) {
+        // 押せなくなったボタンにも、しばらくフォーカスが残る
+        if (document.activeElement?.matches("body, :disabled")) {
           panel.querySelector<HTMLElement>(".status")?.focus();
         }
       });
@@ -91,15 +97,12 @@
       }
     });
   });
-  /** バックアップごとに選んだ、戻す登録先 */
-  const targets: Record<string, number> = $state({});
   let showBackups = $state(false);
-  /** 一覧の中で開いているバックアップ */
-  let openBackup: string | null = $state(null);
   let backupList: HTMLElement;
   /** 画面の下の端で開いても、中身が見えるようにする */
   async function toggleBackups(): Promise<void> {
     showBackups = !showBackups;
+    camera.openBackup(null);
     await tick();
     backupList.scrollIntoView({ block: showBackups ? "start" : "nearest" });
   }
@@ -227,7 +230,9 @@
               <p>{text.refusedAgain(at)}</p>
             {:else}
               <p>
-                {text.interruptedBody(at)}{i18n.lang === "ja" ? "" : " "}{info ? text.restoreNow : text.restoreLater}
+                {text.interruptedBody(at)}{i18n.lang === "ja" ? "" : " "}{info
+                  ? text.restoreNow(text.restore(at))
+                  : text.restoreLater}
               </p>
               {#if result.problem === "refused"}<p>{text.refusedAdvice}</p>{/if}
             {/if}
@@ -315,17 +320,14 @@
       {#if camera.available}
         <ol class="steps">
           {#each problem === "wrong-mode" ? text.steps.slice(1) : text.steps as step (step)}<li>{step}</li>{/each}
+          <li>{text.chooseStep(connectText)}</li>
         </ol>
         <p class="caution"><Icon name="warning" />{text.unverified}</p>
         {#if isWindows}
           <p class="caution"><Icon name="warning" />{text.onWindows}</p>
         {/if}
         <button class="primary" onclick={() => camera.connect(false)}>
-          {#if problem === "cancelled" || problem === "not-fujifilm"}
-            {text.chooseAgain}
-          {:else}
-            {problem || result ? text.reconnect : text.connect}
-          {/if}
+          {connectText}
         </button>
       {:else if !problem}
         <div class="message">
@@ -341,7 +343,7 @@
       {@render meter(progress.done, progress.total)}
     {:else if info?.supported}
       {#if phase === "writing"}
-        <div class="status" role="status" tabindex="-1">
+        <div class="status" role="status" tabindex="-1" {@attach show}>
           {#if camera.job}<h3>{text.writing[camera.job.kind](c(camera.job.slot), camera.job.recipe)}</h3>{/if}
           {#if !camera.simulated}<p>{text.keepCable}</p>{/if}
           <p class="quiet">{stepText}</p>
@@ -467,7 +469,7 @@
           class="plain"
           onclick={async () => {
             for (const file of await chooseFiles(".json,application/json")) await camera.loadBackup(file);
-            openBackup = camera.backups.find(({ reason }) => !reason)?.id ?? null;
+            camera.openBackup(camera.backups.find(({ reason }) => !reason) ?? null);
           }}
         >
           {text.loadBackup}
@@ -477,9 +479,9 @@
         {/if}
         <ul>
           {#each camera.backups as backup (backup.id)}
-            {const isOpen = $derived(openBackup === backup.id)}
+            {const isOpen = $derived(camera.opened?.id === backup.id)}
             <li>
-              <button class="which" aria-expanded={isOpen} onclick={() => (openBackup = isOpen ? null : backup.id)}>
+              <button class="which" aria-expanded={isOpen} onclick={() => camera.openBackup(isOpen ? null : backup)}>
                 <span>
                   <time id="taken-{backup.id}">{i18n.date(backup.takenAt)}</time>
                   {#if backup.reason}
@@ -492,27 +494,29 @@
                 </span>
                 <Icon name="right" />
               </button>
-              {#if isOpen}
+              {#if isOpen && camera.opened}
                 <button class="plain" onclick={() => camera.downloadBackup(backup)}>{text.downloadBackup}</button>
                 {#if !camera.isNeeded(backup)}
                   <button class="plain" disabled={camera.busy} onclick={() => removeBackup(backup)}>
                     {text.removeBackup}
                   </button>
                 {/if}
-                {const unwritable = $derived(
-                  camera.unwritableIn(backup, targets[backup.id] ?? backup.reason?.slot ?? 1),
-                )}
-                {const at = $derived(targets[backup.id] ?? backup.reason?.slot ?? 1)}
+                {const { number: at, settings } = $derived(camera.opened)}
+                {const unwritable = $derived(camera.unwritableIn(backup, at))}
                 <div class="back">
                   <select
                     aria-label={text.restoreSlot}
                     value={at}
-                    onchange={(event) => (targets[backup.id] = Number(event.currentTarget.value))}
+                    onchange={(event) => camera.openBackup(backup, Number(event.currentTarget.value))}
                   >
                     {#each backup.slots as { number, name: saved } (number)}
                       <option value={number}>{c(number)} {saved || text.noName}</option>
                     {/each}
                   </select>
+                  <div class="saved">
+                    <span class="small"><Thumb entry={photos.current} {settings} /></span>
+                    <span>{t.sims[settings.sim]}</span>
+                  </div>
                   <button
                     class="plain"
                     aria-describedby="taken-{backup.id}"
@@ -636,6 +640,7 @@
     margin-top: 8px;
   }
   .status {
+    scroll-margin-top: 72px;
     margin: 4px 0 8px;
   }
   p.status {
@@ -837,6 +842,13 @@
   .back select {
     width: 100%;
     height: 34px;
+  }
+  .saved {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    font-size: 12px;
   }
   .which span span {
     display: block;

@@ -225,7 +225,8 @@
       return;
     }
     if (pair) {
-      engine.pair(cell(pair.left, photos.current), paired ? engine.divider : 0.5);
+      const right = pair.right ? cell(pair.right, photos.current) : null;
+      engine.pair(cell(pair.left, photos.current), right, paired ? engine.divider : 0.5);
       dividerAt = Math.round(engine.divider * 100);
       paired = true;
     } else if (paired) {

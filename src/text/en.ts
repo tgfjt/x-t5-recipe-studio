@@ -235,8 +235,8 @@ export const en: Text = {
     steps: [
       "Turn on the X-\u2060T5, open NETWORK/USB SETTING → CONNECTION MODE and choose USB RAW CONV./BACKUP RESTORE.",
       "Connect the X-\u2060T5 to this computer with a USB cable.",
-      "Press the button below and choose X-\u2060T5 from the list.",
     ],
+    chooseStep: (button) => `Press “${button}”, then choose X-\u2060T5 from the list that appears.`,
     connect: "Choose X-\u2060T5",
     simulate: "Try the practice camera",
     simulated: "Practice camera",
@@ -254,6 +254,7 @@ export const en: Text = {
     slots: "Custom settings C1–C7",
     noName: "No name",
     now: (slot) => `${slot} now`,
+    saved: (slot) => `${slot} in the backup`,
     nameLabel: "Name on the camera",
     nameHint: "Up to 25 unaccented letters, digits and symbols",
     nameBad: (characters) => `These characters cannot be used: ${characters}`,
@@ -305,7 +306,8 @@ export const en: Text = {
     sending: "Writing the settings",
     verifying: "Reading back to verify",
     written: (slot, recipe) => `Wrote “${recipe}” to ${slot}`,
-    writtenBody: "The values were read back from the camera and match. The other six settings are unchanged.",
+    writtenBody:
+      "The values were read back from the camera and match. None of the other C1–C7 custom settings changed.",
     restoredBody: "The settings read back from the camera match the backup.",
     restoredExceptDr:
       "The settings read back from the camera match the backup. Dynamic Range cannot be read while D Range Priority is on, so it may differ from its original value. Check it on the camera.",
@@ -352,7 +354,7 @@ export const en: Text = {
     refusedAgain: (slot) =>
       `If the camera’s drive mode is not single frame, change it to single frame, then choose “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
     takePrevious: "Save the previous settings as a recipe",
-    restoreNow: "Use the button below to restore them.",
+    restoreNow: (button) => `Press “${button}” to restore them.`,
     restoreLater: "Connect the X-\u2060T5 to restore them.",
     pendingLater: (when) => `Connect the X-\u2060T5 to restore the backup from ${when}.`,
     pendingLost: (slot) =>
@@ -386,7 +388,7 @@ export const en: Text = {
     },
     half: (slot) => `${slot} right after a change that failed`,
     fromFile: "Opened from a file",
-    noBackups: "One is saved automatically before every write.",
+    noBackups: "The settings of C1–C7 are backed up automatically before every write to the camera.",
     downloadBackup: "Export to file",
     removeBackup: "Delete",
     backupRemoved: "Deleted one backup",
