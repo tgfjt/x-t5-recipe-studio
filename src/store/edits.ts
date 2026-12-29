@@ -4,10 +4,12 @@ import type { Draft } from "./recipes.svelte.ts";
 const PREFIX = "test-strip.edit.";
 
 export const isEditKey = (key: string | null): boolean => key === null || key.startsWith(PREFIX);
+export const editKeyOf = (source: string): string => PREFIX + source;
 
 /**
  * 保存していない編集を、レシピごとに 1 つずつブラウザに残す。
- * タブを 2 つ開いているときに、ほかのタブの編集を消さないよう、このタブが知っている内容だけを書きかえる
+ * タブを 2 つ開いているときに、ほかのタブの編集を消さないよう、このタブが知っている内容だけを書きかえる。
+ * 知らない内容が残っていないかは、書く前に unseen で確かめる
  */
 export class SharedEdits {
   readonly #known = new Map<string, string>();
@@ -30,10 +32,30 @@ export class SharedEdits {
     }
   }
 
+  /** このタブが最後に見た、保存の領域の内容 */
+  seen(source: string): string | null {
+    return this.#known.get(editKeyOf(source)) ?? null;
+  }
+
+  /** ほかのタブが書いて、このタブがまだ見ていない編集。なければ null。返したあとは、見たものとして扱う */
+  unseen(source: string): string | null {
+    const key = editKeyOf(source);
+    try {
+      const value = localStorage.getItem(key);
+      if (value === null || value === this.#known.get(key)) {
+        return null;
+      }
+      this.#known.set(key, value);
+      return value;
+    } catch {
+      return null;
+    }
+  }
+
   /** 残せなければ false */
   write(drafts: ReadonlyArray<Draft>): boolean {
     try {
-      const wanted = new Map(drafts.map((draft) => [PREFIX + draft.source, JSON.stringify(draft)]));
+      const wanted = new Map(drafts.map((draft) => [editKeyOf(draft.source), JSON.stringify(draft)]));
       for (const [key, value] of wanted) {
         if (this.#known.get(key) !== value) {
           localStorage.setItem(key, value);

@@ -7,7 +7,7 @@
   import type { StoredBackup } from "../store/db.ts";
   import { valueText } from "../recipe/values.ts";
   import { photos } from "../store/photos.svelte.ts";
-  import { notices } from "../store/notice.svelte.ts";
+  import { notices, undoAction } from "../store/notice.svelte.ts";
   import { recipes } from "../store/recipes.svelte.ts";
   import { i18n } from "../text/i18n.svelte.ts";
   import { SUPPORTED_MODEL } from "../camera/camera.ts";
@@ -151,7 +151,7 @@
     recipes.set({ ...recipes.settings, dr });
     notices.show(() => i18n.t.camera.drChanged(i18n.t.ranges[dr]), {
       untilEdit: true,
-      action: { label: () => i18n.t.recipe.undone, run: () => recipes.undo() },
+      action: undoAction(() => recipes.undo(), true),
     });
   }
   async function readBackups(): Promise<void> {
@@ -285,12 +285,12 @@
     {/if}
     {#if outcome && !testedHere}
       {#key result ?? problem}
-        <div class={["message", { done: outcome.isDone }]} role="alert" tabindex="-1">
+        <div class={["message", { done: outcome.isDone }]} role="alert" tabindex="-1" {@attach show}>
           {@render lines(outcome)}
           {#if canRestore}
             {#each restorable as item, i (item.slot)}
               <button
-                class={i === 0 && !outcome.isDone ? "primary" : "plain"}
+                class={i === 0 && camera.isUnfinished(item.slot) ? "primary" : "plain"}
                 disabled={camera.busy}
                 onclick={() => camera.restore(item.slot, item.backupId)}
               >
@@ -389,7 +389,6 @@
       {:else if !problem}
         <div class="message">
           <h3><Icon name="warning" />{text.problems["no-webusb"].title}</h3>
-          <p>{text.unchanged}</p>
           <p>{text.problems["no-webusb"].next}</p>
         </div>
       {/if}
@@ -675,6 +674,23 @@
   .dock:empty {
     display: none;
   }
+  /* 問題の知らせは長い。戻すボタンが枠に隠れないように、欄全体を 1 つのスクロールにする */
+  .panel:has(.dock > .message:not(.done)) {
+    display: block;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .panel:has(.dock > .message:not(.done)) > .dock,
+  .panel:has(.dock > .message:not(.done)) > .body {
+    max-height: none;
+    overflow: visible;
+  }
+  .panel:has(.dock > .message:not(.done)) > header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--paper);
+  }
   .body {
     grid-row: 4;
     padding: 4px 18px 20px;
@@ -706,6 +722,14 @@
   .message.done {
     background: var(--back);
     border-color: transparent;
+  }
+  .message:not(.done) {
+    scroll-margin-top: 54px;
+  }
+  /* 狭い枠では、文節で折り返すと行が短くなりすぎる */
+  :is(p, li) {
+    text-wrap: wrap;
+    word-break: normal;
   }
   .message h3 {
     position: relative;

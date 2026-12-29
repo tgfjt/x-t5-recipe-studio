@@ -107,10 +107,13 @@ export async function openFiles(files: ReadonlyArray<File>, from: "any" | "recip
       await run();
     }
   };
-  notices.show(() => lines.map((line) => line()), {
-    kind: failed.length > 0 ? "problem" : "done",
-    action: undo.length > 0 ? { label: () => i18n.t.recipe.undone, run: () => void undoAll() } : undefined,
-  });
+  const text = () => lines.map((line) => line());
+  const kind = failed.length > 0 ? "problem" : "done";
+  if (undo.length > 0) {
+    notices.removed(text, undoAll, { kind });
+  } else {
+    notices.show(text, { kind });
+  }
 }
 
 export async function importRecipes(): Promise<void> {

@@ -441,7 +441,7 @@ describe("書きこみの安全", () => {
       restoring: false,
       save: async () => void (device.slots[2].values.color = 30),
     });
-    await expect(failed).rejects.toMatchObject({ problem: "protocol" });
+    await expect(failed).rejects.toMatchObject({ problem: "changed" });
     expect(device.writes).toEqual([]);
   });
 

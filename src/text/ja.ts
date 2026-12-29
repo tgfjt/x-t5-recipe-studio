@@ -119,6 +119,10 @@ const problems: Record<CameraProblem, { title: string; next: string }> = {
     title: "カメラからの応答を読み取れませんでした",
     next: "カメラの電源を入れ直してから接続し直してください。",
   },
+  changed: {
+    title: "バックアップの間に、カメラの設定が変わりました",
+    next: "カメラを操作せずに接続し直して、もう一度試してください。",
+  },
   forbidden: {
     title: "カメラに登録できません",
     next: "レシピにX-\u2060T5での動作が未確認の設定が含まれています。別のレシピを登録してください。",
@@ -310,7 +314,8 @@ const failures = {
   },
   recordsUnreadable: {
     title: "バックアップの一覧を読み込めませんでした",
-    state: "保存されているバックアップがあっても、一覧に表示されません。カメラの設定は変わっていません。",
+    state:
+      "保存されているバックアップがあっても、一覧に表示されません。カメラへの書き込みが途中で止まっていても、この画面では分かりません。",
     next: "ページを再読み込みしてください。",
   },
   photosUnreadable: {
@@ -320,13 +325,13 @@ const failures = {
   },
   developUnreadable: {
     title: "カメラで現像した画像を表示できません",
-    state: "カメラの設定とレシピは変わっていません。",
+    state: "この操作では、カスタム登録に何も書き込まれていません。レシピも変わっていません。",
     next: "もう一度「カメラで現像」を押してください。",
   },
   developForbidden: {
     title: "カメラで現像できません",
     state:
-      "X-\u2060T5での動作が未確認の設定がRAFに含まれているため、現像は中止されました。カメラの設定は変わっていません。",
+      "X-\u2060T5での動作が未確認の設定がRAFに含まれているため、現像は中止されました。この操作では、カスタム登録に何も書き込まれていません。",
     next: "X-\u2060T5で撮影した別のRAFを試してください。",
   },
 } satisfies Record<string, Failure | ((...names: Array<string>) => Failure)>;
@@ -415,6 +420,9 @@ export const ja = {
       `元のレシピが別のタブで変更されていたため、「${name}」を新しいレシピとして保存しました`,
     savedAgain: (name: string) =>
       `元のレシピが別のタブで削除されていたため、「${name}」を新しいレシピとして保存しました`,
+    followed: "別のタブでの変更を反映しました",
+    parted: (recipe: string, name: string) =>
+      `「${recipe}」は別のタブでも変更されています。このタブの変更は、未保存のレシピ「${name}」として残されました。`,
     revert: "変更を破棄",
     reverted: "変更を破棄しました",
     duplicate: "複製",
@@ -441,6 +449,7 @@ export const ja = {
     undo: "取り消す",
     redo: "やり直す",
     undone: "取り消す",
+    takenBack: "取り消しました",
     builtIn: "付属",
     values: "レシピの設定",
     locked: "Dレンジ優先がOFFのときに設定できます",
@@ -498,7 +507,7 @@ export const ja = {
     disconnect: "接続を解除",
     firmware: (version: string) => `ファームウェア ${version}`,
     unsupported: (model: string) => `${model}には対応していません`,
-    unsupportedBody: "レシピを登録できるのはX-\u2060T5だけです。このカメラの設定は変わっていません。",
+    unsupportedBody: "レシピを登録できるのはX-\u2060T5だけです。このカメラには何も書き込まれません。",
     unsupportedNext: "接続を解除して、X-\u2060T5を選択してください。",
     slots: "カスタム登録 C1〜C7",
     noName: "名前なし",
@@ -517,7 +526,8 @@ export const ja = {
     taken: (name: string) => `「${name}」を新しいレシピとして保存しました`,
     unknownValues: (names: string) =>
       `カメラの${names}には、このアプリが対応していない値が設定されています。プレビューとレシピでは標準の値に置き換えられます。`,
-    drAuto: "ダイナミックレンジがAUTOのレシピは、カメラに登録できません。次のどれかに変更してください。",
+    drAuto:
+      "Dレンジ優先がOFFで、ダイナミックレンジがAUTOのレシピは、カメラに登録できません。ダイナミックレンジを次のどれかに変更してください。",
     drChanged: (value: string) => `レシピのダイナミックレンジを${value}に変更しました`,
     drTo: (value: string) => `ダイナミックレンジを${value}に変更`,
     tooOld: (sim: string) =>
@@ -539,7 +549,7 @@ export const ja = {
       "変更前のダイナミックレンジはAUTOです。このアプリではAUTOを書き込めないため、カメラでAUTOに設定してください。",
     notRestored: (slot: string) => `${slot}をバックアップの設定に戻せません`,
     unwritableName: (name: string) =>
-      `バックアップの登録名「${name}」に使えない文字が含まれています。使える文字は半角の英数字と記号です。カメラの設定は変わっていません。`,
+      `バックアップの登録名「${name}」に使えない文字が含まれています。使える文字は半角の英数字と記号です。この操作では、カスタム登録に何も書き込まれていません。`,
     unwritableNext: "この設定をレシピとして保存し、使える文字だけの登録名で登録してください。",
     hiddenDr: (slot: string) =>
       `${slot}はDレンジ優先が有効なため、ダイナミックレンジの設定を読み取れません。登録後に${slot}を変更前の設定に戻しても、ダイナミックレンジだけは登録したレシピの値のままになります。`,
@@ -557,7 +567,7 @@ export const ja = {
       `${slot}には、このアプリでは書き込めない値があります（${names}）。別のカスタム登録でテストしてください。`,
     firstDo: "登録テストを実行",
     firstDone: "登録テストに成功しました",
-    firstDoneBody: (slot: string) => `${slot}の設定は変わっていません。レシピを登録できます。`,
+    firstDoneBody: (slot: string) => `${slot}の設定は、テストの前後で同じです。レシピを登録できます。`,
     writing: {
       written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録中です。`,
       checked: (slot: string) => `${slot}で登録テストを実行中です。`,
@@ -570,12 +580,12 @@ export const ja = {
     verifying: "書き込んだ設定を確認中",
     written: (slot: string, recipe: string) => `${slot}に「${recipe}」を登録しました`,
     writtenBody:
-      "カメラから読み取った設定は、登録した内容と一致しています。ほかの6つのカスタム登録は変わっていません。",
+      "カメラから読み取った設定は、登録した内容と一致しています。ほかの6つのカスタム登録の設定は、登録の前後で同じです。",
     unrestoredBody: "カメラから読み取った設定は、戻す操作の前の設定と一致しています。",
     restoredBody: "カメラから読み取った設定は、バックアップの内容と一致しています。",
     restoredExceptDr:
       "カメラから読み取った設定は、バックアップの内容と一致しています。ダイナミックレンジは、Dレンジ優先が有効な間は読み取れません。バックアップしたときの値と違う可能性があるため、カメラで確認してください。",
-    renamedBody: "登録名以外の設定は変わっていません。",
+    renamedBody: "登録名以外の設定は、変更の前後で同じです。",
     renamed: (slot: string) => `${slot}の登録名を変更しました`,
     undone: {
       all: (slot: string) => `${slot}を変更前の設定に戻しました`,
@@ -596,8 +606,14 @@ export const ja = {
       `書き込んでいないカスタム登録の設定が変わったため、今は登録できません。${slots ? `${slots}の設定を戻してから` : ""}接続し直し、もう一度登録テストを実行してください。`,
     testFailed: (slot: string) =>
       `登録テストに失敗したため、${slot}には登録できません。${slot}を変更前の設定に戻してからテストし直すか、別のカスタム登録でテストしてください。`,
-    unchanged: "カメラの設定は変わっていません。",
-    untouched: (slot: string) => `${slot}への書き込みは始まっていません。カメラの設定は変わっていません。`,
+    /**
+     * 前の書き込みが途中で止まったままのことや、カメラで設定が変わったことがある。
+     * カメラの今の状態は言い切らず、この操作で書き込んだかどうかだけを伝える
+     */
+    nothingWritten: "この操作では、カスタム登録に何も書き込まれていません。",
+    idleWhenLost: "接続が切れたとき、カスタム登録への書き込みは行われていませんでした。",
+    untouched: (slot: string) =>
+      `この操作では、${slot}への書き込みは始まっていません。ほかのカスタム登録にも、何も書き込まれていません。`,
     restore: (slot: string) => `${slot}を変更前の設定に戻す`,
     mismatch: (slot: string) => `${slot}に正しく書き込まれなかった設定があります`,
     mismatchRestored: (slot: string) => `${slot}の設定の一部が戻りませんでした`,
@@ -623,7 +639,8 @@ export const ja = {
       restored: (slot: string) => `${slot}の設定を戻す操作が中断されました`,
     },
     notBackedUp: (slot: string) => `${slot}への書き込みは中止されました`,
-    notBackedUpState: "書き込む前のバックアップをブラウザに保存できませんでした。カメラの設定は変わっていません。",
+    notBackedUpState:
+      "書き込む前のバックアップをブラウザに保存できませんでした。この操作では、カスタム登録に何も書き込まれていません。",
     notBackedUpNext: "パソコンの空き容量を確認して、もう一度試してください。",
     interruptedBody: (slot: string) =>
       `${slot}の設定の一部が変わっている可能性があります。変更前の設定はバックアップにあります。`,
@@ -644,6 +661,8 @@ export const ja = {
       `${names}は、このアプリが対応していない値のため、標準の値に置き換えられました。`,
     takePrevious: "変更前の設定をレシピとして保存",
     restoreNow: (slot: string) => `「${slot}を変更前の設定に戻す」を押してください。`,
+    /** 書き込んだ内容は合っていて、カメラで直せる設定だけが変わったとき */
+    restoreAlso: (slot: string) => `書き込んだ内容も取り消す場合は、「${slot}を変更前の設定に戻す」を押してください。`,
     restoreEach: (slots: string) => `下のボタンで、${slots}をそれぞれ変更前の設定に戻してください。`,
     restoreAgain: (slot: string) =>
       `もう一度「${slot}を変更前の設定に戻す」を押してください。それでも戻らない場合は、変更前の設定をレシピとして保存し、同じ値をカメラで設定してください。`,

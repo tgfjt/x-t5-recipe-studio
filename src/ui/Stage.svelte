@@ -16,7 +16,7 @@
   import Icon from "./Icon.svelte";
   import { Stage } from "./stage.ts";
   import type { Cell, Layout } from "./stage.ts";
-  import { CAPTION, arrange } from "./tiles.ts";
+  import { CAPTION, CAPTION_TWO, arrange } from "./tiles.ts";
   import { ui } from "./ui.svelte.ts";
   import type { Choices } from "./ui.svelte.ts";
 
@@ -163,14 +163,25 @@
 
   /** 写真の一部を大きく見せるときの枠の横縦比 */
   const CLOSE_UP_RATIO = 1.4;
-  const boxes = $derived.by(() => {
+  /** 枠が狭いと、長いフィルムシミュレーション名は 1 行に収まらない */
+  const NARROW = 190;
+  /** 「モノクロ+Gフィルター」は、「フィルター」の前で折り返す */
+  const breakable = (label: string) => label.split(/(?<=\+(?:Ye|R|G))(?=フ)/);
+  const tiles = $derived.by(() => {
     const { choices } = ui;
     if (!choices || !photo || room.width === 0) {
       return null;
     }
     const ratio = choices.closeUp ? CLOSE_UP_RATIO : photo.width / photo.height;
-    return arrange(choices.steps.length, ratio, room, choices.columns);
+    const fit = (caption: number) => ({
+      caption,
+      boxes: arrange(choices.steps.length, ratio, room, choices.columns, caption),
+    });
+    const oneLine = fit(CAPTION);
+    const isNarrow = choices.key === "sim" && (oneLine.boxes[0]?.width ?? 0) < NARROW;
+    return isNarrow ? fit(CAPTION_TWO) : oneLine;
   });
+  const boxes = $derived(tiles?.boxes ?? null);
   /** 閉じたあと、選んだ枠から写真を広げるために覚えておく */
   let last: Choices | null = null;
 
@@ -382,12 +393,16 @@
             style:left="{box.x}px"
             style:top="{box.y}px"
             style:width="{box.width}px"
-            style:height="{box.height + CAPTION}px"
+            style:height="{box.height + (tiles?.caption ?? CAPTION)}px"
             onclick={() => ui.pick(step)}
           >
             <span class="photo frame" style:height="{box.height}px"></span>
-            <span class="caption" title={step.label}>
-              {#if i === current}<Icon name="check" />{/if}{step.label}
+            <span class={["caption", { two: tiles?.caption === CAPTION_TWO }]} title={step.label}>
+              {#if i === current && tiles?.caption === CAPTION}<Icon name="check" />{/if}{#each
+                breakable(step.label) as part, at (at)
+              }
+                {#if at > 0}<wbr />{/if}{part}
+              {/each}
             </span>
           </button>
         {/if}
@@ -488,9 +503,12 @@
   }
   .tiles button {
     position: absolute;
+    display: flex;
+    flex-direction: column;
   }
   .photo {
     display: block;
+    flex: none;
   }
   .tiles button:hover .photo {
     outline: 2px solid var(--track);
@@ -513,6 +531,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     animation: appear 0.3s 0.12s both;
+  }
+  .two {
+    line-height: 17px;
+    white-space: normal;
+    word-break: keep-all;
   }
   .caption :global(svg) {
     display: inline-block;

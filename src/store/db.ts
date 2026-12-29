@@ -115,6 +115,25 @@ async function run<T>(
 }
 
 export const db = {
+  /** まだ書かれていないものも含めて、今の内容を見てから書きかえる。change が null を返せば消す */
+  async revise<N extends StoreName>(
+    name: N,
+    id: string,
+    change: (stored: Stores[N] | null) => Stores[N] | null,
+  ): Promise<void> {
+    await run(name, "readwrite", (store) => {
+      const reading = store.get(id) as IDBRequest<Stores[N] | undefined>;
+      reading.addEventListener("success", () => {
+        const next = change(reading.result ?? null);
+        if (next) {
+          store.put(next);
+        } else {
+          store.delete(id);
+        }
+      });
+      return reading;
+    });
+  },
   async all<N extends StoreName>(name: N): Promise<Array<Stores[N]>> {
     return run<Array<Stores[N]>>(name, "readonly", (store) => store.getAll() as IDBRequest<Array<Stores[N]>>);
   },

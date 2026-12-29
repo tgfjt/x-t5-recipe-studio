@@ -61,6 +61,16 @@ describe("JSON の書き出しと読みこみ", () => {
     if (second) second.settings[key] = value;
     expect(problemOf(JSON.stringify(file))).toEqual({ kind: "bad-value", recipe: "B", key });
   });
+
+  it("足りない設定を標準の値で補わず、足りない設定の名前を出して断る", () => {
+    for (const key of SETTING_KEYS) {
+      const file = JSON.parse(writeRecipeFile([recipe({}, "B")])) as {
+        recipes: Array<{ settings: Record<string, unknown> }>;
+      };
+      delete file.recipes[0]?.settings[key];
+      expect(problemOf(JSON.stringify(file))).toEqual({ kind: "missing-value", recipe: "B", key });
+    }
+  });
 });
 
 describe("リンク", () => {

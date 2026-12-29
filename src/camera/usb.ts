@@ -38,6 +38,8 @@ export type CameraProblem =
   | "refused"
   /** 決まりにない返事 */
   | "protocol"
+  /** バックアップの間に、カメラで設定が変わった */
+  | "changed"
   /** このアプリが許していない書きこみ */
   | "forbidden";
 

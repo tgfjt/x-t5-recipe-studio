@@ -200,7 +200,7 @@ describe("レシピの管理", () => {
     const next = recipes.source?.id;
     expect(next).not.toBe(item.id);
     recipes.set({ ...recipes.settings, color: 3 });
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     await vi.waitFor(() => expect(mine()).toHaveLength(1));
     expect(recipes.settings.color).toBe(3);
     expect(recipes.source?.id).toBe(next);
@@ -287,7 +287,7 @@ describe("レシピの管理", () => {
     expect(recipes.settings.grain).toBe("strong-large");
     recipes.discard();
     expect(recipes.unsaved).toEqual([]);
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     expect(recipes.unsaved).toHaveLength(1);
     expect(recipes.settings.grain).toBe("strong-large");
   });
@@ -301,7 +301,7 @@ describe("レシピの管理", () => {
     recipes.select(standard);
     await recipes.remove(item);
     expect(recipes.unsaved).toEqual([]);
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     await vi.waitFor(() => expect(mine()).toHaveLength(1));
     expect(recipes.editsOf(item)?.settings.color).toBe(3);
   });
@@ -314,7 +314,7 @@ describe("レシピの管理", () => {
     expect(recipes.source).not.toBeNull();
     expect(recipes.name).not.toBe(item.name);
     expect(await db.all("recipes")).toHaveLength(0);
-    notices.current?.action?.run();
+    void notices.current?.action?.run();
     await vi.waitFor(async () => expect(await db.all("recipes")).toHaveLength(1));
     await vi.waitFor(() => expect(recipes.draft.source).toBe(item.id));
   });
@@ -450,6 +450,61 @@ describe("カメラへの転送", () => {
     await camera.ignorePending(2);
     expect(await db.discardBackup("busy")).toBe(true);
   });
+
+  it("実機の中断の記録は、練習用カメラにつないでから取り消しても戻る", { timeout: 20_000 }, async () => {
+    const backup = { id: "real", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+    await db.begin(backup, 2);
+    await camera.refresh();
+    await camera.ignorePending(2);
+    expect(await db.all("pending")).toEqual([]);
+    await camera.connect(true);
+    expect(notices.restore()).toBe(true);
+    await vi.waitFor(() => expect(notices.current?.text()).toBe(i18n.t.recipe.takenBack));
+    expect(await db.all("pending")).toMatchObject([{ slot: 2, backupId: "real" }]);
+    await camera.disconnect();
+    camera.simulated = false;
+    expect(camera.pending).toMatchObject([{ slot: 2, backupId: "real" }]);
+    await camera.ignorePending(2);
+    // 同じ登録に別の記録が付いていれば戻さず、取り消したとも伝えない
+    await db.begin({ ...backup, id: "newer" }, 2);
+    await camera.refresh();
+    notices.act();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(notices.current).toBeNull();
+    expect(camera.pending).toMatchObject([{ backupId: "newer" }]);
+    await camera.ignorePending(2);
+    notices.close();
+  });
+
+  it(
+    "中断をそのままにしたあと、同じ登録先への登録が終わったら、中断の記録を戻さない",
+    { timeout: 20_000 },
+    async () => {
+      const backup = { id: "before", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
+      await db.begin(backup, 2);
+      await camera.refresh();
+      plug({ firmware: "4.32" });
+      await camera.connect(false);
+      await camera.ignorePending(2);
+      await camera.check(2);
+      await camera.put(2, "AFTER", DEFAULTS, "テスト");
+      expect(camera.result?.kind).toBe("written");
+      expect(notices.restore()).toBe(false);
+      expect(camera.pending).toEqual([]);
+      expect(await db.all("pending")).toEqual([]);
+      // 別のタブで書き終えたときも同じ
+      await db.begin({ ...backup, id: "again" }, 3);
+      await camera.refresh();
+      await camera.ignorePending(3);
+      const reason = { kind: "written" as const, slot: 3, name: "OTHER", half: false };
+      await db.put("backups", { ...backup, id: "elsewhere", takenAt: Date.now() + 1, reason });
+      expect(notices.restore()).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(await db.all("pending")).toEqual([]);
+      expect(notices.current).toBeNull();
+      await camera.disconnect();
+    },
+  );
 
   it("バックアップを削除できなかったら、一覧に残して知らせる", async () => {
     const backup = { id: "stay", model: "X-T5", firmware: "4.32", takenAt: 1, slots: sampleSlots() };
@@ -661,7 +716,7 @@ describe("カメラへの転送", () => {
     await camera.removeBackup(loaded);
     const undo = notices.current?.action;
     await camera.loadBackup(file());
-    undo?.run();
+    void undo?.run();
     await vi.waitFor(() => expect(camera.backups).toHaveLength(count));
   });
 
@@ -695,7 +750,7 @@ describe("カメラへの転送", () => {
   });
 
   it("お気に入りを保存できなければ、星も元に戻す", async () => {
-    const put = vi.spyOn(db, "put").mockRejectedValueOnce(new Error("full"));
+    const put = vi.spyOn(db, "revise").mockRejectedValueOnce(new Error("full"));
     const standard = recipes.all.find(({ id }) => id === "built-in:standard");
     if (standard) await recipes.favorite(standard);
     expect(recipes.all.find(({ id }) => id === "built-in:standard")?.favorite).toBe(false);
@@ -907,7 +962,7 @@ describe("カメラへの転送", () => {
       return begin(...args);
     });
     await camera.put(2, "TEST", DEFAULTS, "テスト");
-    expect(camera.problem ?? camera.result?.kind).toBe("protocol");
+    expect(camera.problem ?? camera.result?.kind).toBe("changed");
     expect(device.writes).toEqual([]);
     expect(await db.all("pending")).toEqual([]);
     await camera.disconnect();

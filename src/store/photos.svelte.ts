@@ -195,6 +195,17 @@ class Photos {
         ...(isKept ? [] : [() => i18n.t.failures.photoNotStored(file.name)]),
       ];
     } catch (error) {
+      // 読み込みの途中で、ファイルが移動されたか、カードが抜かれた
+      const isReadable = await file
+        .slice(0, 1)
+        .arrayBuffer()
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!isReadable) {
+        return [() => i18n.t.failures.fileUnreadable(file.name)];
+      }
       const problem = error instanceof PhotoError ? error.problem : "broken";
       // 名前が対応している形式なら、形式が違うのではなく中身が壊れている
       const isBroken = problem === "not-supported" && isSupportedName(file.name);
@@ -261,13 +272,12 @@ class Photos {
     };
     notices.removed(
       () => i18n.t.photo.removed(this.nameOf(entry)),
-      () => i18n.t.recipe.undone,
       () => {
         putBack();
-        void record({}).catch(() => notices.fail(() => i18n.t.failures.photoNotPutBack));
+        return record({}).catch(() => notices.fail(() => i18n.t.failures.photoNotPutBack));
       },
       // 取り消せる間は、ファイルを消さない
-      () => void forget(),
+      { settled: () => void forget() },
     );
     void record({ removedAt: Date.now() }).catch(() => {
       // 開き直すと一覧に戻ってしまうので、外さなかったことにする

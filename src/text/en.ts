@@ -179,7 +179,8 @@ const failures: Text["failures"] = {
   },
   recordsUnreadable: {
     title: "The list of backups could not be loaded",
-    state: "Saved backups, if any, are not shown in the list. The camera’s settings have not changed.",
+    state:
+      "Saved backups, if any, are not shown in the list. If writing to the camera was interrupted, it is not shown here either.",
     next: "Reload the page.",
   },
   photosUnreadable: {
@@ -189,13 +190,13 @@ const failures: Text["failures"] = {
   },
   developUnreadable: {
     title: "The image developed in camera cannot be shown",
-    state: "The camera’s settings and your recipes have not changed.",
+    state: "Nothing was written to the custom settings in this operation. Your recipes have not changed.",
     next: "Click “Develop in camera” again.",
   },
   developForbidden: {
     title: "Cannot develop in camera",
     state:
-      "The RAF includes a setting that has not been confirmed to work on the X-\u2060T5, so developing was canceled. The camera’s settings have not changed.",
+      "The RAF includes a setting that has not been confirmed to work on the X-\u2060T5, so developing was canceled. Nothing was written to the custom settings in this operation.",
     next: "Try another RAF taken with an X-\u2060T5.",
   },
 };
@@ -340,6 +341,9 @@ export const en: Text = {
     savedFrom: (source, name) => `Saved “${name}” as a new recipe based on “${source}”`,
     savedAgain: (name) => `The original recipe was deleted in another tab, so “${name}” was saved as a new recipe`,
     savedApart: (name) => `The original recipe was changed in another tab, so “${name}” was saved as a new recipe`,
+    followed: "Updated with changes made in another tab",
+    parted: (recipe: string, name: string) =>
+      `“${recipe}” was also changed in another tab. The changes in this tab are kept as the unsaved recipe “${name}”.`,
     revert: "Discard changes",
     reverted: "Discarded the changes",
     duplicate: "Duplicate",
@@ -366,6 +370,7 @@ export const en: Text = {
     undo: "Undo",
     redo: "Redo",
     undone: "Undo",
+    takenBack: "Undone",
     builtIn: "Included",
     values: "Recipe settings",
     locked: "Available when D Range Priority is OFF",
@@ -427,7 +432,7 @@ export const en: Text = {
     disconnect: "Disconnect",
     firmware: (version) => `Firmware ${version}`,
     unsupported: (model) => `The ${model} is not supported`,
-    unsupportedBody: "Recipes can only be written to an X-\u2060T5. This camera’s settings have not changed.",
+    unsupportedBody: "Recipes can only be written to an X-\u2060T5. Nothing is written to this camera.",
     unsupportedNext: "Disconnect it, then choose an X-\u2060T5.",
     slots: "Custom settings C1–C7",
     noName: "No name",
@@ -447,7 +452,7 @@ export const en: Text = {
     unknownValues: (names) =>
       `The camera has values this app does not support (${names}). The preview and the recipe use the standard values instead.`,
     drAuto:
-      "A recipe with Dynamic Range set to AUTO cannot be written to the camera. Change it to one of these values.",
+      "A recipe with D Range Priority OFF and Dynamic Range AUTO cannot be written to the camera. Change Dynamic Range to one of these values.",
     drChanged: (value) => `Changed the recipe’s Dynamic Range to ${value}`,
     drTo: (value) => `Change Dynamic Range to ${value}`,
     tooOld: (sim) =>
@@ -466,7 +471,7 @@ export const en: Text = {
     drWasAuto: "Dynamic Range was AUTO before the change. This app cannot write AUTO, so set AUTO on the camera.",
     notRestored: (slot) => `${slot} cannot be restored to the backup settings`,
     unwritableName: (name) =>
-      `The name “${name}” in the backup has characters that cannot be used. Only unaccented letters, digits and symbols can be used. The camera’s settings have not changed.`,
+      `The name “${name}” in the backup has characters that cannot be used. Only unaccented letters, digits and symbols can be used. Nothing was written to the custom settings in this operation.`,
     unwritableNext: "Save these settings as a recipe, then write it with a name that uses only those characters.",
     hiddenDr: (slot) =>
       `D Range Priority is on in ${slot}, so its Dynamic Range cannot be read. Even if you restore the previous settings after writing, Dynamic Range alone keeps the value of the recipe.`,
@@ -483,7 +488,8 @@ export const en: Text = {
       `${slot} has values this app cannot write (${names}). Run the test on another custom setting.`,
     firstDo: "Run write test",
     firstDone: "The write test succeeded",
-    firstDoneBody: (slot) => `The settings in ${slot} have not changed. You can now write recipes.`,
+    firstDoneBody: (slot) =>
+      `The settings in ${slot} are the same before and after the test. You can now write recipes.`,
     writing: {
       written: (slot, recipe) => `Writing “${recipe}” to ${slot}.`,
       checked: (slot) => `Running the write test on ${slot}.`,
@@ -496,12 +502,12 @@ export const en: Text = {
     verifying: "Checking the written settings",
     written: (slot, recipe) => `Wrote “${recipe}” to ${slot}`,
     writtenBody:
-      "The settings read back from the camera match what was written. The other six custom settings have not changed.",
+      "The settings read back from the camera match what was written. The other six custom settings are the same as before writing.",
     unrestoredBody: "The settings read back from the camera match those from before the restore.",
     restoredBody: "The settings read back from the camera match the backup.",
     restoredExceptDr:
       "The settings read back from the camera match the backup. Dynamic Range cannot be read while D Range Priority is on, so it may differ from the value when the backup was made. Check it on the camera.",
-    renamedBody: "No settings other than the name have changed.",
+    renamedBody: "The settings other than the name are the same as before.",
     renamed: (slot) => `Renamed ${slot}`,
     undone: {
       all: (slot) => `Restored ${slot}’s previous settings`,
@@ -520,8 +526,10 @@ export const en: Text = {
       `A custom setting that was not written to has changed, so you cannot write recipes now. ${slots ? `Restore ${slots}, reconnect` : "Reconnect"}, then run the write test again.`,
     testFailed: (slot) =>
       `The write test failed, so you cannot write to ${slot}. Restore ${slot}’s previous settings and test again, or run the test on another custom setting.`,
-    unchanged: "The camera’s settings have not changed.",
-    untouched: (slot) => `Writing to ${slot} did not start. The camera’s settings have not changed.`,
+    nothingWritten: "Nothing was written to the custom settings in this operation.",
+    idleWhenLost: "Nothing was being written to the custom settings when the connection was lost.",
+    untouched: (slot) =>
+      `Writing to ${slot} did not start in this operation. Nothing was written to the other custom settings either.`,
     restore: (slot) => `Restore ${slot}’s previous settings`,
     mismatch: (slot) => `Some settings in ${slot} were not written correctly`,
     mismatchRestored: (slot) => `Some settings in ${slot} were not restored`,
@@ -548,7 +556,7 @@ export const en: Text = {
     },
     notBackedUp: (slot) => `Writing to ${slot} was canceled`,
     notBackedUpState:
-      "The backup made before writing could not be saved in this browser. The camera’s settings have not changed.",
+      "The backup made before writing could not be saved in this browser. Nothing was written to the custom settings in this operation.",
     notBackedUpNext: "Check your free disk space, then try again.",
     interruptedBody: (slot) => `Some settings in ${slot} may have changed. The previous settings are in the backup.`,
     refusedSetting: (name) => `The camera did not accept the ${name} setting.`,
@@ -566,6 +574,7 @@ export const en: Text = {
     unknownReplaced: (names) => `Values this app does not support were replaced with the standard values: ${names}`,
     takePrevious: "Save the previous settings as a recipe",
     restoreNow: (slot) => `Click “Restore ${slot}’s previous settings”.`,
+    restoreAlso: (slot) => `To undo what was written as well, click “Restore ${slot}’s previous settings”.`,
     restoreEach: (slots) => `Use the buttons below to restore the previous settings of ${slots}.`,
     restoreAgain: (slot) =>
       `Click “Restore ${slot}’s previous settings” again. If that does not work, save the previous settings as a recipe and set the same values on the camera.`,
@@ -688,6 +697,10 @@ export const en: Text = {
       protocol: {
         title: "The camera’s response could not be read",
         next: "Turn the camera off and on, then reconnect.",
+      },
+      changed: {
+        title: "The camera’s settings changed during the backup",
+        next: "Reconnect without using the camera’s controls, then try again.",
       },
       forbidden: {
         title: "Cannot write to the camera",

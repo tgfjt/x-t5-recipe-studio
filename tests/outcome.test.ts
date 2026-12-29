@@ -82,6 +82,25 @@ describe.each(langs)("失敗の知らせ（%s）", (_, t) => {
     }
   });
 
+  // 前の書き込みが途中で止まったままのことがあるので、カメラ全体が変わっていないとは言い切れない
+  it("カメラの設定が変わっていないと言い切る文がない", () => {
+    const texts: Array<string> = [];
+    const collect = (value: unknown): void => {
+      if (typeof value === "string") {
+        texts.push(value);
+      } else if (typeof value === "function") {
+        collect((value as (...names: Array<string>) => string | object)("C2", "X", "Y"));
+      } else if (value && typeof value === "object") {
+        Object.values(value).forEach(collect);
+      }
+    };
+    collect(t.camera);
+    collect(t.failures);
+    expect(texts.length).toBeGreaterThan(200);
+    const claims = /設定は変わっていません|カスタム登録は変わっていません|(camera’s|custom) settings have not changed/;
+    expect(texts.filter((text) => claims.test(text))).toEqual([]);
+  });
+
   it("保存、ファイル、写真の失敗も同じ", () => {
     for (const [name, { title, state, next }] of failuresIn(t)) {
       expect([title, state, next].every(isWritten), name).toBe(true);
